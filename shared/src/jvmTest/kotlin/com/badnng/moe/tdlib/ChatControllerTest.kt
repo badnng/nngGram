@@ -1,9 +1,51 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+
 import com.badnng.moe.chat.*
 import kotlin.test.*
 
 class ChatControllerTest {
+    @Test
+    fun unrelatedFileUpdatesReuseOrderedSnapshotsAndRetrySecondsRefreshWhenDue() {
+        val fixture = Fixture()
+        fixture.chat(1, 100)
+        fixture.chat(2, 200)
+        fixture.select(1)
+        val file = MediaFile(87, size = 500)
+        fixture.history(listOf(
+            message(20, delivery = MessageDelivery.FAILED, canRetry = true, retryAfter = 2),
+            message(10).copy(media = MessageMedia(file)),
+        ))
+        val before = fixture.state
+        assertEquals(listOf(2L, 1L), before.items.map { it.id })
+        assertEquals(listOf(10L, 20L), before.messages.map { it.id })
+
+        val downloaded = file.copy(downloaded = true)
+        fixture.now += 999
+        fixture.event(ChatEvent.FileUpdated(downloaded))
+        assertSame(before.items, fixture.state.items)
+        assertSame(before.knownChats, fixture.state.knownChats)
+        assertSame(before.messages, fixture.state.messages)
+        assertEquals(file, before.mediaFiles[file.id])
+        assertEquals(downloaded, fixture.state.mediaFiles[file.id])
+
+        val readyFiles = fixture.state.mediaFiles
+        fixture.now++
+        fixture.event(ChatEvent.UnreadChats(ChatListRef(), 3))
+        assertSame(before.items, fixture.state.items)
+        assertSame(readyFiles, fixture.state.mediaFiles)
+        assertEquals(1, fixture.state.messages.last().retryAfterSeconds)
+        assertEquals(2, before.messages.last().retryAfterSeconds)
+
+        fixture.event(ChatEvent.Position(1, 300))
+        assertEquals(listOf(1L, 2L), fixture.state.items.map { it.id })
+        assertEquals(listOf(2L, 1L), before.items.map { it.id })
+    }
+
     @Test
     fun mainListSortsByOrderAndIdAndRemovalKeepsSelectedChat() {
         val fixture = Fixture()
@@ -546,9 +588,9 @@ class ChatControllerTest {
         val folder = ChatListRef(7)
         fixture.event(ChatEvent.Folders(listOf(ChatFolderInfo(7, "Work")), mainPosition = 1))
         fixture.event(ChatEvent.NewChat(ChatItem(1, "one", order = 100,
-            positions = mapOf(ChatListRef() to 100L, folder to 30L))))
+            positions = persistentMapOf(ChatListRef() to 100L, folder to 30L))))
         fixture.event(ChatEvent.NewChat(ChatItem(2, "two", order = 50,
-            positions = mapOf(ChatListRef() to 50L, folder to 60L, ChatListRef(-1) to 10L))))
+            positions = persistentMapOf(ChatListRef() to 50L, folder to 60L, ChatListRef(-1) to 10L))))
         assertEquals(listOf(1L, 2L), fixture.state.items.map { it.id })
         fixture.transport.loads[0](ChatResult(ChatLoadResult(endReached = true)))
         fixture.flush()
@@ -572,7 +614,7 @@ class ChatControllerTest {
         val fixture = Fixture()
         val folder = ChatListRef(7)
         fixture.event(ChatEvent.Folders(listOf(ChatFolderInfo(7, "Work"))))
-        fixture.event(ChatEvent.NewChat(ChatItem(1, "one", positions = mapOf(folder to 10L))))
+        fixture.event(ChatEvent.NewChat(ChatItem(1, "one", positions = persistentMapOf(folder to 10L))))
         fixture.controller.selectList(fixture.state.token, folder)
         fixture.select(1)
         fixture.transport.loads[0](ChatResult(ChatLoadResult(endReached = true)))
@@ -622,7 +664,7 @@ class ChatControllerTest {
         val token = fixture.state.token
         val folder = ChatListRef(7)
         fixture.event(ChatEvent.Folders(listOf(ChatFolderInfo(7, "one"))))
-        fixture.event(ChatEvent.NewChat(ChatItem(2, "other", positions = mapOf(folder to 10L))))
+        fixture.event(ChatEvent.NewChat(ChatItem(2, "other", positions = persistentMapOf(folder to 10L))))
         fixture.controller.selectList(token, folder)
         assertEquals(token, fixture.state.token)
         assertEquals(50L, fixture.state.replyTarget?.id)
@@ -1076,8 +1118,8 @@ class ChatControllerTest {
         val fixture = Fixture()
         fixture.event(ChatEvent.Folders(listOf(ChatFolderInfo(7, "Work"))))
         fixture.controller.editFolder(fixture.state.token, 7)
-        val original = ChatFolder(7, "Work", colorId = 4, pinnedChatIds = listOf(100),
-            includedChatIds = listOf(200), excludedChatIds = listOf(300), includeGroups = true)
+        val original = ChatFolder(7, "Work", colorId = 4, pinnedChatIds = persistentListOf(100),
+            includedChatIds = persistentListOf(200), excludedChatIds = persistentListOf(300), includeGroups = true)
         fixture.transport.folderLoads.single().result(ChatResult(original))
         fixture.flush()
         fixture.controller.saveFolder(fixture.state.token, fixture.state.folderEditor!!.copy(name = "Projects"))
@@ -1103,7 +1145,7 @@ class ChatControllerTest {
         fixture.event(ChatEvent.Folders(listOf(ChatFolderInfo(7, "Shared", isShareable = true))))
         fixture.controller.editFolder(fixture.state.token, 7)
         fixture.controller.closeFolderEditor(fixture.state.token)
-        val shared = ChatFolder(7, "Shared", isShareable = true, includedChatIds = listOf(100))
+        val shared = ChatFolder(7, "Shared", isShareable = true, includedChatIds = persistentListOf(100))
         fixture.transport.folderLoads.single().result(ChatResult(shared))
         fixture.flush()
         assertNull(fixture.state.folderEditorId)
@@ -1359,7 +1401,7 @@ class ChatControllerTest {
         assertTrue(fixture.state.readDetailsLoading)
         assertNull(fixture.state.readDetails)
         val readers = mutableListOf(MessageReader(55, "Synthetic Reader", 1234, MediaFile(90, canDownload = true)))
-        fixture.transport.readDetails.last().result(ChatResult(MessageReadDetails(readers, MessageReadAvailability.AVAILABLE)))
+        fixture.transport.readDetails.last().result(ChatResult(MessageReadDetails(readers.toPersistentList(), MessageReadAvailability.AVAILABLE)))
         fixture.flush()
         readers.clear()
         assertEquals(55L, fixture.state.readDetails?.readers?.single()?.userId)
@@ -1386,7 +1428,7 @@ class ChatControllerTest {
                 }
             }
             fixture.transport.readDetails.single().result(ChatResult(MessageReadDetails(
-                listOf(MessageReader(55, "Synthetic Reader", 1234)), MessageReadAvailability.AVAILABLE)))
+                persistentListOf(MessageReader(55, "Synthetic Reader", 1234)), MessageReadAvailability.AVAILABLE)))
             fixture.flush()
             assertNull(fixture.state.readDetailsMessageId)
             assertNull(fixture.state.readDetails)

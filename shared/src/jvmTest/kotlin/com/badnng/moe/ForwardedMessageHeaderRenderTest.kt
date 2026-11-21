@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentMapOf
+
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +52,7 @@ class ForwardedMessageHeaderRenderTest {
             for (outgoing in listOf(false, true)) {
                 val message = ChatMessage(1, 10, outgoing = outgoing, date = 1_700_000_000,
                     text = "合成转发正文仍然可见", forwardInfo = MessageForwardInfo(MessageForwardOrigin.User(42)))
-                val snapshot = snapshot(message).copy(senderNames = mapOf(42L to "合成来源用户"))
+                val snapshot = snapshot(message).copy(senderNames = persistentMapOf(42L to "合成来源用户"))
                 var bubble = Rect.Zero
                 var sourceInk = 0
                 bubbleScene(message, snapshot, dark, density, onHeaderColor = { sourceInk = it }) { bubble = it }.use { scene ->
@@ -106,9 +110,9 @@ class ForwardedMessageHeaderRenderTest {
         )
         val ordinary = ChatMessage(1, 10, outgoing = true, text = "普通消息只显示正文")
         val snapshot = snapshot(ordinary).copy(
-            senderNames = mapOf(42L to "当前用户名称"),
-            knownChats = listOf(ChatItem(-42, "当前群名称")),
-            forwardSourceNames = mapOf(
+            senderNames = persistentMapOf(42L to "当前用户名称"),
+            knownChats = persistentListOf(ChatItem(-42, "当前群名称")),
+            forwardSourceNames = persistentMapOf(
                 ForwardSourceIdentity.User(42) to "已过时用户名称",
                 ForwardSourceIdentity.Chat(-42) to "已过时群名称",
                 ForwardSourceIdentity.User(43) to "原生用户来源",
@@ -135,7 +139,7 @@ class ForwardedMessageHeaderRenderTest {
                 "Known native users/chats must take precedence over a stale resolved-source fallback.")
         }
         for (message in listOf(ordinary, ordinary.copy(importInfo = MessageImportInfo("合成导入作者")))) {
-            bubbleScene(message, snapshot.copy(messages = listOf(message)), dark = false, density = 1f) {}.use { scene ->
+            bubbleScene(message, snapshot.copy(messages = persistentListOf(message)), dark = false, density = 1f) {}.use { scene ->
                 scene.settledFrame()
                 scene.text(message.text)
                 assertFalse(scene.labels().any { it.startsWith("转发") },
@@ -146,7 +150,7 @@ class ForwardedMessageHeaderRenderTest {
 
     private fun snapshot(message: ChatMessage) = ChatSnapshot(enabled = true,
         token = ChatToken(1, 1, message.chatId), selected = ChatItem(message.chatId, "合成会话"),
-        messages = listOf(message))
+        messages = persistentListOf(message))
 
     private fun bubbleScene(message: ChatMessage, snapshot: ChatSnapshot, dark: Boolean, density: Float,
         widthDp: Int = 360, onHeaderColor: (Int) -> Unit = {}, onBounds: (Rect) -> Unit): ComposePixelScene =

@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
@@ -256,7 +258,7 @@ class ComposerImeInputRenderTest {
                         if (withMessageMenu) {
                             val message = remember { ChatMessage(10, 100, text = "Native menu source") }
                             val snapshot = remember { ChatSnapshot(enabled = true, token = ChatToken(1, 1, 100),
-                                selected = ChatItem(100, "Synthetic IME lifecycle"), messages = listOf(message),
+                                selected = ChatItem(100, "Synthetic IME lifecycle"), messages = persistentListOf(message),
                                 actionsMessageId = message.id, messageActions = MessageActions(canForward = true)) }
                             MessageActionsMenu(message, snapshot, true, false, {}, {}, {}, {}, {}, {}, {}, {},
                                 onDismiss = { menuExpanded = false }, expanded = menuExpanded)

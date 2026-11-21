@@ -1,5 +1,8 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
@@ -178,11 +181,11 @@ internal fun StickerPickerPanel(snapshot: ChatSnapshot, features: ChatFeatureAct
     val sections = remember(snapshot.stickerSections, snapshot.stickers, snapshot.stickerSets,
         snapshot.selectedStickerSetId, snapshot.stickersLoading, snapshot.stickersError) {
         snapshot.stickerSections.ifEmpty {
-            listOf(StickerSection(null, "最近", if (snapshot.selectedStickerSetId == null) snapshot.stickers else emptyList(),
+            listOf(StickerSection(null, "最近", if (snapshot.selectedStickerSetId == null) snapshot.stickers else persistentListOf(),
                 loading = snapshot.selectedStickerSetId == null && snapshot.stickersLoading,
                 loaded = snapshot.selectedStickerSetId == null, error = snapshot.stickersError.takeIf { snapshot.selectedStickerSetId == null })) +
                 snapshot.stickerSets.map { pack -> StickerSection(pack.id, pack.title,
-                    if (snapshot.selectedStickerSetId == pack.id) snapshot.stickers else emptyList(),
+                    if (snapshot.selectedStickerSetId == pack.id) snapshot.stickers else persistentListOf(),
                     loading = snapshot.selectedStickerSetId == pack.id && snapshot.stickersLoading,
                     loaded = snapshot.selectedStickerSetId == pack.id,
                     error = snapshot.stickersError.takeIf { snapshot.selectedStickerSetId == pack.id }) }
@@ -194,8 +197,8 @@ internal fun StickerPickerPanel(snapshot: ChatSnapshot, features: ChatFeatureAct
     val filtered = remember(sections, query.text) { sections.filter {
         it.setId != null || it.stickers.isNotEmpty() || !it.loaded || it.loading || it.error != null || sections.size == 1
     }.map {
-        val items = if (it.setId == null) it.stickers.take(20) else it.stickers
-        it.copy(stickers = filterLoadedStickers(items, query.text))
+        val limit = if (it.setId == null) 20 else it.stickers.size
+        it.copy(stickers = filterLoadedStickers(it.stickers, query.text, limit))
     }
         .filter { query.text.isBlank() || it.stickers.isNotEmpty() } }
     val grid = gridState
@@ -386,8 +389,17 @@ internal fun stickerSectionSlotCount(section: StickerSection, nativeCount: Int, 
     else if (nativeCount > 0) nativeCount.coerceAtMost(MAX_STICKER_PLACEHOLDER_SLOTS)
     else columns.coerceAtLeast(1)
 
-internal fun filterLoadedStickers(stickers: List<StickerItem>, query: String): List<StickerItem> =
-    if (query.isBlank()) stickers else stickers.filter { it.emoji.contains(query.trim(), ignoreCase = true) }
+internal fun filterLoadedStickers(
+    stickers: ImmutableList<StickerItem>,
+    query: String,
+    limit: Int = stickers.size,
+): ImmutableList<StickerItem> {
+    val search = query.trim()
+    if (search.isEmpty() && stickers.size <= limit) return stickers
+    return stickers.asSequence().take(limit)
+        .filter { search.isEmpty() || it.emoji.contains(search, ignoreCase = true) }
+        .toCollection(persistentListOf<StickerItem>().builder()).build()
+}
 
 @Composable
 private fun StickerPackTab(label: String, selected: Boolean, interactive: Boolean, onClick: () -> Unit,

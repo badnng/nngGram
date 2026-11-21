@@ -1,5 +1,7 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.toPersistentList
+
 import com.badnng.moe.chat.*
 import org.drinkless.tdlib.TdApi
 import java.util.concurrent.atomic.AtomicBoolean
@@ -168,7 +170,7 @@ internal class OfficialTdConversationTools(
                 if (administrators.value == null) result(copyFailure(administrators))
                 else resolveAdministrators(administrators.value, 0, emptyList()) { resolved ->
                     if (resolved.value == null) result(copyFailure(resolved))
-                    else result(ChatResult(ChatDetails(chatId, description.value, resolved.value)))
+                    else result(ChatResult(ChatDetails(chatId, description.value, resolved.value.toPersistentList())))
                 }
             }
         }

@@ -1,5 +1,7 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.toPersistentList
+
 import com.badnng.moe.chat.*
 import org.drinkless.tdlib.TdApi
 import java.util.concurrent.atomic.AtomicBoolean
@@ -195,7 +197,7 @@ internal fun mapAvailableReactions(value: TdApi.AvailableReactions): MessageReac
             key?.let { ReactionChoice(it, entry.needsPremium, source) }
         }
     }.distinctBy { it.key }
-    return MessageReactionOptions(emojis, allowed, choices, value.allowCustomEmoji)
+    return MessageReactionOptions(emojis.toPersistentList(), allowed, choices.toPersistentList(), value.allowCustomEmoji)
 }
 
 internal fun mapMessageReactions(value: TdApi.MessageReactions?): List<MessageReaction> = value?.reactions.orEmpty().mapNotNull { reaction ->
@@ -208,9 +210,9 @@ internal fun mapMessageReactions(value: TdApi.MessageReactions?): List<MessageRe
         }
     }.distinct()
     when (val type = reaction.type) {
-        is TdApi.ReactionTypeEmoji -> type.emoji?.takeIf(String::isNotBlank)?.let { MessageReaction(it, reaction.totalCount, reaction.isChosen, recentSenders = senders) }
-        is TdApi.ReactionTypeCustomEmoji -> MessageReaction(totalCount = reaction.totalCount, isChosen = reaction.isChosen, customEmojiId = type.customEmojiId, recentSenders = senders)
-        is TdApi.ReactionTypePaid -> MessageReaction(totalCount = reaction.totalCount, isChosen = reaction.isChosen, isPaid = true, recentSenders = senders)
+        is TdApi.ReactionTypeEmoji -> type.emoji?.takeIf(String::isNotBlank)?.let { MessageReaction(it, reaction.totalCount, reaction.isChosen, recentSenders = senders.toPersistentList()) }
+        is TdApi.ReactionTypeCustomEmoji -> MessageReaction(totalCount = reaction.totalCount, isChosen = reaction.isChosen, customEmojiId = type.customEmojiId, recentSenders = senders.toPersistentList())
+        is TdApi.ReactionTypePaid -> MessageReaction(totalCount = reaction.totalCount, isChosen = reaction.isChosen, isPaid = true, recentSenders = senders.toPersistentList())
         else -> null
     }
 }

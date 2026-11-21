@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -155,8 +157,8 @@ class ChatListPaneRetentionRenderTest {
                 order = 100L - index, unreadCount = if (index % 2 == 0) 1 else 0)
         }
         val snapshot = mutableStateOf(ChatSnapshot(enabled = true, token = ChatToken(1, 0, null),
-            items = rows, knownChats = rows, listEnd = true,
-            folders = (1..6).map { ChatFolderInfo(it, "Synthetic folder $it") }))
+            items = rows.toPersistentList(), knownChats = rows.toPersistentList(), listEnd = true,
+            folders = (1..6).map { ChatFolderInfo(it, "Synthetic folder $it") }.toPersistentList()))
 
         fun scene(topTabs: Boolean = false) = ComposePixelScene((320 * density).roundToInt(), (500 * density).roundToInt()) {
             val paneState = rememberChatListPaneState(snapshot.value.token.generation, snapshot.value.activeList)

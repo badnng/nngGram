@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -156,8 +158,8 @@ class SettingsProxyChecksUiTest {
         val runtime = f.runtime.copy(clientActive = true, proxy = ProxyStatus.DIRECT,
             status = ClientStatus(EnginePhase.INITIALIZED, AuthorizationPhase.READY, ConnectionPhase.READY),
             chats = ChatSnapshot(enabled = true, token = ChatToken(17, 1, selected.id), selected = selected,
-                account = AccountProfile(123, "Synthetic"), knownChats = listOf(selected), items = listOf(selected),
-                messages = emptyList(), historyEnd = true, listEnd = true))
+                account = AccountProfile(123, "Synthetic"), knownChats = persistentListOf(selected), items = persistentListOf(selected),
+                messages = persistentListOf(), historyEnd = true, listEnd = true))
         ComposePixelScene(1100, 900) {
             CompositionLocalProvider(LocalDensity provides Density(1f), LocalDownloadPreferencesAccess provides f.downloads,
                 LocalDownloadDestinationRootsResolver provides { _, _ -> DownloadDestinationRoots(

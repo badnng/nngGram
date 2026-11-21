@@ -1,7 +1,10 @@
 package com.badnng.moe.chat
 
+import androidx.compose.runtime.Immutable
+
 enum class ChatActionBarKind { REPORT_SPAM, REPORT_ADD_BLOCK, INVITE_MEMBERS, ADD_CONTACT, SHARE_PHONE_NUMBER, JOIN_REQUEST }
 
+@Immutable
 data class ChatActionBar(val kind: ChatActionBarKind, val canUnarchive: Boolean = false)
 
 /** A fresh native read, not a permission inferred from a title or general report capability. */
@@ -15,6 +18,7 @@ data class ChatReportSpamCapability(
 )
 
 /** Kept per chat during one engine generation so a successful report is never sent twice. */
+@Immutable
 data class ChatReportSpamState(
     val chatId: Long? = null,
     val available: Boolean = false,

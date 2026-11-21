@@ -1,14 +1,23 @@
 package com.badnng.moe.chat
 
+import androidx.compose.runtime.Immutable
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.PersistentSet
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
+
 enum class ChatMutationKind { DELETE, FORWARD }
 
 /** Content is transient UI state. Never serialize this snapshot into diagnostics. */
+@Immutable
 data class ChatSnapshot(
     val enabled: Boolean = false,
     val token: ChatToken = ChatToken(0, 0, null),
-    val items: List<ChatItem> = emptyList(),
+    val items: ImmutableList<ChatItem> = persistentListOf(),
     val selected: ChatItem? = null,
-    val messages: List<ChatMessage> = emptyList(),
+    val messages: ImmutableList<ChatMessage> = persistentListOf(),
     val listLoading: Boolean = false,
     val listEnd: Boolean = false,
     val listError: ChatError? = null,
@@ -22,35 +31,35 @@ data class ChatSnapshot(
     val acceptedSendId: Long = 0,
     val acceptedSendChatId: Long? = null,
     val acceptedSendText: String? = null,
-    val acceptedSendEntities: List<MessageEntity> = emptyList(),
-    val retryingIds: Set<Long> = emptySet(),
+    val acceptedSendEntities: ImmutableList<MessageEntity> = persistentListOf(),
+    val retryingIds: PersistentSet<Long> = persistentSetOf(),
     val readPending: Boolean = false,
     val readError: ChatError? = null,
-    val senderNames: Map<Long, String> = emptyMap(),
-    val senderAvatars: Map<Long, MediaFile> = emptyMap(),
-    val senderAppearances: Map<Long, com.badnng.moe.settings.SettingsProfileColorsValues> = emptyMap(),
+    val senderNames: ImmutableMap<Long, String> = persistentMapOf(),
+    val senderAvatars: ImmutableMap<Long, MediaFile> = persistentMapOf(),
+    val senderAppearances: ImmutableMap<Long, com.badnng.moe.settings.SettingsProfileColorsValues> = persistentMapOf(),
     val appearanceCatalog: com.badnng.moe.settings.SettingsProfileColorsCatalog = com.badnng.moe.settings.SettingsProfileColorsCatalog(),
     val activeList: ChatListRef = ChatListRef(),
-    val folders: List<ChatFolderInfo> = emptyList(),
+    val folders: ImmutableList<ChatFolderInfo> = persistentListOf(),
     val mainListPosition: Int = 0,
     val folderTagsEnabled: Boolean = false,
     val folderSettings: com.badnng.moe.folders.FolderSettingsSnapshot = com.badnng.moe.folders.FolderSettingsSnapshot(),
-    val unreadChats: Map<ChatListRef, Int> = emptyMap(),
-    val knownChats: List<ChatItem> = emptyList(),
+    val unreadChats: ImmutableMap<ChatListRef, Int> = persistentMapOf(),
+    val knownChats: ImmutableList<ChatItem> = persistentListOf(),
     val folderEditorId: Int? = null,
     val folderEditor: ChatFolder? = null,
     val folderLoading: Boolean = false,
     val folderSaving: Boolean = false,
     val folderError: ChatError? = null,
     val folderRevision: Long = 0,
-    val mediaFiles: Map<Int, MediaFile> = emptyMap(),
+    val mediaFiles: ImmutableMap<Int, MediaFile> = persistentMapOf(),
     val autoMediaSettings: AutoMediaSettings = AutoMediaSettings(),
-    val fileErrors: Map<Int, ChatError> = emptyMap(),
-    val downloadingFiles: Set<Int> = emptySet(),
-    val stickerOutlines: Map<Int, StickerOutline> = emptyMap(),
-    val stickerSets: List<StickerPack> = emptyList(),
-    val stickerSections: List<StickerSection> = emptyList(),
-    val stickers: List<StickerItem> = emptyList(),
+    val fileErrors: ImmutableMap<Int, ChatError> = persistentMapOf(),
+    val downloadingFiles: PersistentSet<Int> = persistentSetOf(),
+    val stickerOutlines: ImmutableMap<Int, StickerOutline> = persistentMapOf(),
+    val stickerSets: ImmutableList<StickerPack> = persistentListOf(),
+    val stickerSections: ImmutableList<StickerSection> = persistentListOf(),
+    val stickers: ImmutableList<StickerItem> = persistentListOf(),
     val selectedStickerSetId: Long? = null,
     val stickersLoading: Boolean = false,
     val stickersError: ChatError? = null,
@@ -79,11 +88,11 @@ data class ChatSnapshot(
     val reactionPending: Boolean = false,
     val reactionError: ChatError? = null,
     val reactionErrorMessageId: Long? = null,
-    val reactionVisuals: Map<ReactionKey, ReactionVisual> = emptyMap(),
-    val reactionVisualLoading: Set<ReactionKey> = emptySet(),
-    val reactionVisualErrors: Set<ReactionKey> = emptySet(),
-    val reactionPacks: List<StickerPack> = emptyList(),
-    val reactionPackEmojis: List<ReactionChoice> = emptyList(),
+    val reactionVisuals: ImmutableMap<ReactionKey, ReactionVisual> = persistentMapOf(),
+    val reactionVisualLoading: PersistentSet<ReactionKey> = persistentSetOf(),
+    val reactionVisualErrors: PersistentSet<ReactionKey> = persistentSetOf(),
+    val reactionPacks: ImmutableList<StickerPack> = persistentListOf(),
+    val reactionPackEmojis: ImmutableList<ReactionChoice> = persistentListOf(),
     val reactionPackId: Long? = null,
     val reactionPacksLoading: Boolean = false,
     val reactionGroupSourceId: Long? = null,
@@ -104,9 +113,9 @@ data class ChatSnapshot(
     val jumpRevision: Long = 0,
     /** Only explicit message navigation authorizes a transient row highlight. */
     val jumpHighlight: Boolean = false,
-    val forwardSourceNames: Map<ForwardSourceIdentity, String> = emptyMap(),
+    val forwardSourceNames: ImmutableMap<ForwardSourceIdentity, String> = persistentMapOf(),
     /** null uses the official defaults; an empty native list intentionally trusts no domains. */
-    val linkConfirmationDomains: Set<String>? = null,
+    val linkConfirmationDomains: PersistentSet<String>? = null,
     val navigationFailureRevision: Long = 0,
     val reportSpam: ChatReportSpamState = ChatReportSpamState(),
 ) {

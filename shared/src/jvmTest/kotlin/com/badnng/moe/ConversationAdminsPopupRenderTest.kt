@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -46,9 +50,9 @@ class ConversationAdminsPopupRenderTest {
     fun aLongAdministratorListFitsBelowTheToolbarInAShortWindowAndRemainsScrollable() {
         val chat = ChatItem(10, "Short window group", basicGroupId = 20)
         val snapshot = ChatSnapshot(enabled = true, selected = chat, token = ChatToken(1, 1, chat.id),
-            details = ChatDetailsState(ChatDetails(chat.id, administrators = (1..20).map { index ->
+            details = ChatDetailsState(ChatDetails(chat.id, administrators = ((1..20).map { index ->
                 ChatAdministrator(9000L + index, "Short native $index", title = "Native role $index", owner = index == 1)
-            })))
+            }).toPersistentList())))
         val fixture = AdminsFixture(snapshot)
         ComposePixelScene(900, 360) { fixture.Content() }.use { scene ->
             scene.settledFrame()
@@ -98,7 +102,7 @@ class ConversationAdminsPopupRenderTest {
         val snapshot = ChatSnapshot(enabled = true, selected = chat, token = ChatToken(1, 1, chat.id),
             listEnd = true, historyEnd = true,
             mediaIndex = ChatMediaIndexState(chatId = chat.id, loaded = true, totalCount = 0),
-            details = ChatDetailsState(ChatDetails(chat.id, administrators = listOf(
+            details = ChatDetailsState(ChatDetails(chat.id, administrators = persistentListOf(
                 ChatAdministrator(9103, "Workspace native owner", owner = true),
             ))))
         val detailsRequests = mutableListOf<ChatToken>()
@@ -145,7 +149,7 @@ class ConversationAdminsPopupRenderTest {
         val chat = ChatItem(10, "Synthetic group", basicGroupId = 20)
         val token = ChatToken(1, 1, chat.id)
         val fixture = AdminsFixture(ChatSnapshot(enabled = true, selected = chat, token = token,
-            details = ChatDetailsState(ChatDetails(chat.id, administrators = listOf(
+            details = ChatDetailsState(ChatDetails(chat.id, administrators = persistentListOf(
                 ChatAdministrator(9201, "Native owner", title = "Maintainer", owner = true),
                 ChatAdministrator(9307, "Native administrator", title = "Moderator"),
             )))))
@@ -228,14 +232,14 @@ class ConversationAdminsPopupRenderTest {
 
             val administrator = ChatAdministrator(7135, "Fresh native identity", title = "Native title")
             fixture.snapshot = fixture.snapshot.copy(details = ChatDetailsState(ChatDetails(chat.id,
-                administrators = listOf(administrator))))
+                administrators = persistentListOf(administrator))))
             scene.settledFrame()
             assertTrue(scene.textBounds(administrator.name).isNotEmpty())
             assertTrue(scene.textBounds("管理员 · Native title").isNotEmpty())
             assertTrue(scene.textBounds("Telegram 未提供可显示的管理员").isEmpty())
 
             fixture.snapshot = fixture.snapshot.copy(details = ChatDetailsState(ChatDetails(999,
-                administrators = listOf(ChatAdministrator(7777, "Wrong details identity", owner = true)))))
+                administrators = persistentListOf(ChatAdministrator(7777, "Wrong details identity", owner = true)))))
             scene.settledFrame()
             assertTrue(scene.textBounds(administrator.name).isEmpty())
             assertTrue(scene.textBounds("Wrong details identity").isEmpty())
@@ -245,7 +249,7 @@ class ConversationAdminsPopupRenderTest {
             val nextChat = ChatItem(42, "Next group", basicGroupId = 82)
             val nextToken = ChatToken(2, 9, nextChat.id)
             fixture.snapshot = fixture.snapshot.copy(selected = nextChat, token = nextToken,
-                details = ChatDetailsState(ChatDetails(chat.id, administrators = listOf(administrator))))
+                details = ChatDetailsState(ChatDetails(chat.id, administrators = persistentListOf(administrator))))
             scene.settledFrame()
             assertTrue(scene.textBounds(administrator.name).isEmpty(),
                 "A selection change must not retain the previous chat's administrator identities.")

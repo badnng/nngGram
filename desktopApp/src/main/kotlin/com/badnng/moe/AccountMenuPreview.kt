@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toPersistentList
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,7 +26,7 @@ import com.badnng.moe.status.RuntimeSnapshot
 @Composable
 internal fun AccountMenuPreview(windowFocused: Boolean) {
     val allChats = remember {
-        listOf(
+        persistentListOf(
             previewChat(101, "界面预览", 300, 1),
             previewChat(102, "设计交流", 200, 2),
             previewChat(103, "中文输入测试", 100, 1),
@@ -37,10 +41,10 @@ internal fun AccountMenuPreview(windowFocused: Boolean) {
             items = allChats,
             knownChats = allChats,
             selected = allChats.first(),
-            messages = listOf(previewMessage(allChats.first().id)),
+            messages = persistentListOf(previewMessage(allChats.first().id)),
             listEnd = true,
             historyEnd = true,
-            folders = listOf(ChatFolderInfo(1, "日常"), ChatFolderInfo(2, "工作")),
+            folders = persistentListOf(ChatFolderInfo(1, "日常"), ChatFolderInfo(2, "工作")),
         ))
     }
     App(
@@ -62,7 +66,7 @@ internal fun AccountMenuPreview(windowFocused: Boolean) {
                 if (selected != null) snapshot = snapshot.copy(
                     token = token.copy(selection = token.selection + 1, chatId = chatId),
                     selected = selected,
-                    messages = listOf(previewMessage(chatId)),
+                    messages = persistentListOf(previewMessage(chatId)),
                 )
             }
         },
@@ -72,14 +76,14 @@ internal fun AccountMenuPreview(windowFocused: Boolean) {
             if (token == snapshot.token && chatId != null && content.text.isNotBlank()) {
                 val nextId = snapshot.acceptedSendId + 1
                 snapshot = snapshot.copy(
-                    messages = snapshot.messages + ChatMessage(
+                    messages = snapshot.messages.toPersistentList().adding(ChatMessage(
                         id = 1000 + nextId,
                         chatId = chatId,
                         outgoing = true,
                         sendAnimationId = nextId,
                         text = content.text,
                         entities = content.entities,
-                    ),
+                    )),
                     acceptedSendId = nextId,
                     acceptedSendChatId = chatId,
                     acceptedSendText = content.text,
@@ -98,7 +102,7 @@ private fun previewChat(id: Long, title: String, order: Long, folderId: Int) = C
     title = title,
     order = order,
     lastMessage = previewMessage(id),
-    positions = mapOf(ChatListRef() to order, ChatListRef(folderId) to order),
+    positions = persistentMapOf(ChatListRef() to order, ChatListRef(folderId) to order),
     canSendPhotos = false,
     canSendStickers = false,
     canSendVideos = false,

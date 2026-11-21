@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -348,8 +350,8 @@ class SettingsThemeAppIntegrationUiTest {
                 status = ClientStatus(EnginePhase.INITIALIZED, AuthorizationPhase.READY, ConnectionPhase.READY),
                 proxy = ProxyStatus.DIRECT, settings = SettingsSnapshot(token = SettingsToken(17), enabled = true),
                 chats = ChatSnapshot(enabled = true, token = ChatToken(17, 1, chat.id), selected = chat,
-                    account = AccountProfile(123, "Synthetic account"), knownChats = listOf(chat), items = listOf(chat),
-                    messages = emptyList(), historyEnd = true, listEnd = true))
+                    account = AccountProfile(123, "Synthetic account"), knownChats = persistentListOf(chat), items = persistentListOf(chat),
+                    messages = persistentListOf(), historyEnd = true, listEnd = true))
         }
         fun onUi(action: () -> Unit) {
             if (SwingUtilities.isEventDispatchThread()) action() else SwingUtilities.invokeAndWait(action)

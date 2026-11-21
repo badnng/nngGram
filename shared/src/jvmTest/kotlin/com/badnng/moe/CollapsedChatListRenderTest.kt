@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,7 +30,7 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 class CollapsedChatListRenderTest {
     @Test
     fun aMinimumWidthTopLayoutRetainsAccountSearchAndScrollableFolders() {
-        val snapshot = ChatSnapshot(enabled = true, listEnd = true, folders = listOf(ChatFolderInfo(1, "工作")))
+        val snapshot = ChatSnapshot(enabled = true, listEnd = true, folders = persistentListOf(ChatFolderInfo(1, "工作")))
         val preferences = ChatFolderPreferences(placement = FolderTabPlacement.TOP)
         var accountClicks = 0
         var searchClicks = 0
@@ -73,7 +75,7 @@ class CollapsedChatListRenderTest {
     fun cappedUnreadBadgeFitsAndPaintsCompletelyInsideAMinimumWidthChatRow() {
         val chat = ChatItem(10, "Synthetic chat", order = 1, unreadCount = 1_000)
         val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, chat.id),
-            items = listOf(chat), selected = chat, listEnd = true)
+            items = persistentListOf(chat), selected = chat, listEnd = true)
         var primary = 0
         var selectedChat: Long? = null
         ComposePixelScene(120, 400) {

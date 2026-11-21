@@ -1,6 +1,9 @@
 package com.badnng.moe.chat
 
+import androidx.compose.runtime.Immutable
+
 /** Native attribution is transient message content, independently of a reply reference. */
+@Immutable
 data class MessageForwardInfo(
     val origin: MessageForwardOrigin,
     val date: Int = 0,
@@ -10,6 +13,7 @@ data class MessageForwardInfo(
     override fun toString() = "MessageForwardInfo(<redacted>)"
 }
 
+@Immutable
 sealed class MessageForwardOrigin {
     final override fun toString() = "MessageForwardOrigin(<redacted>)"
 
@@ -22,6 +26,7 @@ sealed class MessageForwardOrigin {
 }
 
 /** The immediate source of a forward is not necessarily its original author. */
+@Immutable
 data class MessageForwardSource(
     val chatId: Long,
     val messageId: Long,
@@ -35,10 +40,12 @@ data class MessageForwardSource(
 }
 
 /** Imported-only messages have an original author, but are not labelled as forwards. */
+@Immutable
 data class MessageImportInfo(val senderName: String, val date: Int = 0) {
     override fun toString() = "MessageImportInfo(<redacted>)"
 }
 
+@Immutable
 sealed class ForwardSourceIdentity {
     final override fun toString() = "ForwardSourceIdentity(<redacted>)"
 

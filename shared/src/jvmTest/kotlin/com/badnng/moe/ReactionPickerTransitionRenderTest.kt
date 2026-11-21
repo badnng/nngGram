@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -60,10 +62,10 @@ class ReactionPickerTransitionRenderTest {
         val token = ChatToken(1, 1, message.chatId)
         val snapshot = ChatSnapshot(enabled = true, token = token,
             selected = ChatItem(message.chatId, "合成动画会话", hasProtectedContent = nearBottom),
-            messages = listOf(message), actionsMessageId = message.id,
+            messages = persistentListOf(message), actionsMessageId = message.id,
             messageActions = MessageActions(canForward = !nearBottom), reactionMessageId = message.id,
             reactionOptions = MessageReactionOptions(
-                listOf("👍", "❤️", "😂", "🔥", "🎉", "🤔", "😍", "👏", "🙏", "👀", "💯", "🤝"),
+                persistentListOf("👍", "❤️", "😂", "🔥", "🎉", "🤔", "😍", "👏", "🙏", "👀", "💯", "🤝"),
                 canAdd = true))
         var open by mutableStateOf(false)
         var loads = 0

@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -294,7 +296,7 @@ class ChatListMenuOrderRenderTest {
                 scene.settledFrame()
                 val latest = fixture.rows.reversed()
                 val current = fixture.snapshot.value
-                fixture.snapshot.value = current.copy(items = latest, knownChats = latest,
+                fixture.snapshot.value = current.copy(items = latest.toPersistentList(), knownChats = latest.toPersistentList(),
                     token = if (accountChange) ChatToken(2, 0, null) else current.token,
                     activeList = if (accountChange) current.activeList else ChatListRef(7))
                 scene.settledFrame()
@@ -314,14 +316,14 @@ class ChatListMenuOrderRenderTest {
         val rows = (1L..rowCount.toLong()).map { id -> ChatItem(id, "Synthetic group $id", order = 1000 - id,
             lastMessage = ChatMessage(id, id, text = "Synthetic preview $id", date = 1_700_000_000)) }
         val snapshot = mutableStateOf(ChatSnapshot(enabled = true, token = ChatToken(1, 0, null),
-            items = rows, knownChats = rows, listEnd = true))
+            items = rows.toPersistentList(), knownChats = rows.toPersistentList(), listEnd = true))
         val backdrop = ContextMenuBackdropState()
         var features = ChatFeatureActions()
         lateinit var state: ChatListPaneState
         private val colorMode = mode
 
         fun publish(items: List<ChatItem>) {
-            snapshot.value = snapshot.value.copy(items = items, knownChats = items)
+            snapshot.value = snapshot.value.copy(items = items.toPersistentList(), knownChats = items.toPersistentList())
         }
 
         fun scene() = ComposePixelScene((380 * density).roundToInt(), heightPixels) {

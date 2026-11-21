@@ -1,5 +1,8 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -223,9 +226,9 @@ class ConversationJumpHighlightRegressionRenderTest {
                     ComposePixelScene((900 * density).roundToInt(), (400 * density).roundToInt()) {
                         val theme = remember { ThemeController(mode) }
                         val snapshot = remember(refresh) { ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10),
-                            selected = ChatItem(10, "Synthetic full row", basicGroupId = 30), messages = listOf(message),
-                            senderNames = mapOf(20L to "Native sender"),
-                            senderAvatars = mapOf(20L to MediaFile(32, downloaded = true, localPath = path.toString()))) }
+                            selected = ChatItem(10, "Synthetic full row", basicGroupId = 30), messages = persistentListOf(message),
+                            senderNames = persistentMapOf(20L to "Native sender"),
+                            senderAvatars = persistentMapOf(20L to MediaFile(32, downloaded = true, localPath = path.toString()))) }
                         CompositionLocalProvider(LocalDensity provides Density(density)) {
                             MiuixTheme(controller = theme) {
                                 Box(Modifier.fillMaxSize().background(Color.Magenta)) {

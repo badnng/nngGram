@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -77,7 +79,7 @@ class SettingsAutoMediaUiTest {
 
     @Test
     fun turningOneSourceOffAndOnRestoresItsDefaultsWithoutChangingOtherSourcesOrPeerExceptions() {
-        val original = AutoMediaPolicy(peers = mapOf(91L to AutoMediaOverride.DENY))
+        val original = AutoMediaPolicy(peers = persistentMapOf(91L to AutoMediaOverride.DENY))
             .withSource(AutoMediaSource.USER, AutoMediaSourceRules.defaults(AutoMediaSource.USER)
                 .withLimit(AutoMediaType.PHOTO, 17 * MIB).withLimit(AutoMediaType.FILE, 29 * MIB))
             .withSource(AutoMediaSource.GROUP, AutoMediaSourceRules.defaults(AutoMediaSource.GROUP)

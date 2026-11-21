@@ -1,10 +1,16 @@
 package com.badnng.moe.chat
 
+import androidx.compose.runtime.Immutable
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+
 /** 0 is the main list, -1 the archive, and positive IDs are account folders. */
+@Immutable
 data class ChatListRef(val folderId: Int = 0)
 
 enum class MediaFormat { PHOTO, WEBP, TGS, WEBM, VIDEO, ANIMATION, FILE }
 
+@Immutable
 data class MediaFile(
     val id: Int,
     val size: Long = 0,
@@ -23,6 +29,7 @@ data class MediaFile(
 }
 
 /** Native inline JPEG bytes; immutable account content, never a file or a download request. */
+@Immutable
 class MediaMiniThumbnail(val width: Int, val height: Int, encoded: ByteArray) {
     private val bytes: ByteArray
     private val contentHash: Int
@@ -53,6 +60,7 @@ class MediaMiniThumbnail(val width: Int, val height: Int, encoded: ByteArray) {
     }
 }
 
+@Immutable
 data class MessageMedia(
     val file: MediaFile,
     val thumbnail: MediaFile? = null,
@@ -73,6 +81,7 @@ data class MessageMedia(
 }
 
 /** Picture metadata only. Animated-emoji sounds and click effects have separate native ownership. */
+@Immutable
 data class AnimatedEmojiMedia(
     val stickerWidth: Int,
     val stickerHeight: Int,
@@ -80,24 +89,28 @@ data class AnimatedEmojiMedia(
     val isRegularEmoji: Boolean,
 )
 
+@Immutable
 data class StickerItem(val id: Long, val setId: Long, val emoji: String, val media: MessageMedia) {
     override fun toString() = "StickerItem(<redacted>)"
 }
 
 /** Native, offline sticker minithumbnail path in the sticker's original coordinate space. */
+@Immutable
 data class StickerOutline(val svgPath: String, val width: Int, val height: Int) {
     override fun toString() = "StickerOutline(<redacted>)"
 }
 
+@Immutable
 data class StickerPack(val id: Long, val title: String, val size: Int = 0, val cover: StickerItem? = null) {
     override fun toString() = "StickerPack(<redacted>)"
 }
 
 /** A native regular-sticker section; null identifies unattached recent stickers. */
+@Immutable
 data class StickerSection(
     val setId: Long? = null,
     val title: String = "",
-    val stickers: List<StickerItem> = emptyList(),
+    val stickers: ImmutableList<StickerItem> = persistentListOf(),
     val loading: Boolean = false,
     val loaded: Boolean = false,
     val error: ChatError? = null,
@@ -105,6 +118,7 @@ data class StickerSection(
     override fun toString() = "StickerSection(<redacted>)"
 }
 
+@Immutable
 data class ChatFolderInfo(
     val id: Int,
     val name: String,
@@ -116,15 +130,16 @@ data class ChatFolderInfo(
     override fun toString() = "ChatFolderInfo(<redacted>)"
 }
 
+@Immutable
 data class ChatFolder(
     val id: Int = 0,
     val name: String,
     val iconName: String? = null,
     val colorId: Int = -1,
     val isShareable: Boolean = false,
-    val pinnedChatIds: List<Long> = emptyList(),
-    val includedChatIds: List<Long> = emptyList(),
-    val excludedChatIds: List<Long> = emptyList(),
+    val pinnedChatIds: ImmutableList<Long> = persistentListOf(),
+    val includedChatIds: ImmutableList<Long> = persistentListOf(),
+    val excludedChatIds: ImmutableList<Long> = persistentListOf(),
     val excludeMuted: Boolean = false,
     val excludeRead: Boolean = false,
     val excludeArchived: Boolean = false,
@@ -136,7 +151,7 @@ data class ChatFolder(
     /** Opaque immutable native opening source; never persisted outside this engine session. */
     val sourceId: Long = 0,
     val editorRevision: Long = 0,
-    val nameEntities: List<MessageEntity> = emptyList(),
+    val nameEntities: ImmutableList<MessageEntity> = persistentListOf(),
     val animateCustomEmoji: Boolean = false,
     val nameEditable: Boolean = true,
 ) {

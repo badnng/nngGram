@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
@@ -184,7 +186,7 @@ class OfficialComposerRenderTest {
     private fun fixture(): ChatSnapshot {
         val chat = ChatItem(10, "Synthetic official composer")
         return ChatSnapshot(enabled = true, token = ChatToken(1, 1, chat.id), selected = chat, historyEnd = true,
-            messages = listOf(ChatMessage(1, chat.id, text = "回复预览 — 中文与 emoji 😀"),
+            messages = persistentListOf(ChatMessage(1, chat.id, text = "回复预览 — 中文与 emoji 😀"),
                 ChatMessage(2, chat.id, outgoing = true, text = "editable source")))
     }
 

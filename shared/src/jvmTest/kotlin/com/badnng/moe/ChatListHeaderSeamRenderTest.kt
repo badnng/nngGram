@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -36,7 +38,7 @@ class ChatListHeaderSeamRenderTest {
         val widthDp = if (compact) 300 else 354
         val first = ChatItem(1, "首个合成会话", order = 100)
         val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 0, null),
-            items = listOf(first, ChatItem(2, "第二个合成会话", order = 90)), listEnd = true)
+            items = persistentListOf(first, ChatItem(2, "第二个合成会话", order = 90)), listEnd = true)
         ComposePixelScene((widthDp * density).roundToInt(), (500 * density).roundToInt()) {
             // An unmistakable divider color makes a real one-pixel separator observable
             // without mistaking the changing glass sampling or text for that separator.

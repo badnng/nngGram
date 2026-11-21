@@ -1,5 +1,10 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -49,7 +54,7 @@ class StickerPickerPopupRenderTest {
                                 if (installed.value) StickerPicker(show.value, state.value, ChatFeatureActions(),
                                     active = !backdrop.hasMountedMenus, onDismiss = {
                                         show.value = false
-                                        state.value = state.value.copy(stickers = emptyList(), mediaFiles = emptyMap())
+                                        state.value = state.value.copy(stickers = persistentListOf(), mediaFiles = persistentMapOf())
                                     }, anchor = anchor, onMountedChange = { mounted = it })
                             }
                         }
@@ -91,12 +96,12 @@ class StickerPickerPopupRenderTest {
         val backdrop = ContextMenuBackdropState()
         val show = mutableStateOf(true)
         val state = mutableStateOf(snapshot(listOf(sticker(1, "🙂"))).copy(
-            stickerSets = listOf(StickerPack(300, "原生贴纸包")), selected = ChatItem(1, "synthetic", canSendStickers = false)))
+            stickerSets = persistentListOf(StickerPack(300, "原生贴纸包")), selected = ChatItem(1, "synthetic", canSendStickers = false)))
         val packs = mutableListOf<Pair<ChatToken, Long?>>()
         val sent = mutableListOf<Pair<ChatToken, Long>>()
         val features = ChatFeatureActions(loadStickers = { token, set ->
             packs += token to set
-            state.value = state.value.copy(selectedStickerSetId = set, stickers = listOf(sticker(2, "👍")))
+            state.value = state.value.copy(selectedStickerSetId = set, stickers = persistentListOf(sticker(2, "👍")))
         }, sendSticker = { token, item -> sent += token to item.id })
         focusedScene(620, 620, backdrop = backdrop) {
             StickerPicker(show.value, state.value, features, active = !backdrop.hasMountedMenus,
@@ -168,8 +173,8 @@ class StickerPickerPopupRenderTest {
             format = MediaFormat.WEBM, thumbnailFormat = MediaFormat.WEBP)) }
         focusedScene(392, 460) {
             StickerPickerPanel(snapshot(emptyList()).copy(
-                stickerSets = listOf(StickerPack(300, "200-entry native installed pack", size = 200)),
-                stickerSections = listOf(StickerSection(300, "200-entry native installed pack", items, loaded = true))),
+                stickerSets = persistentListOf(StickerPack(300, "200-entry native installed pack", size = 200)),
+                stickerSections = persistentListOf(StickerSection(300, "200-entry native installed pack", items.toPersistentList(), loaded = true))),
                 ChatFeatureActions(downloadFile = { _, id -> downloads += id }), true, {})
         }.use { scene ->
             scene.settledFrame()
@@ -202,7 +207,7 @@ class StickerPickerPopupRenderTest {
     @Test fun nativePackNavigationStaysBelowTheGridAndLoadingOrFailureDoesNotMoveTheFooter() {
         for ((width, height) in listOf(392 to 460, 260 to 220)) {
             val state = mutableStateOf(snapshot(listOf(sticker(1, "🙂"))).copy(
-                stickerSets = listOf(StickerPack(300, "原生贴纸包"))))
+                stickerSets = persistentListOf(StickerPack(300, "原生贴纸包"))))
             val loads = mutableListOf<Long?>()
             focusedScene(width, height) {
                 StickerPickerPanel(state.value, ChatFeatureActions(loadStickers = { _, pack -> loads += pack }), true, {})
@@ -284,7 +289,7 @@ class StickerPickerPopupRenderTest {
     }
 
     private fun snapshot(items: List<StickerItem>) = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 1),
-        selected = ChatItem(1, "synthetic", canSendStickers = true), stickers = items)
+        selected = ChatItem(1, "synthetic", canSendStickers = true), stickers = items.toPersistentList())
     private fun sticker(id: Long, emoji: String, file: MediaFile = MediaFile(id.toInt() + 100)) =
         StickerItem(id, 300, emoji, MessageMedia(file, format = MediaFormat.PHOTO))
 

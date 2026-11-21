@@ -1,5 +1,7 @@
 package com.badnng.moe.chat
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -41,13 +43,13 @@ class AutoMediaPolicyTest {
 
     @Test fun peerOverridesRemainFiniteAndCannotAuthorizeHiddenStreamTypes() {
         val disabled = AutoMediaPolicy().sourceEnabled(AutoMediaSource.USER, false)
-        val allowed = disabled.copy(peers = mapOf(55L to AutoMediaOverride.ALLOW))
+        val allowed = disabled.copy(peers = persistentMapOf(55L to AutoMediaOverride.ALLOW))
         assertTrue(allowed.allows(AutoMediaSource.USER, 55, AutoMediaType.FILE, 8 * MIB))
         assertFalse(allowed.allows(AutoMediaSource.USER, 55, AutoMediaType.FILE, 8 * MIB + 1))
         assertFalse(allowed.allows(AutoMediaSource.USER, 55, AutoMediaType.MUSIC, 1))
-        val denied = allowed.copy(peers = mapOf(55L to AutoMediaOverride.DENY))
+        val denied = allowed.copy(peers = persistentMapOf(55L to AutoMediaOverride.DENY))
         assertFalse(denied.allows(AutoMediaSource.USER, 55, AutoMediaType.PHOTO, 0))
-        assertFalse(AutoMediaPolicy(peers = mapOf(55L to AutoMediaOverride.ALLOW))
+        assertFalse(AutoMediaPolicy(peers = persistentMapOf(55L to AutoMediaOverride.ALLOW))
             .allows(AutoMediaSource.CHANNEL, 55, AutoMediaType.FILE, 0))
     }
 
@@ -68,8 +70,8 @@ class AutoMediaPolicyTest {
     }
 
     @Test fun malformedModelsCannotPersistAndDifferentReaderLeasesDoNotCompareEqual() {
-        assertFalse(AutoMediaPolicy(sources = emptyMap()).valid())
-        assertFalse(AutoMediaPolicy(peers = mapOf(0L to AutoMediaOverride.ALLOW)).valid())
+        assertFalse(AutoMediaPolicy(sources = persistentMapOf()).valid())
+        assertFalse(AutoMediaPolicy(peers = persistentMapOf(0L to AutoMediaOverride.ALLOW)).valid())
         val bad = AutoMediaSourceRules.defaults(AutoMediaSource.USER).withLimit(AutoMediaType.FILE, -1)
         assertFalse(AutoMediaPolicy().withSource(AutoMediaSource.USER, bad).valid())
         val owner = MediaDownloadOwner(ChatToken(1, 2, 3), 4, MediaDownloadPurpose.PROBE, 5)

@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -41,7 +43,7 @@ class AnimationKeyboardBubbleRenderTest {
                         MessageInlineButton("查看产物", MessageInlineButtonKind.URL, "https://example.com/artifacts"),
                         MessageInlineButton("构建详情", MessageInlineButtonKind.URL, "https://example.com/build")))))
                 val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10),
-                    selected = ChatItem(10, "Synthetic chat"), messages = listOf(message))
+                    selected = ChatItem(10, "Synthetic chat"), messages = persistentListOf(message))
                 var bubble = Rect.Zero
                 ComposePixelScene((366 * density).roundToInt(), (540 * density).roundToInt()) {
                     val theme = remember { ThemeController(mode) }
@@ -88,7 +90,7 @@ class AnimationKeyboardBubbleRenderTest {
         val message = ChatMessage(1, 10, text = "合成消息", inlineKeyboard = NativeInlineKeyboard(listOf(listOf(
             MessageInlineButton("查看详情", MessageInlineButtonKind.URL, "https://example.com/detail")))))
         val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10),
-            selected = ChatItem(10, "Synthetic chat"), messages = listOf(message))
+            selected = ChatItem(10, "Synthetic chat"), messages = persistentListOf(message))
         ComposePixelScene(366, 300) {
             val theme = remember { ThemeController(ColorSchemeMode.Light) }
             MiuixTheme(controller = theme) {

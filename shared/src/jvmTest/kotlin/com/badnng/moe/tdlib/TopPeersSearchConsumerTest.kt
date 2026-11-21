@@ -1,5 +1,7 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.persistentListOf
+
 import com.badnng.moe.chat.*
 import org.drinkless.tdlib.TdApi
 import kotlin.test.*
@@ -180,7 +182,7 @@ class TopPeersSearchConsumerTest {
         fixture.controller.search(fixture.state.token, ChatSearchQuery("synthetic query"))
         val before = fixture.state
         fixture.update(TdApi.OptionValueBoolean(true))
-        assertEquals(before.copy(search = before.search.copy(frequent = emptyList(), overviewLoading = false)), fixture.state)
+        assertEquals(before.copy(search = before.search.copy(frequent = persistentListOf(), overviewLoading = false)), fixture.state)
         assertTrue(fixture.state.search.loading)
         assertEquals(listOf(20L), fixture.state.search.recent.map(ChatItem::id))
         assertEquals(1, fixture.session.invalidations)

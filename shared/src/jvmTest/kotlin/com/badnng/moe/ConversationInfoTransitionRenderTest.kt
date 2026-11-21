@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -144,7 +146,7 @@ class ConversationInfoTransitionRenderTest {
 
     private fun infoSnapshot(chat: ChatItem): ChatSnapshot = ChatSnapshot(
         enabled = true, token = ChatToken(1, 1, chat.id), selected = chat, listEnd = true, historyEnd = true,
-        messages = listOf(ChatMessage(1, chat.id, outgoing = true, text = "合成时间线消息")),
+        messages = persistentListOf(ChatMessage(1, chat.id, outgoing = true, text = "合成时间线消息")),
         mediaIndex = ChatMediaIndexState(chatId = chat.id, loaded = true, totalCount = 0),
     )
 

@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
+import kotlinx.collections.immutable.toPersistentList
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +45,7 @@ class HistoryPreloadRenderTest {
             val anchor = assertNotNull(scene.textBounds("synthetic-103").firstOrNull())
             scene.settledFrame()
             assertEquals(1, olderRequests, "An in-flight native batch must not be repeatedly dispatched.")
-            state = state.copy(messages = messages(1, 103), historyLoading = false, historyEnd = true)
+            state = state.copy(messages = messages(1, 103).toPersistentList(), historyLoading = false, historyEnd = true)
             scene.settledFrame()
             val retained = assertNotNull(scene.textBounds("synthetic-103").firstOrNull())
             assertTrue(abs(anchor.top - retained.top) <= 1f && abs(anchor.left - retained.left) <= 1f,
@@ -52,7 +56,7 @@ class HistoryPreloadRenderTest {
 
     @Test
     fun automaticLoadingWaitsForActivityAndAFailureRequiresAnExplicitRetry() {
-        var state by mutableStateOf(fixture().copy(messages = emptyList()))
+        var state by mutableStateOf(fixture().copy(messages = persistentListOf()))
         var active by mutableStateOf(false)
         var olderRequests = 0
         ComposePixelScene(900, 700) {
@@ -123,7 +127,7 @@ class HistoryPreloadRenderTest {
     private fun fixture(): ChatSnapshot {
         val chat = ChatItem(10, "Synthetic history", canSend = false)
         return ChatSnapshot(enabled = true, token = ChatToken(1, 1, chat.id), selected = chat,
-            messages = messages(101, 103), listEnd = true)
+            messages = messages(101, 103).toPersistentList(), listEnd = true)
     }
 
     private fun messages(from: Int, to: Int) = (from..to).map { ChatMessage(it.toLong(), 10, text = "synthetic-$it") }

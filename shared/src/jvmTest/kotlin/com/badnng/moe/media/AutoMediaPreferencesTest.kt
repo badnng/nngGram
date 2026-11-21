@@ -1,5 +1,7 @@
 package com.badnng.moe.media
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import com.badnng.moe.SettingsDownloadDirectory
 import com.badnng.moe.SettingsDownloadPreferences
 import com.badnng.moe.writeDownloadPreferences
@@ -15,7 +17,7 @@ class AutoMediaPreferencesTest {
         val path = root.resolve("ui-settings/user-123/auto-media.properties")
         assertEquals(AutoMediaStored(), AutoMediaPreferencesStore.readFile(path))
         assertFalse(Files.exists(path))
-        val policy = AutoMediaPolicy(peers = mapOf(-100123L to AutoMediaOverride.DENY, 1234L to AutoMediaOverride.ALLOW))
+        val policy = AutoMediaPolicy(peers = persistentMapOf(-100123L to AutoMediaOverride.DENY, 1234L to AutoMediaOverride.ALLOW))
             .withSource(AutoMediaSource.CHANNEL, AutoMediaSourceRules.defaults(AutoMediaSource.CHANNEL)
                 .withLimit(AutoMediaType.FILE, MAX_AUTO_MEDIA_BYTES))
         assertEquals(AutoMediaWriteResult.SAVED, AutoMediaPreferencesStore.writeFile(path, AutoMediaStored(), policy) { true })
@@ -42,7 +44,7 @@ class AutoMediaPreferencesTest {
         val path = root.resolve("policy.properties")
         val original = AutoMediaStored()
         assertEquals(AutoMediaWriteResult.FAILED, AutoMediaPreferencesStore.writeFile(path, original,
-            original.policy.copy(sources = emptyMap())) { true })
+            original.policy.copy(sources = persistentMapOf())) { true })
         assertFalse(Files.exists(path))
         Files.writeString(path, "version=999\nrevision=1\n")
         assertNull(AutoMediaPreferencesStore.readFile(path))

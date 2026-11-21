@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -171,7 +173,7 @@ class MessageAnchoredMenuRenderTest {
                 val oldReply = scene.button("回复")
                 when (reason) {
                     "page" -> current.interactive = false
-                    "delete" -> current.snapshot = current.snapshot.copy(messages = emptyList())
+                    "delete" -> current.snapshot = current.snapshot.copy(messages = persistentListOf())
                     "token" -> current.snapshot = current.snapshot.copy(token = current.snapshot.token.copy(selection = 2))
                     "unmount" -> current.mounted = false
                 }
@@ -265,9 +267,9 @@ class MessageAnchoredMenuRenderTest {
         val message: ChatMessage = baseMessage(placement)) {
         var viewport by mutableStateOf(IntSize(sceneWidth(density).roundToInt(), sceneHeight(density).roundToInt()))
         var snapshot by mutableStateOf(ChatSnapshot(enabled = true, token = ChatToken(1, 1, message.chatId),
-            selected = ChatItem(message.chatId, "合成群聊", basicGroupId = 7), messages = listOf(message),
+            selected = ChatItem(message.chatId, "合成群聊", basicGroupId = 7), messages = persistentListOf(message),
             actionsMessageId = message.id, messageActions = MessageActions(canForward = true),
-            reactionMessageId = message.id, reactionOptions = MessageReactionOptions(listOf("👍", "❤️"), canAdd = true)))
+            reactionMessageId = message.id, reactionOptions = MessageReactionOptions(persistentListOf("👍", "❤️"), canAdd = true)))
         var menuOpen by mutableStateOf(false)
         var interactive by mutableStateOf(true)
         var mounted by mutableStateOf(true)

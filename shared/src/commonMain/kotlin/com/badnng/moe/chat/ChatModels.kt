@@ -1,5 +1,13 @@
 package com.badnng.moe.chat
 
+import androidx.compose.runtime.Immutable
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.PersistentSet
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
+
 enum class ChatError { REQUEST_FAILED, FORBIDDEN, RATE_LIMITED, TEXT_TOO_LONG, EMPTY_TEXT, INVALID_QUOTE, UNSUPPORTED, NOT_READY }
 
 enum class MessageDelivery { SENT, PENDING, FAILED }
@@ -10,6 +18,7 @@ internal val MessageKind.isTextContent: Boolean
     get() = this == MessageKind.TEXT || this == MessageKind.ANIMATED_EMOJI
 
 /** Native preview state is retained even when this surface only renders the message text. */
+@Immutable
 data class MessageLinkPreviewOptions(
     val disabled: Boolean = false,
     val url: String = "",
@@ -20,6 +29,7 @@ data class MessageLinkPreviewOptions(
     override fun toString() = "MessageLinkPreviewOptions(<redacted>)"
 }
 
+@Immutable
 data class MessageLinkPreview(
     val url: String,
     val displayUrl: String = "",
@@ -32,6 +42,7 @@ data class MessageLinkPreview(
 }
 
 /** Account content is held in memory for the UI; it must never be included in diagnostics. */
+@Immutable
 data class ChatMessage(
     val id: Long,
     val chatId: Long,
@@ -48,8 +59,8 @@ data class ChatMessage(
     val replyTo: MessageReply? = null,
     val canBeSaved: Boolean = false,
     val editDate: Int = 0,
-    val entities: List<MessageEntity> = emptyList(),
-    val reactions: List<MessageReaction> = emptyList(),
+    val entities: ImmutableList<MessageEntity> = persistentListOf(),
+    val reactions: ImmutableList<MessageReaction> = persistentListOf(),
     /** UI identity follows native oldMessageId replacements; native operations always use id. */
     val presentationId: Long = id,
     /** Transient application send/retry request identity, never a delivery-success claim. */
@@ -66,6 +77,7 @@ data class ChatMessage(
     override fun toString() = "ChatMessage(redacted, kind=$kind, delivery=$delivery)"
 }
 
+@Immutable
 data class ChatItem(
     val id: Long,
     val title: String,
@@ -74,7 +86,7 @@ data class ChatItem(
     val lastMessage: ChatMessage? = null,
     val canSend: Boolean = true,
     val lastReadOutboxId: Long = 0,
-    val positions: Map<ChatListRef, Long> = mapOf(ChatListRef() to order),
+    val positions: PersistentMap<ChatListRef, Long> = persistentMapOf(ChatListRef() to order),
     val lastReadInboxId: Long = 0,
     val markedUnread: Boolean = false,
     val avatar: MediaFile? = null,
@@ -84,7 +96,7 @@ data class ChatItem(
     val canSendDocuments: Boolean = canSend,
     val hasProtectedContent: Boolean = false,
     val privateUserId: Long? = null,
-    val pinnedLists: Set<ChatListRef> = emptySet(),
+    val pinnedLists: PersistentSet<ChatListRef> = persistentSetOf(),
     val basicGroupId: Long? = null,
     val supergroupId: Long? = null,
     val isChannel: Boolean = false,
@@ -96,12 +108,13 @@ data class ChatItem(
     val canBeReported: Boolean = false,
     val canLeave: Boolean = isJoinedGroup,
     /** Native membership is independent of ordering positions; null means not known. */
-    val chatLists: Set<ChatListRef>? = null,
+    val chatLists: PersistentSet<ChatListRef>? = null,
     val appearance: com.badnng.moe.settings.SettingsProfileColorsValues? = null,
 ) {
     override fun toString() = "ChatItem(redacted)"
 }
 
+@Immutable
 data class ChatToken(val generation: Long, val selection: Long, val chatId: Long?)
 
 /** Only application-owned error classifications and numeric codes cross the native boundary. */

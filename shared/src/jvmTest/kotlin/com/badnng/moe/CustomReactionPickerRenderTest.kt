@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Rect
@@ -20,7 +24,7 @@ class CustomReactionPickerRenderTest {
     fun aNativeRecentCustomEmojiDispatchesItsIdentityWhileLockedChoicesStayDisabled() {
         val message = ChatMessage(2, 1)
         val snapshot = ChatSnapshot(token = ChatToken(1, 1, 1), reactionMessageId = 2,
-            reactionOptions = MessageReactionOptions(canAdd = true, choices = listOf(
+            reactionOptions = MessageReactionOptions(canAdd = true, choices = persistentListOf(
                 ReactionChoice(ReactionKey("👍")), ReactionChoice(ReactionKey(customEmojiId = 42), source = ReactionSource.RECENT),
                 ReactionChoice(ReactionKey(customEmojiId = 43), needsPremium = true, source = ReactionSource.RECENT))))
         val sent = mutableListOf<Pair<Long, Boolean>>()
@@ -41,7 +45,7 @@ class CustomReactionPickerRenderTest {
 
     @Test
     fun chosenCustomEmojiStaysRemovableWhenNativeAdditionsAreDisabled() {
-        val message = ChatMessage(2, 1, reactions = listOf(MessageReaction(customEmojiId = 42, isChosen = true)))
+        val message = ChatMessage(2, 1, reactions = persistentListOf(MessageReaction(customEmojiId = 42, isChosen = true)))
         val snapshot = ChatSnapshot(token = ChatToken(1, 1, 1), reactionMessageId = 2,
             reactionOptions = MessageReactionOptions(canAdd = false))
         val sent = mutableListOf<Pair<Long, Boolean>>()
@@ -59,9 +63,9 @@ class CustomReactionPickerRenderTest {
             val message = ChatMessage(2, 1)
             val snapshot = ChatSnapshot(token = ChatToken(1, 1, 1), reactionMessageId = 2,
                 account = AccountProfile(100, "synthetic", isPremium = premium),
-                reactionOptions = MessageReactionOptions(listOf("👍"), true, allowCustomEmoji = true),
-                reactionPacks = listOf(StickerPack(300, "native pack")), reactionPackId = 300,
-                reactionPackEmojis = listOf(ReactionChoice(ReactionKey(customEmojiId = 99), source = ReactionSource.PACK)))
+                reactionOptions = MessageReactionOptions(persistentListOf("👍"), true, allowCustomEmoji = true),
+                reactionPacks = persistentListOf(StickerPack(300, "native pack")), reactionPackId = 300,
+                reactionPackEmojis = persistentListOf(ReactionChoice(ReactionKey(customEmojiId = 99), source = ReactionSource.PACK)))
             val requests = mutableListOf<Long?>()
             val sent = mutableListOf<Long>()
             scene(message, snapshot, ChatFeatureActions(loadReactionPacks = { _, id -> requests += id },
@@ -84,7 +88,7 @@ class CustomReactionPickerRenderTest {
         val message = ChatMessage(2, 1)
         val snapshot = ChatSnapshot(token = ChatToken(1, 1, 1), reactionMessageId = 2,
             reactionOptions = MessageReactionOptions(canAdd = true,
-                choices = (1L..300L).map { ReactionChoice(ReactionKey(customEmojiId = it), source = ReactionSource.RECENT) }))
+                choices = (1L..300L).map { ReactionChoice(ReactionKey(customEmojiId = it), source = ReactionSource.RECENT) }.toPersistentList()))
         val resources = mutableSetOf<ReactionKey>()
         scene(message, snapshot, ChatFeatureActions(loadReactionVisual = { _, key -> resources += key })) {}.use { scene ->
             scene.settledFrame()
@@ -100,8 +104,8 @@ class CustomReactionPickerRenderTest {
             val token = ChatToken(1, 1, 1)
             val state = mutableStateOf(ChatSnapshot(token = token, reactionMessageId = 2,
                 account = AccountProfile(100, "synthetic", isPremium = premium),
-                reactionOptions = MessageReactionOptions(listOf("👍"), true, allowCustomEmoji = true),
-                knownChats = listOf(ChatItem(1, "target group", supergroupId = 101, isJoinedGroup = true),
+                reactionOptions = MessageReactionOptions(persistentListOf("👍"), true, allowCustomEmoji = true),
+                knownChats = persistentListOf(ChatItem(1, "target group", supergroupId = 101, isJoinedGroup = true),
                     ChatItem(10, "joined source", supergroupId = 110, isJoinedGroup = true),
                     ChatItem(11, "left source", supergroupId = 111),
                     ChatItem(12, "channel source", supergroupId = 112, isJoinedGroup = true, isChannel = true),
@@ -111,7 +115,7 @@ class CustomReactionPickerRenderTest {
             val features = ChatFeatureActions(loadReactionGroupPack = { current, id ->
                 requests += current to id
                 state.value = state.value.copy(reactionGroupSourceId = id, reactionGroupLoading = id != null,
-                    reactionPackEmojis = emptyList(), reactionGroupError = null)
+                    reactionPackEmojis = persistentListOf(), reactionGroupError = null)
             }, setCustomReaction = { current, targetMessage, emoji, _ -> sent += Triple(current, targetMessage, emoji) })
             ComposePixelScene(320, 440) {
                 val controller = remember { ThemeController(ColorSchemeMode.Light) }
@@ -127,11 +131,11 @@ class CustomReactionPickerRenderTest {
                 assertEquals(listOf(token to null, token to 10L), requests)
                 assertTrue(scene.customCells().isEmpty())
                 val choices = listOf(ReactionChoice(ReactionKey(customEmojiId = 99), source = ReactionSource.PACK))
-                state.value = state.value.copy(reactionGroupSourceId = 11, reactionGroupLoading = false, reactionPackEmojis = choices)
+                state.value = state.value.copy(reactionGroupSourceId = 11, reactionGroupLoading = false, reactionPackEmojis = choices.toPersistentList())
                 scene.settledFrame()
                 assertTrue(scene.customCells().isEmpty(), "A different source callback must never populate the selected group's grid.")
                 state.value = state.value.copy(reactionGroupSourceId = 10, reactionGroupPack = StickerPack(300, "source pack"),
-                    reactionPackId = 300, reactionPackEmojis = choices)
+                    reactionPackId = 300, reactionPackEmojis = choices.toPersistentList())
                 scene.settledFrame()
                 scene.click(assertNotNull(scene.customCells().singleOrNull()))
                 scene.settledFrame()

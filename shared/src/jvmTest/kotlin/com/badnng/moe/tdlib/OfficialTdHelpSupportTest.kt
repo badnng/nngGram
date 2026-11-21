@@ -1,5 +1,7 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import com.badnng.moe.chat.*
 import org.drinkless.tdlib.TdApi
 import kotlin.test.*
@@ -264,7 +266,7 @@ class OfficialTdHelpSupportTest {
     private fun chat(chatId: Long = 810, userId: Long = 71) = TdApi.Chat().apply {
         id = chatId; type = TdApi.ChatTypePrivate(userId); title = "synthetic support"; positions = emptyArray()
     }
-    private fun target() = TdSupportChat(71, ChatItem(810, "synthetic support", positions = emptyMap(), privateUserId = 71))
+    private fun target() = TdSupportChat(71, ChatItem(810, "synthetic support", positions = persistentMapOf(), privateUserId = 71))
     private fun invalidFreshChats() = listOf<TdApi.Object>(TdApi.Ok(), chat(0), chat(811), chat(userId = 72),
         chat().apply { type = TdApi.ChatTypeBasicGroup(71) }, chat().apply { type = TdApi.ChatTypeSupergroup(71, true) })
 }

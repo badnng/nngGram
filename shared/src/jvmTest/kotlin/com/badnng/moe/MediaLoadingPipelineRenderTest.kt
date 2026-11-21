@@ -1,5 +1,10 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentMap
+
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -68,7 +73,7 @@ class MediaLoadingPipelineRenderTest {
                 assertTrue(scene.descriptions("图片加载中").isEmpty())
                 fixture.update { focused = true }
                 scene.awaitDescription("图片加载中")
-                fixture.update { snapshot = snapshot.copy(fileErrors = mapOf(FULL_ID to ChatError.REQUEST_FAILED)) }
+                fixture.update { snapshot = snapshot.copy(fileErrors = persistentMapOf(FULL_ID to ChatError.REQUEST_FAILED)) }
                 scene.settledFrame(3)
                 assertTrue(scene.descriptions("图片加载中").isEmpty(), "A real native failure must stop the loading animation.")
                 assertTrue(scene.textBounds("媒体加载失败").isNotEmpty())
@@ -162,7 +167,7 @@ class MediaLoadingPipelineRenderTest {
             val media = assertNotNull(message.media)
             assertNotNull(media.minithumbnail)
             var active by mutableStateOf(true)
-            var snapshot by mutableStateOf(ChatSnapshot(enabled = true, token = TOKEN, messages = listOf(message)))
+            var snapshot by mutableStateOf(ChatSnapshot(enabled = true, token = TOKEN, messages = persistentListOf(message)))
             val requests = mutableListOf<Int>()
             var playRequests = 0
             mediaScene(mode, density, 430, 240) {
@@ -184,7 +189,7 @@ class MediaLoadingPipelineRenderTest {
                 assertTrue(scene.descriptions("视频加载中").isEmpty())
                 onUi {
                     active = true
-                    snapshot = snapshot.copy(fileErrors = mapOf(FULL_ID to ChatError.REQUEST_FAILED))
+                    snapshot = snapshot.copy(fileErrors = persistentMapOf(FULL_ID to ChatError.REQUEST_FAILED))
                 }
                 scene.settledFrame(3)
                 assertTrue(scene.descriptions("视频加载中").isEmpty())
@@ -208,7 +213,7 @@ class MediaLoadingPipelineRenderTest {
                 caption = TdApi.FormattedText("", emptyArray())
             }))
             val media = assertNotNull(message.media)
-            var snapshot by mutableStateOf(ChatSnapshot(enabled = true, token = TOKEN, messages = listOf(message)))
+            var snapshot by mutableStateOf(ChatSnapshot(enabled = true, token = TOKEN, messages = persistentListOf(message)))
             val requests = mutableListOf<Int>()
             var playRequests = 0
             mediaScene(mode, density, 430, 240) {
@@ -231,7 +236,7 @@ class MediaLoadingPipelineRenderTest {
                     "An idle video's loading poster requests only its real thumbnail.")
 
                 onUi {
-                    snapshot = snapshot.copy(mediaFiles = mapOf(THUMB_ID to
+                    snapshot = snapshot.copy(mediaFiles = persistentMapOf(THUMB_ID to
                         mapMediaFile(nativeFile(THUMB_ID, downloading = false, path = source.thumbnail))))
                 }
                 repeat(16) {
@@ -257,8 +262,8 @@ class MediaLoadingPipelineRenderTest {
                 export(clearFrame, "native-video-poster-$mode-$density")
 
                 onUi {
-                    snapshot = snapshot.copy(mediaFiles = snapshot.mediaFiles +
-                        (FULL_ID to mapMediaFile(nativeFile(FULL_ID, downloading = true))))
+                    snapshot = snapshot.copy(mediaFiles = (snapshot.mediaFiles +
+                        (FULL_ID to mapMediaFile(nativeFile(FULL_ID, downloading = true)))).toPersistentMap())
                 }
                 repeat(12) {
                     assertCovered(scene.settledFrame(1, 16), cover)
@@ -289,7 +294,7 @@ class MediaLoadingPipelineRenderTest {
         private val chat = ChatItem(CHAT_ID, "Synthetic native media", supergroupId = 55, isJoinedGroup = true,
             lastMessage = message)
         var snapshot by mutableStateOf(ChatSnapshot(enabled = true, token = TOKEN, selected = chat,
-            items = listOf(chat), messages = listOf(message), senderNames = mapOf(SENDER_ID to SENDER), historyEnd = true))
+            items = persistentListOf(chat), messages = persistentListOf(message), senderNames = persistentMapOf(SENDER_ID to SENDER), historyEnd = true))
         var active by mutableStateOf(true)
         var focused by mutableStateOf(true)
         val downloads = mutableListOf<Int>()
@@ -298,7 +303,7 @@ class MediaLoadingPipelineRenderTest {
         fun update(block: PhotoFixture.() -> Unit) = onUi { block() }
         fun acceptNativeFile(id: Int, path: Path) = update {
             val mapped = mapMediaFile(nativeFile(id, downloading = false, path = path))
-            snapshot = snapshot.copy(mediaFiles = snapshot.mediaFiles + (id to mapped))
+            snapshot = snapshot.copy(mediaFiles = (snapshot.mediaFiles + (id to mapped)).toPersistentMap())
         }
         fun scene(mode: ColorSchemeMode, density: Float) = mediaScene(mode, density, 680, 620, { focused }) {
             CompositionLocalProvider(LocalDesktopChatLayout provides desktopChatLayout(680.dp, 620.dp),

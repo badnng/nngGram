@@ -1,5 +1,9 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import com.badnng.moe.chat.ChatFolderInfo
 import com.badnng.moe.folders.FolderCapabilities
 import com.badnng.moe.folders.FolderNativeState
@@ -143,7 +147,7 @@ class OfficialTdFolderSettingsTest {
     @Test
     fun recommendationMetadataChainsStopOnSourceChangeAndRetiredCallbacksCannotReviveTheirCache() {
         for (retire in listOf(false, true)) {
-            val state = baseState().copy(folders = listOf(ChatFolderInfo(2, "Work", "Folder", 2), ChatFolderInfo(3, "Work", "Folder", 2)))
+            val state = baseState().copy(folders = persistentListOf(ChatFolderInfo(2, "Work", "Folder", 2), ChatFolderInfo(3, "Work", "Folder", 2)))
             val fixture = Fixture(state)
             val result = mutableListOf<SettingsResult<List<FolderRecommendation>>>()
             fixture.api.recommendations(fixture::current, result::add)
@@ -236,10 +240,10 @@ class OfficialTdFolderSettingsTest {
     @Test
     fun everyMutationComparesThePrivateNativeViewAndMalformedUpdatesNeverAuthorizeWrites() {
         val alternatives = listOf(baseState().copy(mainPosition = 1), baseState().copy(tagsEnabled = false),
-            baseState().copy(folders = baseState().folders.map { if (it.id == 2) it.copy(name = "Renamed") else it }),
-            baseState().copy(folders = baseState().folders.map { if (it.id == 2) it.copy(iconName = "Other") else it }),
-            baseState().copy(folders = baseState().folders.map { if (it.id == 2) it.copy(isShareable = true) else it }),
-            baseState().copy(folders = baseState().folders.map { if (it.id == 2) it.copy(hasMyInviteLinks = true) else it }))
+            baseState().copy(folders = baseState().folders.map { if (it.id == 2) it.copy(name = "Renamed") else it }.toPersistentList()),
+            baseState().copy(folders = baseState().folders.map { if (it.id == 2) it.copy(iconName = "Other") else it }.toPersistentList()),
+            baseState().copy(folders = baseState().folders.map { if (it.id == 2) it.copy(isShareable = true) else it }.toPersistentList()),
+            baseState().copy(folders = baseState().folders.map { if (it.id == 2) it.copy(hasMyInviteLinks = true) else it }.toPersistentList()))
         for (changed in alternatives) {
             val fixture = Fixture()
             val result = mutableListOf<SettingsResult<Unit>>()
@@ -303,7 +307,7 @@ class OfficialTdFolderSettingsTest {
         assertEquals(Unit, result.single().value)
         assertEquals(1, fixture.requests.size)
         for (id in listOf(3, 999)) {
-            val shared = Fixture(baseState().copy(folders = baseState().folders.map { if (it.id == 3) it.copy(isShareable = true) else it }))
+            val shared = Fixture(baseState().copy(folders = baseState().folders.map { if (it.id == 3) it.copy(isShareable = true) else it }.toPersistentList()))
             val denied = mutableListOf<SettingsResult<Unit>>()
             shared.api.remove(id, shared.state, shared::current, denied::add)
             assertEquals(SettingsError.UNSUPPORTED, denied.single().error)
@@ -316,7 +320,7 @@ class OfficialTdFolderSettingsTest {
     fun colorsMinusOneZeroAndSixCloneOnlyTheFreshColorAndPreserveAllNativeNameAndRuleFields() {
         for (color in listOf(-1, 0, 6)) {
             val original = richPayload("📁 Work")
-            val state = baseState().copy(folders = listOf(ChatFolderInfo(2, original.name.text.text, original.icon.name, original.colorId)))
+            val state = baseState().copy(folders = persistentListOf(ChatFolderInfo(2, original.name.text.text, original.icon.name, original.colorId)))
             val fixture = Fixture(state)
             val result = mutableListOf<SettingsResult<Unit>>()
             fixture.api.color(state.folders.single(), color, state, fixture::current, result::add)
@@ -450,7 +454,8 @@ class OfficialTdFolderSettingsTest {
         assertIs<TdApi.CreateChatFolder>(fixture.last.command)
         fixture.last.respond(info(22, "Suggested"))
         assertEquals(22, first.single().value?.id)
-        val current = fixture.state.copy(folders = listOf(ChatFolderInfo(22, "Suggested", "Folder", 2)) + fixture.state.folders)
+        val current = fixture.state.copy(folders = persistentListOf(ChatFolderInfo(22, "Suggested", "Folder", 2))
+            .addingAll(fixture.state.folders))
         fixture.accept(current)
         val before = fixture.requests.size
         val second = mutableListOf<SettingsResult<ChatFolderInfo>>()
@@ -469,7 +474,7 @@ class OfficialTdFolderSettingsTest {
     fun anExternalEquivalentFolderInvalidatesAnOldRecommendationBeforeTheFinalCreate() {
         val fixture = Fixture()
         val key = fixture.load(payload()).single().key
-        val changed = fixture.state.copy(folders = fixture.state.folders + ChatFolderInfo(8, "Suggested", "Folder", 2))
+        val changed = fixture.state.copy(folders = (fixture.state.folders + ChatFolderInfo(8, "Suggested", "Folder", 2)).toPersistentList())
         fixture.accept(changed)
         val result = mutableListOf<SettingsResult<ChatFolderInfo>>()
         fixture.api.createRecommended(key, changed, fixture::current, result::add)
@@ -487,8 +492,8 @@ class OfficialTdFolderSettingsTest {
         for (scenario in 0..3) {
             val fixture = Fixture()
             val key = fixture.load(payload()).single().key
-            val changed = fixture.state.copy(folders = fixture.state.folders + listOf(
-                ChatFolderInfo(8, "Suggested", "Folder", 2), ChatFolderInfo(9, "Suggested", "Folder", 2)))
+            val changed = fixture.state.copy(folders = (fixture.state.folders + listOf(
+                ChatFolderInfo(8, "Suggested", "Folder", 2), ChatFolderInfo(9, "Suggested", "Folder", 2))).toPersistentList())
             fixture.accept(changed)
             val result = mutableListOf<SettingsResult<ChatFolderInfo>>()
             fixture.api.createRecommended(key, changed, fixture::current, result::add)
@@ -553,7 +558,7 @@ class OfficialTdFolderSettingsTest {
     }, "No timeline, membership, file, leave-chat or invite-link operations belong to these settings requests.")
 
     companion object {
-        private fun baseState() = FolderNativeState(listOf(ChatFolderInfo(2, "Work", "Folder", 2), ChatFolderInfo(3, "Social", "Folder", 2)), tagsEnabled = true)
+        private fun baseState() = FolderNativeState(persistentListOf(ChatFolderInfo(2, "Work", "Folder", 2), ChatFolderInfo(3, "Social", "Folder", 2)), tagsEnabled = true)
         private fun me(premium: Boolean) = TdApi.User().apply { id = 71; isPremium = premium; type = TdApi.UserTypeRegular() }
         private fun info(id: Int, name: String = "Work", color: Int = 2, icon: String? = "Folder", shared: Boolean = false, links: Boolean = false) =
             TdApi.ChatFolderInfo(id, TdApi.ChatFolderName(TdApi.FormattedText(name, emptyArray()), false), icon?.let { TdApi.ChatFolderIcon(it) }, color, shared, links)

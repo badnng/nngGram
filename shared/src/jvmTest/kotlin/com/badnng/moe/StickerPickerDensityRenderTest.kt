@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,9 +52,9 @@ class StickerPickerDensityRenderTest {
                 val packs = (1..10).map { StickerPack(299L + it, "原生贴纸包 $it", 30, packItems.first()) }
                 val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 1),
                     selected = ChatItem(1, "Synthetic narrow sticker capacity", canSendStickers = true),
-                    stickers = recent, stickerSets = packs,
-                    stickerSections = listOf(StickerSection(null, "最近", recent, loaded = true),
-                        StickerSection(300L, packs.first().title, packItems, loaded = true)))
+                    stickers = recent.toPersistentList(), stickerSets = packs.toPersistentList(),
+                    stickerSections = persistentListOf(StickerSection(null, "最近", recent.toPersistentList(), loaded = true),
+                        StickerSection(300L, packs.first().title, packItems.toPersistentList(), loaded = true)))
                 val requested = mutableListOf<Long?>()
                 val sent = mutableListOf<Long>()
                 val backdrop = ContextMenuBackdropState()
@@ -136,9 +140,9 @@ class StickerPickerDensityRenderTest {
         val pack = StickerPack(300L, "原生贴纸包", 30, packItems.first())
         val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 1),
             selected = ChatItem(1, "Synthetic search-to-pack navigation", canSendStickers = true),
-            stickers = recent, stickerSets = listOf(pack),
-            stickerSections = listOf(StickerSection(null, "最近", recent, loaded = true),
-                StickerSection(300L, pack.title, packItems, loaded = true)))
+            stickers = recent.toPersistentList(), stickerSets = persistentListOf(pack),
+            stickerSections = persistentListOf(StickerSection(null, "最近", recent.toPersistentList(), loaded = true),
+                StickerSection(300L, pack.title, packItems.toPersistentList(), loaded = true)))
         val backdrop = ContextMenuBackdropState()
         scene(ColorSchemeMode.Light, 1f, backdrop) {
             StickerPicker(true, snapshot, ChatFeatureActions(), active = !backdrop.hasMountedMenus, onDismiss = {},
@@ -166,8 +170,8 @@ class StickerPickerDensityRenderTest {
         val pack = StickerPack(300L, "原生贴纸包", 20, packItems.first())
         val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 1),
             selected = ChatItem(1, "Synthetic empty-recent capacity", canSendStickers = true),
-            stickerSets = listOf(pack), stickerSections = listOf(StickerSection(null, "最近", loaded = true),
-                StickerSection(300L, pack.title, packItems, loaded = true)))
+            stickerSets = persistentListOf(pack), stickerSections = persistentListOf(StickerSection(null, "最近", loaded = true),
+                StickerSection(300L, pack.title, packItems.toPersistentList(), loaded = true)))
         ComposePixelScene(366, 554) {
             val controller = remember { ThemeController(ColorSchemeMode.Light) }
             CompositionLocalProvider(LocalDensity provides Density(1f)) {

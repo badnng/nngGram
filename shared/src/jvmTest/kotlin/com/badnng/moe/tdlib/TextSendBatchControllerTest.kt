@@ -178,7 +178,7 @@ class TextSendBatchControllerTest {
         assertNull(fixture.state.linkConfirmationDomains)
         fixture.transport.domains.single()(ChatResult(emptySet()))
         fixture.flush()
-        assertEquals(emptySet(), fixture.state.linkConfirmationDomains)
+        assertEquals<Set<String>?>(emptySet(), fixture.state.linkConfirmationDomains)
         val another = Fixture()
         another.controller.deactivate()
         another.transport.domains.single()(ChatResult(setOf("example.org")))

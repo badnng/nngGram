@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -47,7 +51,7 @@ class ChatFolderSettingsSessionTest {
         val session = FolderSettingsSession()
         session.observe(snapshot())
         val editor = session.editor(source, 2)
-        editor.draft = source.copy(name = "LocalDraft", includeGroups = true, excludedChatIds = listOf(55))
+        editor.draft = source.copy(name = "LocalDraft", includeGroups = true, excludedChatIds = persistentListOf(55))
         editor.name = TextFieldValue("LocalDraft", TextRange(2, 7))
         editor.query = TextFieldValue("filter", TextRange(1, 3))
         session.observe(snapshot().copy(folderSaving = true))
@@ -110,7 +114,7 @@ class ChatFolderSettingsSessionTest {
 
     @Test
     fun actualEditorSurvivesUnmountWithItsQueryAndScrollThenConsumesItsAcceptedRevision() {
-        var current by mutableStateOf(snapshot().copy(knownChats = (1L..30L).map { ChatItem(it, "Alpha $it") }))
+        var current by mutableStateOf(snapshot().copy(knownChats = (1L..30L).map { ChatItem(it, "Alpha $it") }.toPersistentList()))
         var mounted by mutableStateOf(true)
         val session = FolderSettingsSession()
         val saves = mutableListOf<ChatFolder>()
@@ -196,7 +200,7 @@ class ChatFolderSettingsSessionTest {
     @Test
     fun actualSuffixEditingPreservesCustomIdentityAndIndependentAnimationAcrossAConflict() {
         val rich = source.copy(name = "📁 W", sourceId = 88, editorRevision = 2,
-            nameEntities = listOf(MessageEntity(0, 2, MessageEntityKind.CUSTOM_EMOJI, id = 98765)), animateCustomEmoji = true)
+            nameEntities = persistentListOf(MessageEntity(0, 2, MessageEntityKind.CUSTOM_EMOJI, id = 98765)), animateCustomEmoji = true)
         var current by mutableStateOf(snapshot().copy(folderEditor = rich))
         val session = FolderSettingsSession()
         val saves = mutableListOf<ChatFolder>()
@@ -258,7 +262,7 @@ class ChatFolderSettingsSessionTest {
     @Test
     fun actualCaretInsertionAndDeletionKeepIdenticalPlainAndCustomGlyphsSeparate() {
         val rich = source.copy(name = "⭐ W", sourceId = 88, editorRevision = 2,
-            nameEntities = listOf(MessageEntity(0, 1, MessageEntityKind.CUSTOM_EMOJI, id = 98765)), animateCustomEmoji = true)
+            nameEntities = persistentListOf(MessageEntity(0, 1, MessageEntityKind.CUSTOM_EMOJI, id = 98765)), animateCustomEmoji = true)
         val session = FolderSettingsSession()
         ComposePixelScene(620, 500) {
             val theme = remember { ThemeController(ColorSchemeMode.Light) }
@@ -292,9 +296,9 @@ class ChatFolderSettingsSessionTest {
     fun lowAndTallEditorsKeepTheirRichDraftAndVisibleActionsAfterAConflictingNativeResult() {
         for ((width, height) in listOf(620 to 500, 880 to 900)) for (dark in listOf(false, true)) for (density in listOf(1f, 1.25f)) {
             val rich = source.copy(name = "📁 W", sourceId = 88, editorRevision = 2,
-                nameEntities = listOf(MessageEntity(0, 2, MessageEntityKind.CUSTOM_EMOJI, id = 98765)), animateCustomEmoji = true)
+                nameEntities = persistentListOf(MessageEntity(0, 2, MessageEntityKind.CUSTOM_EMOJI, id = 98765)), animateCustomEmoji = true)
             var current by mutableStateOf(snapshot().copy(folderEditor = rich,
-                knownChats = (1L..40L).map { ChatItem(it, "Synthetic peer $it") }))
+                knownChats = (1L..40L).map { ChatItem(it, "Synthetic peer $it") }.toPersistentList()))
             var mounted by mutableStateOf(true)
             val session = FolderSettingsSession()
             val saves = mutableListOf<ChatFolder>()
@@ -390,6 +394,6 @@ class ChatFolderSettingsSessionTest {
     companion object {
         private val source = ChatFolder(id = 4, name = "Initial", includeContacts = true)
         private fun snapshot() = ChatSnapshot(enabled = true, token = ChatToken(17, 0, null),
-            folders = listOf(ChatFolderInfo(4, "Initial")), folderEditorId = 4, folderEditor = source, folderRevision = 2)
+            folders = persistentListOf(ChatFolderInfo(4, "Initial")), folderEditorId = 4, folderEditor = source, folderRevision = 2)
     }
 }

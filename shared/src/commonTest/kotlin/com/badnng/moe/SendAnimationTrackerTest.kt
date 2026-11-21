@@ -1,5 +1,8 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+import kotlinx.collections.immutable.persistentSetOf
+
 import com.badnng.moe.chat.*
 import kotlin.test.*
 
@@ -38,7 +41,7 @@ class SendAnimationTrackerTest {
         val tracker = SendAnimationTracker()
         val failed = message(50, send = 1, delivery = MessageDelivery.FAILED)
         tracker.update(snapshot(failed), true, true)
-        val requestPending = tracker.update(snapshot(failed).copy(retryingIds = setOf(50)), true, true)
+        val requestPending = tracker.update(snapshot(failed).copy(retryingIds = persistentSetOf(50L)), true, true)
         assertTrue(requestPending.plans.isEmpty())
         val retry = failed.copy(id = -3, delivery = MessageDelivery.PENDING, sendAnimationId = 2)
         val accepted = tracker.update(snapshot(retry), true, true)
@@ -80,7 +83,7 @@ class SendAnimationTrackerTest {
     }
 
     private fun readyTracker() = SendAnimationTracker().also { it.update(snapshot(), true, true) }
-    private fun snapshot(vararg messages: ChatMessage) = ChatSnapshot(token = ChatToken(1, 1, 10), messages = messages.toList())
+    private fun snapshot(vararg messages: ChatMessage) = ChatSnapshot(token = ChatToken(1, 1, 10), messages = messages.toPersistentList())
     private fun message(id: Long, send: Long?, delivery: MessageDelivery = MessageDelivery.PENDING) =
         ChatMessage(id, 10, outgoing = true, text = "same synthetic text", delivery = delivery, sendAnimationId = send)
 }

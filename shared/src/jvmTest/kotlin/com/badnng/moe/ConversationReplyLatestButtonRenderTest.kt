@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -264,14 +268,14 @@ class ConversationReplyLatestButtonRenderTest {
             val loadedMessages = fixture.snapshot.messages
             fixture.memory.pushReplyReturn(20, origin)
             assertEquals(origin, fixture.memory.beginReplyReturn(20, jumpRevision = 7))
-            fixture.snapshot = fixture.snapshot.copy(token = ChatToken(1, 2, 10), messages = emptyList(),
+            fixture.snapshot = fixture.snapshot.copy(token = ChatToken(1, 2, 10), messages = persistentListOf(),
                 jumpMessageId = null, jumpRevision = 7, historyLoading = false, historyEnd = false)
             fixture.scene().use { scene ->
                 scene.settledFrame()
                 assertEquals(7L, fixture.memory.requestedJumpRevision(10),
                     "An idle empty snapshot on the new token has not acknowledged the return command.")
                 fixture.snapshot = fixture.snapshot.copy(
-                    messages = if (deleteTarget) loadedMessages.filterNot { it.id == 65L } else loadedMessages,
+                    messages = (if (deleteTarget) loadedMessages.filterNot { it.id == 65L } else loadedMessages).toPersistentList(),
                     jumpMessageId = origin.messageId.takeUnless { deleteTarget }, jumpRevision = 8,
                     historyHasNewer = deleteTarget, historyEnd = true)
                 scene.settledFrame()
@@ -314,8 +318,8 @@ class ConversationReplyLatestButtonRenderTest {
     ) {
         private val chat = ChatItem(10, "Synthetic reply return regression")
         var snapshot by mutableStateOf(ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10),
-            selected = chat, items = listOf(chat), historyEnd = true,
-            messages = (1L..80L).map { ChatMessage(it, 10, text = "Synthetic reply-return row $it") },
+            selected = chat, items = persistentListOf(chat), historyEnd = true,
+            messages = (1L..80L).map { ChatMessage(it, 10, text = "Synthetic reply-return row $it") }.toPersistentList(),
             jumpMessageId = initialPosition?.messageId, jumpRevision = if (initialPosition == null) 0 else 1,
             historyHasNewer = hasNewer))
         var pageInteractive by mutableStateOf(true)
@@ -375,7 +379,7 @@ class ConversationReplyLatestButtonRenderTest {
             val request = assertNotNull(deferredRequest, "A real pointer click must have requested the delayed return.")
             deferredRequest = null
             snapshot = snapshot.copy(
-                messages = if (deleteTarget) snapshot.messages.filterNot { it.id == request.messageId } else snapshot.messages,
+                messages = (if (deleteTarget) snapshot.messages.filterNot { it.id == request.messageId } else snapshot.messages).toPersistentList(),
                 jumpMessageId = request.messageId.takeUnless { deleteTarget },
                 jumpRevision = snapshot.jumpRevision + 1, jumpHighlight = !deleteTarget,
                 historyLoading = false, historyError = null)

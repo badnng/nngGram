@@ -1,5 +1,8 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -262,8 +265,8 @@ class MessageBubbleLayoutRenderTest {
             val theme = remember { ThemeController(mode) }
             val snapshot = remember {
                 ChatSnapshot(enabled = true, token = ChatToken(1, 1, message.chatId),
-                    selected = chat ?: ChatItem(message.chatId, "合成聊天"), messages = listOf(message),
-                    senderNames = mapOf(20L to "引用者"))
+                    selected = chat ?: ChatItem(message.chatId, "合成聊天"), messages = persistentListOf(message),
+                    senderNames = persistentMapOf(20L to "引用者"))
             }
             CompositionLocalProvider(LocalDensity provides Density(density),
                 LocalDesktopChatLayout provides DesktopChatLayout(compact = true)) {

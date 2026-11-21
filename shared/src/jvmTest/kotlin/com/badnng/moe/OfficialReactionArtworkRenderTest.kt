@@ -1,5 +1,8 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.remember
@@ -40,8 +43,8 @@ class OfficialReactionArtworkRenderTest {
             val focused = mutableStateOf(true)
             val message = ChatMessage(2, 1)
             val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 1), reactionMessageId = 2,
-                reactionOptions = MessageReactionOptions(listOf("👍"), true),
-                reactionVisuals = mapOf(key to ReactionVisual(key,
+                reactionOptions = MessageReactionOptions(persistentListOf("👍"), true),
+                reactionVisuals = persistentMapOf(key to ReactionVisual(key,
                     MessageMedia(MediaFile(70, localPath = image.toString(), downloaded = true), format = MediaFormat.PHOTO),
                     MessageMedia(MediaFile(71, localPath = animation.toString(), downloaded = true), format = MediaFormat.TGS))))
             ComposePixelScene(320, 440) {

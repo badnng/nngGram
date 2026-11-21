@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import com.badnng.moe.chat.ChatItem
 import com.badnng.moe.chat.ChatMessage
 import com.badnng.moe.chat.ChatSnapshot
@@ -11,13 +15,13 @@ import kotlin.test.assertTrue
 class ConversationLatestFollowStateTest {
     private val token = ChatToken(1, 1, 7)
     private val initial = ChatSnapshot(enabled = true, token = token, selected = ChatItem(7, "fixture"),
-        messages = listOf(ChatMessage(1, 7)))
+        messages = persistentListOf(ChatMessage(1, 7)))
 
     @Test
     fun keyedInsertionAndReflowKeepPreviousBottomIntent() {
         val state = ConversationLatestFollowState(initial)
         assertTrue(state.observe(initial, atLatest = true, scrolling = false, interactive = true))
-        val appended = initial.copy(messages = initial.messages + ChatMessage(2, 7))
+        val appended = initial.copy(messages = (initial.messages + ChatMessage(2, 7)).toPersistentList())
         // The old bottom row remains keyed into place before the observer runs.
         assertTrue(state.observe(appended, atLatest = false, scrolling = false, interactive = true))
         assertTrue(state.observe(appended, atLatest = false, scrolling = false, interactive = true))
@@ -28,7 +32,7 @@ class ConversationLatestFollowStateTest {
         val state = ConversationLatestFollowState(initial)
         // A 24 px touchpad movement can be below the floating button's threshold.
         assertFalse(state.observe(initial, atLatest = false, scrolling = true, interactive = true))
-        assertFalse(state.observe(initial.copy(messages = initial.messages + ChatMessage(2, 7)),
+        assertFalse(state.observe(initial.copy(messages = (initial.messages + ChatMessage(2, 7)).toPersistentList()),
             atLatest = false, scrolling = false, interactive = true))
         assertFalse(state.observe(initial, atLatest = true, scrolling = true, interactive = true))
         assertTrue(state.observe(initial, atLatest = true, scrolling = false, interactive = true))
@@ -42,11 +46,11 @@ class ConversationLatestFollowStateTest {
         assertTrue(state.observe(pending, atLatest = false, scrolling = false, interactive = true))
         assertFalse(state.observe(pending, atLatest = false, scrolling = true, interactive = true))
         val accepted = pending.copy(sendPending = false, acceptedSendId = 1, acceptedSendChatId = token.chatId,
-            messages = initial.messages + ChatMessage(2, 7, outgoing = true, sendAnimationId = 5))
+            messages = (initial.messages + ChatMessage(2, 7, outgoing = true, sendAnimationId = 5)).toPersistentList())
         assertFalse(state.observe(accepted, atLatest = false, scrolling = false, interactive = true))
         assertFalse(state.observe(accepted.copy(messages = accepted.messages.map {
             if (it.id == 2L) it.copy(id = 3, presentationId = 2) else it
-        }), atLatest = false, scrolling = false, interactive = true))
+        }.toPersistentList()), atLatest = false, scrolling = false, interactive = true))
         // A subsequent explicit request is a new return-to-bottom action.
         assertTrue(state.observe(accepted.copy(sendPending = true, sendAttemptRevision = 2),
             atLatest = false, scrolling = false, interactive = true))
@@ -90,7 +94,7 @@ class ConversationLatestFollowStateTest {
         // dispatch can finish before a snapshot observer sees isScrollInProgress.
         state.navigate(atLatest = false)
         assertFalse(state.observe(initial, atLatest = false, scrolling = false, interactive = true))
-        assertFalse(state.observe(initial.copy(messages = initial.messages + ChatMessage(2, 7)),
+        assertFalse(state.observe(initial.copy(messages = (initial.messages + ChatMessage(2, 7)).toPersistentList()),
             atLatest = false, scrolling = false, interactive = true))
         state.navigate(atLatest = true)
         assertTrue(state.observe(initial, atLatest = true, scrolling = false, interactive = true))
@@ -119,7 +123,7 @@ class ConversationLatestFollowStateTest {
         state.navigate(atLatest = true)
         assertTrue(state.observe(jumped, atLatest = true, scrolling = false, interactive = true,
             positioning = false))
-        assertTrue(state.observe(jumped.copy(messages = jumped.messages + ChatMessage(2, 7)),
+        assertTrue(state.observe(jumped.copy(messages = (jumped.messages + ChatMessage(2, 7)).toPersistentList()),
             atLatest = false, scrolling = false, interactive = true, positioning = false))
         assertFalse(state.observe(jumped.copy(jumpRevision = 2), atLatest = false, scrolling = false,
             interactive = true, positioning = false), "Reselecting even the same target owns a new jump.")
@@ -130,7 +134,7 @@ class ConversationLatestFollowStateTest {
         val jumped = initial.copy(jumpMessageId = 1, jumpRevision = 1)
         val state = ConversationLatestFollowState(jumped)
         state.completeJump(jumped, atLatest = true)
-        assertTrue(state.observe(jumped.copy(messages = jumped.messages + ChatMessage(2, 7)),
+        assertTrue(state.observe(jumped.copy(messages = (jumped.messages + ChatMessage(2, 7)).toPersistentList()),
             atLatest = false, scrolling = false, interactive = true, positioning = false))
         state.completeJump(jumped.copy(jumpRevision = 2), atLatest = false)
         assertFalse(state.observe(jumped.copy(jumpRevision = 2), atLatest = false, scrolling = false,

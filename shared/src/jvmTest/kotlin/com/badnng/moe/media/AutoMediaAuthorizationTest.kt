@@ -1,5 +1,7 @@
 package com.badnng.moe.media
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import com.badnng.moe.chat.*
 import java.security.MessageDigest
 import kotlin.test.*
@@ -78,7 +80,7 @@ class AutoMediaAuthorizationTest {
         val gif = message(MediaFormat.ANIMATION, name = "movie.mp4")
         assertTrue(decide(gif, policy = disabled).autoCacheAllowed)
         assertFalse(decide(gif, policy = disabled).autoStreamAllowed)
-        assertFalse(decide(gif, policy = policy.copy(peers = mapOf(chat.id to AutoMediaOverride.DENY))).autoCacheAllowed)
+        assertFalse(decide(gif, policy = policy.copy(peers = persistentMapOf(chat.id to AutoMediaOverride.DENY))).autoCacheAllowed)
         val uploading = gif.copy(media = gif.media!!.copy(file = gif.media!!.file.copy(uploading = true)))
         assertFalse(decide(uploading).autoCacheAllowed)
         assertFalse(decide(message(MediaFormat.FILE, name = "image_tool.exe", mime = "image/png")).autoCacheAllowed)

@@ -1,13 +1,21 @@
 package com.badnng.moe.chat
 
+import androidx.compose.runtime.Immutable
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toPersistentList
+
 /** A native inline keyboard, kept separate from message text and composer reply keyboards. */
-data class MessageInlineKeyboard(val rows: List<List<MessageInlineButton>>) {
+@Immutable
+data class MessageInlineKeyboard(val rows: ImmutableList<ImmutableList<MessageInlineButton>>) {
+    constructor(rows: List<List<MessageInlineButton>>) : this(rows.map { it.toPersistentList() }.toPersistentList())
+
     override fun toString() = "MessageInlineKeyboard(redacted)"
 }
 
 enum class MessageInlineButtonKind { URL, UNSUPPORTED }
 
 /** Unsupported native actions keep their cell and label, without an executable payload. */
+@Immutable
 data class MessageInlineButton(
     val text: String,
     val kind: MessageInlineButtonKind = MessageInlineButtonKind.UNSUPPORTED,

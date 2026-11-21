@@ -50,6 +50,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.collections.immutable.persistentListOf
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
@@ -193,7 +194,7 @@ class SettingsChatAppearanceRenderTest {
             listOf(MessageEntity(0, 9, MessageEntityKind.BOLD))).editorValue(TextRange(2, 10)))
         private val chat = ChatItem(10, "Synthetic appearance", canSendStickers = false)
         private val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10), selected = chat,
-            messages = listOf(MESSAGE), historyEnd = true)
+            messages = persistentListOf(MESSAGE), historyEnd = true)
 
         fun scene() = ComposePixelScene((1_180 * density).roundToInt(), (800 * density).roundToInt()) {
             CompositionLocalProvider(LocalDensity provides Density(density),
@@ -291,7 +292,7 @@ class SettingsChatAppearanceRenderTest {
         private const val MESSAGE_TEXT = "Native docs"
         private const val DRAFT_TEXT = "Preserved rich draft"
         private val MESSAGE = ChatMessage(101, 10, outgoing = true, date = 1_700_000_000, text = MESSAGE_TEXT,
-            canBeSaved = true, entities = listOf(MessageEntity(0, MESSAGE_TEXT.length, MessageEntityKind.TEXT_URL,
-                "https://example.invalid/native")), reactions = listOf(MessageReaction("👍", 3, isChosen = true)))
+            canBeSaved = true, entities = persistentListOf(MessageEntity(0, MESSAGE_TEXT.length, MessageEntityKind.TEXT_URL,
+                "https://example.invalid/native")), reactions = persistentListOf(MessageReaction("👍", 3, isChosen = true)))
     }
 }

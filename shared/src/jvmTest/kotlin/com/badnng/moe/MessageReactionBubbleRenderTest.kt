@@ -1,5 +1,10 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -36,15 +41,15 @@ class MessageReactionBubbleRenderTest {
             check(ImageIO.write(bitmap, "png", still.toFile()))
             for (effectPath in listOf(broken, directory.resolve("missing.tgs"))) {
                 val key = ReactionKey("🔥")
-                val message = mutableStateOf(ChatMessage(1, 10, reactions = listOf(MessageReaction("🔥", 1))))
+                val message = mutableStateOf(ChatMessage(1, 10, reactions = persistentListOf(MessageReaction("🔥", 1))))
                 val intents = ReactionAdditionIntents()
                 val visual = ReactionVisual(key,
                     staticIcon = MessageMedia(MediaFile(1, localPath = still.toString(), downloaded = true), format = MediaFormat.PHOTO),
                     centerAnimation = MessageMedia(MediaFile(2, localPath = effectPath.toString(), downloaded = true), format = MediaFormat.TGS))
                 ComposePixelScene(360, 240) {
                     val controller = remember { ThemeController(ColorSchemeMode.Light) }
-                    val snapshot = ChatSnapshot(token = ChatToken(1, 1, 10), messages = listOf(message.value),
-                        reactionVisuals = mapOf(key to visual))
+                    val snapshot = ChatSnapshot(token = ChatToken(1, 1, 10), messages = persistentListOf(message.value),
+                        reactionVisuals = persistentMapOf(key to visual))
                     CompositionLocalProvider(LocalReactionAdditionIntents provides intents) {
                         MiuixTheme(controller = controller) {
                             Box(Modifier.fillMaxSize().background(Color.White).padding(40.dp)) {
@@ -65,7 +70,7 @@ class MessageReactionBubbleRenderTest {
                     assertNull(intents.current, "A corrupt/missing center must finish without waiting for the four-second expiry.")
                     // A later independent native addition uses the same failure-safe renderer.
                     intents.acknowledge(1, key)
-                    message.value = message.value.copy(reactions = listOf(MessageReaction("🔥", 1, true)))
+                    message.value = message.value.copy(reactions = persistentListOf(MessageReaction("🔥", 1, true)))
                     repeat(8) {
                         assertTrue(count(scene.settledFrame(1)) { isGreen(it) } > 60,
                             "Native addition emphasis must keep its static glyph while failed effect decoding completes.")
@@ -81,7 +86,7 @@ class MessageReactionBubbleRenderTest {
     }
 
     @Test fun interruptedEmphasisResetsGeometryAndRemovingAChosenReactionDoesNotLaunchAnAddition() {
-        val message = mutableStateOf(ChatMessage(1, 10, reactions = listOf(MessageReaction("🔥", 1))))
+        val message = mutableStateOf(ChatMessage(1, 10, reactions = persistentListOf(MessageReaction("🔥", 1))))
         val active = mutableStateOf(true)
         val intents = ReactionAdditionIntents()
         val changes = mutableListOf<Boolean>()
@@ -100,7 +105,7 @@ class MessageReactionBubbleRenderTest {
                 .orEmpty().any { it.endsWith("条回应") } }.singleOrNull())
             scene.settledFrame()
             val initial = chip()
-            message.value = message.value.copy(reactions = listOf(MessageReaction("🔥", 1, true)))
+            message.value = message.value.copy(reactions = persistentListOf(MessageReaction("🔥", 1, true)))
             scene.settledFrame(2)
             active.value = false
             scene.settledFrame(2)
@@ -126,7 +131,7 @@ class MessageReactionBubbleRenderTest {
                 } + MessageReaction(totalCount = 3, customEmojiId = 42)
                 val message = ChatMessage(1, 10, outgoing = index % 2 == 1, date = 1_700_000_000,
                     text = "合成消息：正文和表情回应同属这个卡片", kind = kind, editDate = 1_700_000_001,
-                    reactions = reactions, media = when (kind) {
+                    reactions = reactions.toPersistentList(), media = when (kind) {
                         MessageKind.FILE -> MessageMedia(MediaFile(1), format = MediaFormat.FILE, fileName = "synthetic-build.jar")
                         MessageKind.PHOTO -> MessageMedia(MediaFile(1), width = 240, height = 140)
                         MessageKind.VIDEO -> MessageMedia(MediaFile(1), width = 240, height = 140, format = MediaFormat.VIDEO)
@@ -136,7 +141,7 @@ class MessageReactionBubbleRenderTest {
                 ComposePixelScene((340 * density).roundToInt(), (600 * density).roundToInt()) {
                     val controller = remember { ThemeController(mode) }
                     val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10),
-                        selected = ChatItem(10, "合成会话"), messages = listOf(message))
+                        selected = ChatItem(10, "合成会话"), messages = persistentListOf(message))
                     CompositionLocalProvider(LocalDensity provides Density(density),
                         LocalDesktopChatLayout provides DesktopChatLayout(compact = true)) {
                         MiuixTheme(controller = controller) {
@@ -193,8 +198,8 @@ class MessageReactionBubbleRenderTest {
                 centerAnimation = media(2, center, MediaFormat.TGS), aroundAnimation = media(3, around, MediaFormat.TGS))
             ComposePixelScene((400 * density).roundToInt(), (300 * density).roundToInt()) {
                 val controller = remember { ThemeController(mode) }
-                val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10), messages = listOf(message.value),
-                    reactionVisuals = mapOf(key to visual))
+                val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10), messages = persistentListOf(message.value),
+                    reactionVisuals = persistentMapOf(key to visual))
                 CompositionLocalProvider(LocalReactionAdditionIntents provides intents, LocalDensity provides Density(density)) {
                     MiuixTheme(controller = controller) {
                         Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)
@@ -217,7 +222,7 @@ class MessageReactionBubbleRenderTest {
                 val ended = scene.settledFrame()
                 assertNull(intents.current)
                 assertEquals(0, count(ended) { isBlue(it) || isRed(it) })
-                message.value = message.value.copy(reactions = listOf(MessageReaction("🔥", 1, true)))
+                message.value = message.value.copy(reactions = persistentListOf(MessageReaction("🔥", 1, true)))
                 val confirmed = awaitFrame(scene) { frame -> count(frame) { isGreen(it) } > 10 }
                 export(confirmed, "addition-native-confirmed-no-replay-$mode-$density")
                 assertEquals(0, count(confirmed) { isRed(it) }, "The late native acknowledgement must not replay the center effect.")

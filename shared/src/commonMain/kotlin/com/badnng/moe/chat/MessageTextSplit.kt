@@ -1,5 +1,7 @@
 package com.badnng.moe.chat
 
+import kotlinx.collections.immutable.toPersistentList
+
 /**
  * TextUtilities::CutPart, lib_ui 79c846fdf0327ff99d3efdc1cc4e11ef50bedc6d:
  * ui/text/text_entity.cpp, with UTF-16 entity offsets and a Unicode code-point limit.
@@ -13,7 +15,7 @@ fun splitMessageText(content: RichMessageText, maxCodePoints: Int): List<RichMes
     if (content.text.isEmpty()) return emptyList()
     var remaining = content.copy(entities = content.validEntities().sortedWith(
         compareBy<MessageEntity> { it.offset }.thenByDescending { it.length },
-    ))
+    ).toPersistentList())
     val parts = mutableListOf<RichMessageText>()
     while (remaining.text.isNotEmpty()) {
         val cut = messageTextCutPosition(remaining, maxCodePoints)

@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,7 +46,7 @@ class ConversationPageLifecycleRenderTest {
             var loads = 0
             val chat = ChatItem(1, "Synthetic popup lifecycle")
             val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 1), selected = chat,
-                historyEnd = true, stickers = listOf(StickerItem(2, 3, "🙂",
+                historyEnd = true, stickers = persistentListOf(StickerItem(2, 3, "🙂",
                     MessageMedia(MediaFile(102), format = MediaFormat.PHOTO))))
             val features = ChatFeatureActions(loadStickers = { _, _ -> loads++ },
                 sendSticker = { _, sticker -> sent += sticker.id })

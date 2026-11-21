@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -237,9 +239,9 @@ class MessageMenuDismissContinuityRenderTest {
         var quote: MessageQuote? = null
         val backdrop = ContextMenuBackdropState()
         private val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, message.chatId),
-            selected = ChatItem(message.chatId, "Synthetic dismissal"), messages = listOf(message),
+            selected = ChatItem(message.chatId, "Synthetic dismissal"), messages = persistentListOf(message),
             actionsMessageId = message.id, messageActions = MessageActions(canForward = true),
-            reactionMessageId = message.id, reactionOptions = MessageReactionOptions(listOf("👍"), canAdd = true))
+            reactionMessageId = message.id, reactionOptions = MessageReactionOptions(persistentListOf("👍"), canAdd = true))
         private val features = ChatFeatureActions(downloadFile = { _, _ -> downloads++ })
         private fun dismiss() { dismissals++; menuOpen = false }
         val scene = ComposePixelScene((840 * density).roundToInt(), (700 * density).roundToInt()) {
@@ -451,7 +453,7 @@ class MessageMenuDismissContinuityRenderTest {
             abs((first and 255) - (second and 255)),
         )
         fun textMessage() = ChatMessage(100, 10, text = "A stable original message\nText stays clear while the menu closes.",
-            date = 1_700_000_000, canBeSaved = true, reactions = listOf(MessageReaction("👍", 2, true)))
+            date = 1_700_000_000, canBeSaved = true, reactions = persistentListOf(MessageReaction("👍", 2, true)))
         fun photoMessage(path: Path) = textMessage().copy(text = "", kind = MessageKind.PHOTO,
             media = MessageMedia(MediaFile(900, downloaded = true, localPath = path.toString()), width = 240, height = 156))
         fun withPhoto(action: (Path) -> Unit) {

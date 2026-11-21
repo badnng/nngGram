@@ -1,5 +1,13 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+import kotlinx.collections.immutable.toPersistentSet
+
+import kotlinx.collections.immutable.persistentMapOf
+
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
+
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -85,19 +93,19 @@ class ChatFolderTagsRenderTest {
     @Test fun unknownMembershipPositionsAndTheCurrentlySelectedFolderNeverFabricateRenderedTags() {
         val f = Fixture(enabled = true)
         f.state = f.state.copy(items = f.state.items.map { it.copy(chatLists = null,
-            positions = mapOf(ChatListRef(2) to 200L)) })
+            positions = persistentMapOf(ChatListRef(2) to 200L)) }.toPersistentList())
         f.scene().use { scene ->
             scene.settledFrame()
             assertTrue(scene.tags().isEmpty())
             assertEquals(62f, scene.row("Synthetic A").height)
-            f.state = f.state.copy(items = f.state.items.map { it.copy(chatLists = setOf(ChatListRef(2)), positions = emptyMap()) })
+            f.state = f.state.copy(items = f.state.items.map { it.copy(chatLists = persistentSetOf(ChatListRef(2)), positions = persistentMapOf()) }.toPersistentList())
             scene.settledFrame()
             assertNotNull(scene.tag("文件夹标签 WORK"))
             f.state = f.state.copy(activeList = ChatListRef(2))
             scene.settledFrame(16, 40)
             assertTrue(scene.tags().isEmpty())
             assertEquals(62f, scene.row("Synthetic A").height)
-            f.state = f.state.copy(activeList = ChatListRef(), folders = emptyList())
+            f.state = f.state.copy(activeList = ChatListRef(), folders = persistentListOf())
             scene.settledFrame(16, 40)
             assertTrue(scene.tags().isEmpty())
         }
@@ -105,11 +113,11 @@ class ChatFolderTagsRenderTest {
 
     @Test fun oneMeasuredTagLineUsesPlusNAndARealColorUpdateRepaintsWithoutChangingGeometry() {
         val f = Fixture(width = 280, enabled = true)
-        f.state = f.state.copy(folders = listOf(ChatFolderInfo(2, "LongfolderAA", colorId = 2),
+        f.state = f.state.copy(folders = persistentListOf(ChatFolderInfo(2, "LongfolderAA", colorId = 2),
             ChatFolderInfo(3, "LongfolderBB", colorId = 3), ChatFolderInfo(4, "LongfolderCC", colorId = 4),
             ChatFolderInfo(5, "LongfolderDD", colorId = 5)), items = f.state.items.take(1).map {
-                it.copy(chatLists = (2..5).map(::ChatListRef).toSet())
-            })
+                it.copy(chatLists = (2..5).map(::ChatListRef).toPersistentSet())
+            }.toPersistentList())
         f.scene().use { scene ->
             val before = scene.settledFrame()
             val tags = scene.tags()
@@ -120,7 +128,7 @@ class ChatFolderTagsRenderTest {
             assertTrue(tags.all { it.left >= 0 && it.right <= f.width && it.bottom <= scene.row("Synthetic A").bottom })
             val first = scene.tag("文件夹标签 LONGFOLDERAA")
             val row = scene.row("Synthetic A")
-            f.state = f.state.copy(folders = f.state.folders.map { if (it.id == 2) it.copy(colorId = 5) else it })
+            f.state = f.state.copy(folders = f.state.folders.map { if (it.id == 2) it.copy(colorId = 5) else it }.toPersistentList())
             val after = scene.settledFrame()
             assertEquals(first, scene.tag("文件夹标签 LONGFOLDERAA"))
             assertEquals(row, scene.row("Synthetic A"))
@@ -133,12 +141,12 @@ class ChatFolderTagsRenderTest {
 
     private class Fixture(val width: Int = 400, val density: Float = 1f, val dark: Boolean = false, enabled: Boolean = false) {
         var state by mutableStateOf(ChatSnapshot(enabled = true, token = ChatToken(7, 1, null),
-            folders = listOf(ChatFolderInfo(2, "Work", colorId = 2)), folderTagsEnabled = enabled,
+            folders = persistentListOf(ChatFolderInfo(2, "Work", colorId = 2)), folderTagsEnabled = enabled,
             account = AccountProfile(43, "Synthetic", isPremium = true), listEnd = true,
-            items = listOf(ChatItem(10, "Synthetic A", order = 200,
-                lastMessage = ChatMessage(1, 10, text = "Native preview A"), chatLists = setOf(ChatListRef(2))),
+            items = persistentListOf(ChatItem(10, "Synthetic A", order = 200,
+                lastMessage = ChatMessage(1, 10, text = "Native preview A"), chatLists = persistentSetOf(ChatListRef(2))),
                 ChatItem(11, "Synthetic B", order = 100,
-                    lastMessage = ChatMessage(2, 11, text = "Native preview B"), chatLists = setOf(ChatListRef(2))))))
+                    lastMessage = ChatMessage(2, 11, text = "Native preview B"), chatLists = persistentSetOf(ChatListRef(2))))))
         fun scene() = ComposePixelScene((width * density).roundToInt(), (650 * density).roundToInt()) {
             val theme = remember { ThemeController(if (dark) ColorSchemeMode.Dark else ColorSchemeMode.Light) }
             CompositionLocalProvider(LocalDensity provides Density(density),

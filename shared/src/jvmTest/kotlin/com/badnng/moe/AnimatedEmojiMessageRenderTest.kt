@@ -1,5 +1,10 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,7 +50,7 @@ class AnimatedEmojiMessageRenderTest {
                 val message = emoji(path, outgoing)
                 var bubble = Rect.Zero
                 scene({ message }, mode, density, widthDp, onBounds = { bubble = it },
-                    snapshot = { snapshot(it).copy(senderAvatars = mapOf(SENDER_ID to readyFile(path, 72))) }).use { scene ->
+                    snapshot = { snapshot(it).copy(senderAvatars = persistentMapOf(SENDER_ID to readyFile(path, 72))) }).use { scene ->
                     val pixels = scene.awaitDecodedEmoji()
                     val canvas = scene.emojiCanvas()
                     val image = assertNotNull(scene.descriptionBounds("动画表情 $EMOJI").singleOrNull())
@@ -141,8 +146,8 @@ class AnimatedEmojiMessageRenderTest {
             val message = original.copy(media = media.copy(animatedEmoji =
                 checkNotNull(media.animatedEmoji).copy(isRegularEmoji = false)))
             val state = mutableStateOf(snapshot(message).copy(
-                mediaFiles = mapOf(FILE_ID to MediaFile(FILE_ID, downloading = true)),
-                stickerOutlines = mapOf(FILE_ID to StickerOutline("M128 0 L256 64 L128 128 L0 64 Z", 256, 128))))
+                mediaFiles = persistentMapOf(FILE_ID to MediaFile(FILE_ID, downloading = true)),
+                stickerOutlines = persistentMapOf(FILE_ID to StickerOutline("M128 0 L256 64 L128 128 L0 64 Z", 256, 128))))
             scene({ message }, mode, density, 180, snapshot = { state.value }).use { scene ->
                 scene.settledFrame()
                 val loadingCanvas = scene.emojiCanvas()
@@ -151,7 +156,7 @@ class AnimatedEmojiMessageRenderTest {
                 assertClose(56f * density, outline.height, "A custom outline must not stretch to the square cell.")
                 assertClose(loadingCanvas.left, outline.left, "Custom outline loading owns the same top-start alignment.")
                 assertClose(loadingCanvas.top, outline.top, "Custom outline loading begins at the canvas top.")
-                state.value = state.value.copy(mediaFiles = mapOf(FILE_ID to readyFile(path)))
+                state.value = state.value.copy(mediaFiles = persistentMapOf(FILE_ID to readyFile(path)))
                 val pixels = scene.awaitDecodedEmoji(sampleY = .25f)
                 val canvas = scene.emojiCanvas()
                 val artwork = greenBounds(pixels, canvas)
@@ -183,7 +188,7 @@ class AnimatedEmojiMessageRenderTest {
             val message = emoji(path).copy(
                 replyTo = MessageReply(CHAT_ID, 9, text = REPLY),
                 forwardInfo = MessageForwardInfo(MessageForwardOrigin.HiddenUser(FORWARD)),
-                reactions = reactions,
+                reactions = reactions.toPersistentList(),
             )
             var bubble = Rect.Zero
             scene({ message }, ColorSchemeMode.Dark, density, widthDp, onBounds = { bubble = it }).use { scene ->
@@ -288,8 +293,8 @@ class AnimatedEmojiMessageRenderTest {
             assertEquals(1, transfer.acquired.size)
             assertEquals(MediaDownloadPurpose.ARTWORK, transfer.acquired.single().purpose)
             assertEquals(listOf(FILE_ID), outlines)
-            state.value = state.value.copy(mediaFiles = mapOf(FILE_ID to MediaFile(FILE_ID, downloading = true, canDownload = true)),
-                stickerOutlines = mapOf(FILE_ID to StickerOutline("M128 0 L256 64 L128 128 L0 64 Z", 256, 128)))
+            state.value = state.value.copy(mediaFiles = persistentMapOf(FILE_ID to MediaFile(FILE_ID, downloading = true, canDownload = true)),
+                stickerOutlines = persistentMapOf(FILE_ID to StickerOutline("M128 0 L256 64 L128 128 L0 64 Z", 256, 128)))
             scene.settledFrame()
             val outline = assertNotNull(scene.descriptionBounds("贴纸加载轮廓").singleOrNull())
             assertClose(112f, outline.width, "A regular emoji's loading outline retains its native width.")
@@ -316,7 +321,7 @@ class AnimatedEmojiMessageRenderTest {
             assertEquals(listOf(FILE_ID, FILE_ID), transfer.windows.map { it.fileId }, "After its own retirement, a still-visible owner may resume only after native cancellation is acknowledged.")
             transfer.windows.last().accept(ChatResult(state.value.mediaFiles.getValue(FILE_ID)))
             assertEquals(listOf(FILE_ID), outlines, "An available offline native outline must not be fetched again.")
-            state.value = state.value.copy(mediaFiles = mapOf(FILE_ID to readyFile(path)))
+            state.value = state.value.copy(mediaFiles = persistentMapOf(FILE_ID to readyFile(path)))
             transfer.observe(state.value.mediaFiles.getValue(FILE_ID))
             val ready = scene.awaitDecodedEmoji()
             assertEquals(originalCanvas, scene.emojiCanvas(), "Native file completion must not change the emoji layout.")
@@ -378,7 +383,7 @@ class AnimatedEmojiMessageRenderTest {
         for ((index, outline) in unusable.withIndex()) {
             val lookups = mutableListOf<Int>()
             val active = mutableStateOf(true)
-            val state = snapshot(message).copy(stickerOutlines = mapOf(FILE_ID to outline))
+            val state = snapshot(message).copy(stickerOutlines = persistentMapOf(FILE_ID to outline))
             val transfer = ArtworkDownloadBrokerFixture { id -> state.mediaFiles[id] ?: checkNotNull(message.media).file }
             transfer.seedPendingUser(state.token, FILE_ID)
             transfer.use {
@@ -448,8 +453,8 @@ class AnimatedEmojiMessageRenderTest {
     )
 
     private fun snapshot(message: ChatMessage) = ChatSnapshot(enabled = true, token = ChatToken(1, 1, CHAT_ID),
-        selected = ChatItem(CHAT_ID, "Synthetic emoji chat", basicGroupId = 2), messages = listOf(message),
-        senderNames = mapOf(SENDER_ID to SENDER))
+        selected = ChatItem(CHAT_ID, "Synthetic emoji chat", basicGroupId = 2), messages = persistentListOf(message),
+        senderNames = persistentMapOf(SENDER_ID to SENDER))
 
     private fun readyFile(path: Path, id: Int = FILE_ID) = MediaFile(id, localPath = path.toString(), downloaded = true)
 

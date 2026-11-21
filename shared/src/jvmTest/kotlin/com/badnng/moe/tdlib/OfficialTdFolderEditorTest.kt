@@ -1,5 +1,7 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.persistentListOf
+
 import com.badnng.moe.chat.*
 import org.drinkless.tdlib.TdApi
 import kotlin.test.*
@@ -88,7 +90,7 @@ class OfficialTdFolderEditorTest {
     @Test fun perPeerIntentPreservesUnrelatedHiddenAdditionsAndFreshPinnedOrder() {
         val f = Fixture()
         val source = f.open(folder().apply { pinnedChatIds = longArrayOf(50, 51) })
-        f.save(source.copy(includedChatIds = listOf(101, 103), excludedChatIds = emptyList()))
+        f.save(source.copy(includedChatIds = persistentListOf(101, 103), excludedChatIds = persistentListOf()))
         val fresh = folder().apply { pinnedChatIds = longArrayOf(51, 50, 52); includedChatIds = longArrayOf(101, 202)
             excludedChatIds = longArrayOf(301, 302) }
         f.last.respond(fresh)
@@ -102,7 +104,7 @@ class OfficialTdFolderEditorTest {
         for (reorder in listOf(false, true)) {
             val f = Fixture()
             val source = f.open(folder().apply { pinnedChatIds = longArrayOf(50, 51) })
-            f.save(if (reorder) source.copy(pinnedChatIds = listOf(51, 50)) else source.copy(includedChatIds = emptyList(), excludedChatIds = listOf(301, 101)))
+            f.save(if (reorder) source.copy(pinnedChatIds = persistentListOf(51, 50)) else source.copy(includedChatIds = persistentListOf(), excludedChatIds = persistentListOf(301, 101)))
             val fresh = folder().apply {
                 if (reorder) pinnedChatIds = longArrayOf(50, 51, 52)
                 else { includedChatIds = longArrayOf(); pinnedChatIds = longArrayOf(50, 51, 101) }
@@ -181,7 +183,7 @@ class OfficialTdFolderEditorTest {
         assertTrue(sent.name.animateCustomEmoji)
         assertEquals(98765L, assertIs<TdApi.TextEntityTypeCustomEmoji>(sent.name.text.entities.single().type).customEmojiId)
         val invalid = Fixture()
-        invalid.save(desired.copy(includedChatIds = listOf(50)))
+        invalid.save(desired.copy(includedChatIds = persistentListOf(50)))
         assertTrue(invalid.requests.isEmpty())
         assertEquals(ChatError.UNSUPPORTED, invalid.results.single().error)
     }

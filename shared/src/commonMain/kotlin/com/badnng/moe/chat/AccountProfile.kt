@@ -1,6 +1,9 @@
 package com.badnng.moe.chat
 
+import androidx.compose.runtime.Immutable
+
 /** Current account content is transient UI state and must never enter diagnostics. */
+@Immutable
 data class AccountProfile(
     val userId: Long,
     val displayName: String,

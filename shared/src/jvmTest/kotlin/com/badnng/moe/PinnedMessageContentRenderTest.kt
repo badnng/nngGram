@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,7 +46,7 @@ class PinnedMessageContentRenderTest {
             val caption = "🥳 感谢 A/ gjpq"
             val title = "已置顶消息 · 3075"
             val snapshot = ChatSnapshot(pinned = ChatPinnedState(
-                messages = listOf(ChatMessage(100, 10, text = caption)), totalCount = 3075))
+                messages = persistentListOf(ChatMessage(100, 10, text = caption)), totalCount = 3075))
             var referenceOrigin by mutableStateOf<IntOffset?>(null)
             var background = 0
             ComposePixelScene(((width + 40) * density).roundToInt(), (250 * density).roundToInt()) {

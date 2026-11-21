@@ -1,5 +1,11 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.PersistentList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toPersistentList
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -64,35 +70,35 @@ internal fun DesktopMainPreview(windowFocused: Boolean, dark: Boolean = false, u
             items = fixture.chats,
             knownChats = fixture.chats,
             selected = fixture.chats.first().takeUnless { startInList },
-            messages = if (startInList) emptyList() else conversations.getValue(fixture.chats.first().id),
-            senderNames = mapOf(900001L to "你", 900002L to "设计伙伴", 900003L to "小窗"),
+            messages = if (startInList) persistentListOf() else conversations.getValue(fixture.chats.first().id),
+            senderNames = persistentMapOf(900001L to "你", 900002L to "设计伙伴", 900003L to "小窗"),
             listEnd = true,
             historyEnd = true,
             headerStatus = ChatHeaderStatus(memberCount = 3, onlineCount = 1),
-            pinned = ChatPinnedState(messages = fixture.conversations.getValue(fixture.chats.first().id).take(1), totalCount = 1),
+            pinned = ChatPinnedState(messages = fixture.conversations.getValue(fixture.chats.first().id).take(1).toPersistentList(), totalCount = 1),
             unreadBoundary = if (unread) ChatUnreadBoundary(1001, 1003) else null,
             stickers = fixture.stickers,
             stickerSets = fixture.stickerSets,
-            stickerSections = listOf(StickerSection(null, "最近", fixture.stickers, loaded = true)) +
-                fixture.stickerSets.map { pack -> StickerSection(pack.id, pack.title,
-                    fixture.stickers.filter { it.setId == pack.id }, loaded = true) },
+            stickerSections = persistentListOf(StickerSection(null, "最近", fixture.stickers, loaded = true))
+                .addingAll(fixture.stickerSets.map { pack -> StickerSection(pack.id, pack.title,
+                    fixture.stickers.filter { it.setId == pack.id }.toPersistentList(), loaded = true) }),
             jumpMessageId = if (unread) 1003 else null,
-            folders = listOf(
+            folders = persistentListOf(
                 ChatFolderInfo(1, "工作", "Work"),
                 ChatFolderInfo(2, "群组", "Groups"),
                 ChatFolderInfo(3, "频道", "Channels"),
             ),
-            unreadChats = mapOf(ChatListRef() to 3, ChatListRef(1) to 2, ChatListRef(2) to 2, ChatListRef(3) to 1),
+            unreadChats = persistentMapOf(ChatListRef() to 3, ChatListRef(1) to 2, ChatListRef(2) to 2, ChatListRef(3) to 1),
         ))
     }
 
     val previewSelect: (Long) -> Unit = { chatId ->
         snapshot.knownChats.firstOrNull { it.id == chatId }?.let { selected ->
             snapshot = snapshot.copy(token = snapshot.token.copy(selection = snapshot.token.selection + 1, chatId = chatId),
-                selected = selected, messages = conversations[chatId].orEmpty(), replyTarget = null, replyQuote = null,
+                selected = selected, messages = conversations[chatId] ?: persistentListOf(), replyTarget = null, replyQuote = null,
                 jumpMessageId = null, details = ChatDetailsState(), mediaIndex = ChatMediaIndexState(),
                 headerStatus = ChatHeaderStatus(memberCount = selected.memberCount, onlineCount = selected.memberCount?.let { 1 }),
-                pinned = ChatPinnedState(messages = if (chatId == fixture.chats.first().id) conversations[chatId].orEmpty().take(1) else emptyList(),
+                pinned = ChatPinnedState(messages = if (chatId == fixture.chats.first().id) conversations[chatId].orEmpty().take(1).toPersistentList() else persistentListOf(),
                     totalCount = if (chatId == fixture.chats.first().id) 1 else 0))
         }
     }
@@ -128,15 +134,15 @@ internal fun DesktopMainPreview(windowFocused: Boolean, dark: Boolean = false, u
                             entities = it.entities)
                     },
                 )
-                val messages = conversations[chatId].orEmpty() + message
+                val messages = (conversations[chatId] ?: persistentListOf()).adding(message)
                 conversations = conversations + (chatId to messages)
                 val updatedChats = snapshot.knownChats.map {
                     if (it.id == chatId) it.copy(lastMessage = message, lastReadOutboxId = message.id) else it
-                }
+                }.toPersistentList()
                 snapshot = snapshot.copy(
                     messages = messages,
                     knownChats = updatedChats,
-                    items = updatedChats.filter { (it.positions[snapshot.activeList] ?: 0) > 0 },
+                    items = updatedChats.filter { (it.positions[snapshot.activeList] ?: 0) > 0 }.toPersistentList(),
                     selected = updatedChats.first { it.id == chatId },
                     acceptedSendId = acceptedId,
                     acceptedSendChatId = chatId,
@@ -150,30 +156,30 @@ internal fun DesktopMainPreview(windowFocused: Boolean, dark: Boolean = false, u
         features = ChatFeatureActions(
             loadStickers = { token, setId ->
                 if (token == snapshot.token) snapshot = snapshot.copy(selectedStickerSetId = setId,
-                    stickers = fixture.stickers.filter { setId == null || it.setId == setId },
+                    stickers = fixture.stickers.filter { setId == null || it.setId == setId }.toPersistentList(),
                     stickersLoading = false, stickersError = null)
             },
             chatListAction = { token, chatId, list, action, result ->
                 if (token == snapshot.token) {
                     val chats = snapshot.knownChats.map { chat -> if (chat.id != chatId) chat else when (action) {
-                        ChatListAction.ARCHIVE -> chat.copy(positions = chat.positions - ChatListRef() + (ChatListRef(-1) to chat.order))
-                        ChatListAction.UNARCHIVE -> chat.copy(positions = chat.positions - ChatListRef(-1) + (ChatListRef() to chat.order))
-                        ChatListAction.PIN -> chat.copy(pinnedLists = chat.pinnedLists + list)
-                        ChatListAction.UNPIN -> chat.copy(pinnedLists = chat.pinnedLists - list)
+                        ChatListAction.ARCHIVE -> chat.copy(positions = chat.positions.removing(ChatListRef()).putting(ChatListRef(-1), chat.order))
+                        ChatListAction.UNARCHIVE -> chat.copy(positions = chat.positions.removing(ChatListRef(-1)).putting(ChatListRef(), chat.order))
+                        ChatListAction.PIN -> chat.copy(pinnedLists = chat.pinnedLists.adding(list))
+                        ChatListAction.UNPIN -> chat.copy(pinnedLists = chat.pinnedLists.removing(list))
                         ChatListAction.MUTE -> chat.copy(isMuted = true)
                         ChatListAction.UNMUTE -> chat.copy(isMuted = false)
                         ChatListAction.MARK_READ -> chat.copy(unreadCount = 0, markedUnread = false)
                         ChatListAction.MARK_UNREAD -> chat.copy(markedUnread = true)
-                    } }
-                    snapshot = snapshot.copy(knownChats = chats, items = chats.filter { (it.positions[snapshot.activeList] ?: 0) > 0 },
+                    } }.toPersistentList()
+                    snapshot = snapshot.copy(knownChats = chats, items = chats.filter { (it.positions[snapshot.activeList] ?: 0) > 0 }.toPersistentList(),
                         selected = chats.firstOrNull { it.id == token.chatId })
                     result(ChatResult(Unit))
                 }
             },
-            clearRecentSearch = { token -> if (token == snapshot.token) snapshot = snapshot.copy(search = snapshot.search.copy(recent = emptyList())) },
+            clearRecentSearch = { token -> if (token == snapshot.token) snapshot = snapshot.copy(search = snapshot.search.copy(recent = persistentListOf())) },
             editFolder = { token, id -> if (token == snapshot.token) snapshot = snapshot.copy(
                 folderEditorId = id, folderEditor = ChatFolder(id, snapshot.folders.firstOrNull { it.id == id }?.name.orEmpty(),
-                    includedChatIds = snapshot.knownChats.filter { (it.positions[ChatListRef(id)] ?: 0) > 0 }.map { it.id }),
+                    includedChatIds = snapshot.knownChats.filter { (it.positions[ChatListRef(id)] ?: 0) > 0 }.map { it.id }.toPersistentList()),
                 folderRevision = snapshot.folderRevision + 1) },
             closeFolderEditor = { token -> if (token == snapshot.token) snapshot = snapshot.copy(
                 folderEditorId = null, folderEditor = null, folderRevision = snapshot.folderRevision + 1) },
@@ -185,10 +191,10 @@ internal fun DesktopMainPreview(windowFocused: Boolean, dark: Boolean = false, u
             } },
             closeMessageActions = { token -> if (token == snapshot.token) snapshot = snapshot.copy(actionsMessageId = null, messageActions = null) },
             loadReadDetails = { token, id -> if (token == snapshot.token) snapshot = snapshot.copy(readDetailsMessageId = id,
-                readDetails = MessageReadDetails(listOf(MessageReader(900002, "设计伙伴", fixture.date + 9 * 60)), MessageReadAvailability.AVAILABLE)) },
+                readDetails = MessageReadDetails(persistentListOf(MessageReader(900002, "设计伙伴", fixture.date + 9 * 60)), MessageReadAvailability.AVAILABLE)) },
             closeReadDetails = { token -> if (token == snapshot.token) snapshot = snapshot.copy(readDetailsMessageId = null, readDetails = null) },
             searchOverview = { token -> if (token == snapshot.token) snapshot = snapshot.copy(search = snapshot.search.copy(
-                frequent = fixture.chats.take(4), recent = fixture.chats)) },
+                frequent = fixture.chats.take(4).toPersistentList(), recent = fixture.chats)) },
             search = { token, query, _ -> if (token == snapshot.token) {
                 val found = conversations.values.flatten().filter { message ->
                     (query.chatId == null || message.chatId == query.chatId) &&
@@ -206,8 +212,8 @@ internal fun DesktopMainPreview(windowFocused: Boolean, dark: Boolean = false, u
                         }
                 }
                 snapshot = snapshot.copy(search = snapshot.search.copy(query = query,
-                    chats = if (query.chatId == null && query.text.isNotBlank()) fixture.chats.filter { it.title.contains(query.text, true) } else emptyList(),
-                    messages = if (query.text.isBlank() && query.category == ChatSearchCategory.CHATS && query.senderId == null && query.minDate == 0 && query.maxDate == 0) emptyList() else found,
+                    chats = if (query.chatId == null && query.text.isNotBlank()) fixture.chats.filter { it.title.contains(query.text, true) }.toPersistentList() else persistentListOf(),
+                    messages = if (query.text.isBlank() && query.category == ChatSearchCategory.CHATS && query.senderId == null && query.minDate == 0 && query.maxDate == 0) persistentListOf() else found.toPersistentList(),
                     revision = snapshot.search.revision + 1, totalCount = found.size, loading = false))
             } },
             closeSearch = { token -> if (token == snapshot.token) snapshot = snapshot.copy(search = ChatSearchState()) },
@@ -221,12 +227,12 @@ internal fun DesktopMainPreview(windowFocused: Boolean, dark: Boolean = false, u
             returnToLatest = { token -> if (token == snapshot.token) previewSelect(token.chatId ?: fixture.chats.first().id) },
             loadChatDetails = { token -> if (token == snapshot.token && token.chatId != null) snapshot = snapshot.copy(details = ChatDetailsState(
                 details = ChatDetails(checkNotNull(token.chatId), "讨论桌面界面与交互细节。此页面使用合成数据验证布局和动画。",
-                    listOf(ChatAdministrator(900002, "设计伙伴", "设计", owner = true), ChatAdministrator(900003, "小窗", "开发"))))) },
+                    persistentListOf(ChatAdministrator(900002, "设计伙伴", "设计", owner = true), ChatAdministrator(900003, "小窗", "开发"))))) },
             loadMediaIndex = { token, category, more -> snapshot = fixture.mediaIndex.load(snapshot, token, category, more) },
             openMediaIndexMessage = { token, id ->
                 snapshot = fixture.mediaIndex.open(snapshot, token, id)
                 if (token == snapshot.token && snapshot.jumpMessageId == id) {
-                    token.chatId?.let { conversations = conversations + (it to snapshot.messages) }
+                    token.chatId?.let { conversations = conversations + (it to snapshot.messages.toPersistentList()) }
                 }
             },
             selectList = { token, list ->
@@ -236,10 +242,10 @@ internal fun DesktopMainPreview(windowFocused: Boolean, dark: Boolean = false, u
                 if (token == snapshot.token) {
                     val chats = snapshot.knownChats.map {
                         if (it.id == token.chatId) it.copy(markedUnread = true) else it
-                    }
+                    }.toPersistentList()
                     snapshot = snapshot.copy(
                         knownChats = chats,
-                        items = chats.filter { (it.positions[snapshot.activeList] ?: 0) > 0 },
+                        items = chats.filter { (it.positions[snapshot.activeList] ?: 0) > 0 }.toPersistentList(),
                         selected = chats.firstOrNull { it.id == token.chatId },
                     )
                 }
@@ -257,7 +263,7 @@ internal fun DesktopMainPreview(windowFocused: Boolean, dark: Boolean = false, u
             loadReactions = { token, messageId ->
                 if (token == snapshot.token) snapshot = snapshot.copy(
                     reactionMessageId = messageId,
-                    reactionOptions = MessageReactionOptions(listOf("👍", "❤", "🔥", "🎉", "🥰", "👏", "😁", "🤔", "🤯", "😱", "😢", "🤮", "💩", "🙏", "👌", "🕊", "🤡", "🥱", "🥴", "😍", "🐳", "❤️‍🔥", "🌚", "💯", "⚡", "🍌", "🏆", "💔", "🤨", "😐", "🍓", "🍾", "💋", "🖕", "😈", "😴", "😭", "🤓", "👻", "👨‍💻", "👀", "🎃", "🙈", "😇", "😨", "🤝", "✍", "🤗", "🫡", "🎅", "🎄", "☃", "💅", "🤪", "🗿", "🆒", "💘", "🙉", "🦄", "😘", "💊", "🙊", "😎", "👾", "🤷‍♂", "😡"), canAdd = true),
+                    reactionOptions = MessageReactionOptions(persistentListOf("👍", "❤", "🔥", "🎉", "🥰", "👏", "😁", "🤔", "🤯", "😱", "😢", "🤮", "💩", "🙏", "👌", "🕊", "🤡", "🥱", "🥴", "😍", "🐳", "❤️‍🔥", "🌚", "💯", "⚡", "🍌", "🏆", "💔", "🤨", "😐", "🍓", "🍾", "💋", "🖕", "😈", "😴", "😭", "🤓", "👻", "👨‍💻", "👀", "🎃", "🙈", "😇", "😨", "🤝", "✍", "🤗", "🫡", "🎅", "🎄", "☃", "💅", "🤪", "🗿", "🆒", "💘", "🙉", "🦄", "😘", "💊", "🙊", "😎", "👾", "🤷‍♂", "😡"), canAdd = true),
                 )
             },
             closeReactions = { token ->
@@ -275,9 +281,9 @@ internal fun DesktopMainPreview(windowFocused: Boolean, dark: Boolean = false, u
                             }
                             val reactions = message.reactions.filterNot { it.emoji == emoji } +
                                 if (count > 0) listOf(MessageReaction(emoji, count, add)) else emptyList()
-                            message.copy(reactions = reactions)
+                            message.copy(reactions = reactions.toPersistentList())
                         }
-                    }
+                    }.toPersistentList()
                     token.chatId?.let { conversations = conversations + (it to messages) }
                     snapshot = snapshot.copy(messages = messages, reactionMessageId = null, reactionOptions = null)
                 }
@@ -292,7 +298,7 @@ internal fun selectPreviewChatList(snapshot: ChatSnapshot, token: ChatToken, lis
         (list.folderId > 0 && snapshot.folders.none { it.id == list.folderId })) return snapshot
     return snapshot.copy(activeList = list,
         items = snapshot.knownChats.filter { (it.positions[list] ?: 0) > 0 }
-            .sortedWith(compareByDescending<ChatItem> { it.positions[list] ?: 0 }.thenByDescending { it.id }))
+            .sortedWith(compareByDescending<ChatItem> { it.positions[list] ?: 0 }.thenByDescending { it.id }).toPersistentList())
 }
 
 private class DesktopMainFixture(private val unread: Boolean = false) : AutoCloseable {
@@ -302,12 +308,12 @@ private class DesktopMainFixture(private val unread: Boolean = false) : AutoClos
         val emoji = listOf("☀️", "🌅", "🌿", "🌙", "🌊", "⭐")[index]
         StickerItem(300_000L + index, 301L + index % 2, emoji,
             MessageMedia(file, width = 720, height = 480, emoji = emoji, setId = 301L + index % 2))
-    }
-    val stickerSets = listOf(StickerPack(301, "合成布局样例 A", 3), StickerPack(302, "合成布局样例 B", 3))
+    }.toPersistentList()
+    val stickerSets = persistentListOf(StickerPack(301, "合成布局样例 A", 3), StickerPack(302, "合成布局样例 B", 3))
     val date = LocalDate.now().atTime(14, 32).atZone(ZoneId.systemDefault()).toEpochSecond().toInt()
     private val mainId = 98L
     private val code = "Column {\n    ChatList()\n    MessageTimeline()\n}"
-    private val mainMessages = listOf(
+    private val mainMessages = persistentListOf(
         ChatMessage(1001, mainId, senderId = 900002, date = date,
             text = "主界面的间距调过了，会话列表更清楚了。\n浅色先用这一版，你看看效果。"),
         ChatMessage(1002, mainId, senderId = 900001, outgoing = true, date = date + 2 * 60,
@@ -315,7 +321,7 @@ private class DesktopMainFixture(private val unread: Boolean = false) : AutoClos
             replyTo = MessageReply(mainId, 1001, "主界面的间距调过了，会话列表更清楚了。", senderId = 900002)),
         ChatMessage(1003, mainId, senderId = 900003, date = date + 3 * 60,
             text = "主区域按这个结构排就好：\n$code",
-            entities = listOf(MessageEntity("主区域按这个结构排就好：\n".length, code.length, MessageEntityKind.PRE, "Kotlin"))),
+            entities = persistentListOf(MessageEntity("主区域按这个结构排就好：\n".length, code.length, MessageEntityKind.PRE, "Kotlin"))),
         ChatMessage(1004, mainId, senderId = 900003, date = date + 4 * 60,
             kind = MessageKind.FILE,
             media = MessageMedia(
@@ -323,7 +329,7 @@ private class DesktopMainFixture(private val unread: Boolean = false) : AutoClos
                 file = MediaFile(0, size = 2_400_000), format = MediaFormat.FILE,
                 fileName = "桌面交互说明.pdf", mimeType = "application/pdf",
             ),
-            reactions = listOf(MessageReaction("❤", 3, true))),
+            reactions = persistentListOf(MessageReaction("❤", 3, true))),
         ChatMessage(1005, mainId, senderId = 900001, outgoing = true, date = date + 6 * 60,
             text = "这版就按这个方向继续，细节我来补齐。"),
     )
@@ -333,9 +339,9 @@ private class DesktopMainFixture(private val unread: Boolean = false) : AutoClos
     override fun close() = mediaAssets.close()
     private val titles = listOf("nngGram 开发组", "Miuix 设计交流", "收藏夹", "桌面应用研究所", "开源周刊", "设计伙伴", "周末计划", "Telegram 服务通知")
     private val snippets = listOf("这版就按这个方向继续，细节我来补齐。", "设计伙伴：组件间距已经同步", "桌面版使用记录", "小窗：附件已经发到群里", "本周值得关注的几个小项目", "好的，稍后我来补充。", "一起去看一场日落吧", "登录成功，欢迎回来")
-    val conversations: Map<Long, List<ChatMessage>> = titles.mapIndexed { index, _ ->
+    val conversations: Map<Long, PersistentList<ChatMessage>> = titles.mapIndexed { index, _ ->
         val id = mainId + index
-        id to if (index == 0) mainMessages else listOf(ChatMessage(
+        id to if (index == 0) mainMessages else persistentListOf(ChatMessage(
             id = 2000 + id, chatId = id, senderId = 900002,
             date = when (index) {
                 2 -> date - 86_400
@@ -355,16 +361,16 @@ private class DesktopMainFixture(private val unread: Boolean = false) : AutoClos
             lastReadInboxId = if (unread && index == 0) 1001 else 0,
             lastMessage = conversations.getValue(id).last(),
             lastReadOutboxId = 1005,
-            positions = buildMap {
+            positions = persistentMapOf<ChatListRef, Long>().builder().apply {
                 put(ChatListRef(), order)
                 if (folder > 0) put(ChatListRef(folder), order)
                 if (index == 7) put(ChatListRef(-1), order)
-            },
+            }.build(),
             privateUserId = if (index == 2) 900001 else null,
-            pinnedLists = if (index == 0 || index == 2) setOf(ChatListRef()) else emptySet(),
+            pinnedLists = if (index == 0 || index == 2) persistentSetOf(ChatListRef()) else persistentSetOf(),
             basicGroupId = if (index == 0) 800001 else null,
             memberCount = if (index == 0) 3 else null,
             canSendPhotos = true, canSendStickers = true, canSendVideos = true, canSendDocuments = true,
         )
-    }
+    }.toPersistentList()
 }

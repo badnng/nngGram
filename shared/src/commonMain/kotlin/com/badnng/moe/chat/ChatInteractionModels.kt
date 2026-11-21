@@ -1,6 +1,11 @@
 package com.badnng.moe.chat
 
+import androidx.compose.runtime.Immutable
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+
 /** Native permissions narrowed to operations supported by this client. */
+@Immutable
 data class MessageActions(
     val canEditText: Boolean = false,
     val canEditCaption: Boolean = false,
@@ -45,13 +50,14 @@ data class LocalAttachmentThumbnail(
 }
 
 /** A server reply reference may omit the preview until getRepliedMessage resolves it. */
+@Immutable
 data class MessageReply(
     val chatId: Long,
     val messageId: Long,
     val text: String = "",
     val senderId: Long = 0,
     val senderIsChat: Boolean = false,
-    val entities: List<MessageEntity> = emptyList(),
+    val entities: ImmutableList<MessageEntity> = persistentListOf(),
     val isQuote: Boolean = false,
     val quotePosition: Int = 0,
     /** Actual content author, independently of the sender label/forwarder. */
@@ -71,6 +77,7 @@ enum class MessageReadAvailability {
     MY_PRIVACY_RESTRICTED,
 }
 
+@Immutable
 data class MessageReader(
     val userId: Long,
     val name: String,
@@ -81,8 +88,9 @@ data class MessageReader(
 }
 
 /** AVAILABLE with an empty list means the server returned no viewers. */
+@Immutable
 data class MessageReadDetails(
-    val readers: List<MessageReader> = emptyList(),
+    val readers: ImmutableList<MessageReader> = persistentListOf(),
     val availability: MessageReadAvailability = MessageReadAvailability.UNAVAILABLE,
 ) {
     override fun toString() = "MessageReadDetails(<redacted>, availability=$availability)"

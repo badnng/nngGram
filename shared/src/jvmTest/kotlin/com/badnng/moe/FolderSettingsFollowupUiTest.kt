@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
@@ -43,7 +47,10 @@ class FolderSettingsFollowupUiTest {
             scene.revealDescription("下移 Work", fixture)
             scene.click(scene.description("下移 Work"))
             scene.settledFrame()
-            assertEquals(listOf(FolderDraftEntry.Main, FolderDraftEntry.Existing(3), FolderDraftEntry.Existing(2)), fixture.settings.draft?.order)
+            assertEquals<List<FolderDraftEntry>?>(
+                listOf(FolderDraftEntry.Main, FolderDraftEntry.Existing(3), FolderDraftEntry.Existing(2)),
+                fixture.settings.draft?.order,
+            )
             scene.click(scene.text("Work"))
             scene.reveal("创建新文件夹", fixture)
             scene.click(scene.text("创建新文件夹"))
@@ -228,7 +235,7 @@ class FolderSettingsFollowupUiTest {
     fun ordinaryMainAndSharedDefinitionControlsCannotStageForbiddenChanges() {
         val fixture = Fixture()
         fixture.onUi {
-            val state = fixture.settings.nativeState.copy(folders = fixture.source.folders.map { if (it.id == 3) it.copy(isShareable = true) else it })
+            val state = fixture.settings.nativeState.copy(folders = fixture.source.folders.map { if (it.id == 3) it.copy(isShareable = true) else it }.toPersistentList())
             fixture.settings = fixture.settings.copy(nativeState = state, draft = FolderOverviewDraft.from(state),
                 capabilities = fixture.settings.capabilities!!.copy(premium = false))
         }
@@ -365,9 +372,9 @@ class FolderSettingsFollowupUiTest {
     private data class Open(val pageId: Long, val lease: () -> Boolean)
     private class Fixture(val width: Int = 900, val height: Int = 660, val density: Float = 1f,
         val dark: Boolean = false, val completeOpening: Boolean = true) {
-        val source = FolderNativeState(listOf(ChatFolderInfo(2, "Work"), ChatFolderInfo(3, "Social")), tagsEnabled = true)
+        val source = FolderNativeState(persistentListOf(ChatFolderInfo(2, "Work"), ChatFolderInfo(3, "Social")), tagsEnabled = true)
         var settings by mutableStateOf(FolderSettingsSnapshot(token = FolderSettingsToken(17), nativeState = source,
-            capabilities = FolderCapabilities(true, 10, 100), recommendations = listOf(FolderRecommendation(41, "Unread", "Unread synthetic chats")),
+            capabilities = FolderCapabilities(true, 10, 100), recommendations = persistentListOf(FolderRecommendation(41, "Unread", "Unread synthetic chats")),
             draft = FolderOverviewDraft.from(source)))
         var active by mutableStateOf(true)
         var account by mutableStateOf<AccountProfile?>(null)
@@ -389,11 +396,12 @@ class FolderSettingsFollowupUiTest {
             if (completeOpening) publishOpen(open)
         }, close = closes::add,
             move = { _, entry, delta -> edit { draft -> val index = draft.order.indexOf(entry)
-                draft.copy(order = draft.order.toMutableList().apply { add(index + delta, removeAt(index)) }) } },
+                draft.copy(order = draft.order.toMutableList().apply { add(index + delta, removeAt(index)) }.toPersistentList()) } },
             stageRecommendation = { _, key -> edit { val entry = FolderDraftEntry.Recommended(key)
-                it.copy(order = if (entry in it.order) it.order - entry else it.order + entry) } },
-            remove = { _, id -> edit { it.copy(removed = it.removed + id) } },
-            restore = { _, id -> edit { it.copy(removed = it.removed - id) } },
+                val order = it.order.toPersistentList()
+                it.copy(order = if (entry in order) order.removing(entry) else order.adding(entry)) } },
+            remove = { _, id -> edit { it.copy(removed = it.removed.adding(id)) } },
+            restore = { _, id -> edit { it.copy(removed = it.removed.removing(id)) } },
             reset = { _ -> settings = settings.copy(conflict = false, error = null, draft = FolderOverviewDraft.from(settings.nativeState, settings.draft!!.revision + 1)) },
             apply = { _, revision -> writes += "apply:$revision"; settings = settings.copy(busy = true) },
             toggleTags = { _, enabled -> writes += "tags:$enabled" }, color = { _, folder, color -> writes += "color:${folder.id}:$color" })

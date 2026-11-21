@@ -1,5 +1,10 @@
 package com.badnng.moe.chat
 
+import androidx.compose.runtime.Immutable
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toPersistentList
+
 enum class MessageEntityKind {
     BOLD, ITALIC, UNDERLINE, STRIKETHROUGH, SPOILER, CODE, PRE, BLOCK_QUOTE,
     URL, TEXT_URL, EMAIL, PHONE, MENTION, MENTION_NAME, HASHTAG, CASHTAG, CUSTOM_EMOJI,
@@ -7,6 +12,7 @@ enum class MessageEntityKind {
 }
 
 /** Offsets and lengths use UTF-16, matching Telegram and Compose text selections. */
+@Immutable
 data class MessageEntity(
     val offset: Int,
     val length: Int,
@@ -18,7 +24,10 @@ data class MessageEntity(
     override fun toString() = "MessageEntity(<redacted>, kind=$kind)"
 }
 
-data class RichMessageText(val text: String, val entities: List<MessageEntity> = emptyList()) {
+@Immutable
+data class RichMessageText(val text: String, val entities: ImmutableList<MessageEntity> = persistentListOf()) {
+    constructor(text: String, entities: List<MessageEntity>) : this(text, entities.toPersistentList())
+
     override fun toString() = "RichMessageText(<redacted>)"
 
     fun validEntities(): List<MessageEntity> = entities.filter {
@@ -37,6 +46,7 @@ data class RichMessageText(val text: String, val entities: List<MessageEntity> =
     }
 }
 
+@Immutable
 data class MessageQuote(val position: Int, val content: RichMessageText) {
     fun matches(source: String): Boolean = position >= 0 && content.text.isNotBlank() &&
         position <= source.length && content.text.length <= source.length - position &&
@@ -94,7 +104,7 @@ fun RichMessageText.normalized(): RichMessageText {
             }) entity.copy(offset = start, length = end - start) else null
         }
     }.distinct().sortedWith(compareBy<MessageEntity> { it.offset }.thenByDescending { it.length }.thenBy { it.kind.ordinal })
-    return copy(entities = result)
+    return copy(entities = result.toPersistentList())
 }
 
 /** Text input changes retain unaffected formatting, including IME replacement and pasted text. */

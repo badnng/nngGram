@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -74,7 +78,7 @@ class InlineMessageEmojiRenderTest {
                 visible.value = true
                 scene.settledFrame()
                 assertEquals(listOf(key), requested)
-                snapshot.value = snapshot.value.copy(reactionVisuals = mapOf(key to ReactionVisual(key,
+                snapshot.value = snapshot.value.copy(reactionVisuals = persistentMapOf(key to ReactionVisual(key,
                     MessageMedia(MediaFile(70, localPath = thumbnail.toString(), downloaded = true), format = MediaFormat.PHOTO),
                     MessageMedia(MediaFile(71, localPath = animation.toString(), downloaded = true), format = MediaFormat.TGS))))
                 scene.awaitPixels(cell, ::green)
@@ -156,7 +160,7 @@ class InlineMessageEmojiRenderTest {
         ComposePixelScene(180, 200) {
             val theme = remember { ThemeController(ColorSchemeMode.Light) }
             MiuixTheme(controller = theme) {
-                val source = hidden.copy(entities = customs)
+                val source = hidden.copy(entities = customs.toPersistentList())
                 val inline = rememberInlineMessageEmojiContent(source, fontSize = 32.sp, foreground = Color.Black)
                 inlineCount = inline.size
                 Text(AnnotatedString(source.text).withInlineMessageEmoji(source), fontSize = 32.sp, inlineContent = inline)

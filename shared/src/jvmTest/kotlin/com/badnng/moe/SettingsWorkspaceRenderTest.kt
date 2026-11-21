@@ -47,6 +47,9 @@ import com.badnng.moe.settings.SettingsSnapshot
 import com.badnng.moe.settings.SettingsStorage
 import com.badnng.moe.settings.SettingsToken
 import com.badnng.moe.status.RuntimeSnapshot
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableMap
+import kotlinx.collections.immutable.toPersistentSet
 import java.awt.event.KeyEvent
 import java.awt.image.BufferedImage
 import java.io.File
@@ -340,7 +343,7 @@ class SettingsWorkspaceRenderTest {
             generation = 17, settings = settings, chats = ChatSnapshot(enabled = true,
                 token = ChatToken(17, 0, null), account = AccountProfile(700001,
                     "$syntheticFirstName $syntheticLastName", username = syntheticUsername),
-                folders = listOf(ChatFolderInfo(4, "合成工作文件夹")), listEnd = true)))
+                folders = persistentListOf(ChatFolderInfo(4, "合成工作文件夹")), listEnd = true)))
         var preferences by mutableStateOf(SettingsPreferences(theme = mode))
         var folderPreferences by mutableStateOf(ChatFolderPreferences())
         var active by mutableStateOf(true)

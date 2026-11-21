@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -33,7 +35,7 @@ class ConversationLatestTransitionRenderTest {
         val oldToken = ChatToken(1, 1, 10)
         val newToken = oldToken.copy(selection = 2)
         val old = ChatSnapshot(enabled = true, token = oldToken, selected = ChatItem(10, "合成会话"),
-            messages = listOf(ChatMessage(1, 10, text = "旧窗口")), historyHasNewer = true)
+            messages = persistentListOf(ChatMessage(1, 10, text = "旧窗口")), historyHasNewer = true)
         var state by mutableStateOf(old)
         var requests = 0
         ComposePixelScene(400, 640) {
@@ -42,7 +44,7 @@ class ConversationLatestTransitionRenderTest {
             ConversationLatestTransition(state, onReturnToLatest = {
                 assertEquals(oldToken, it)
                 requests++
-                state = old.copy(token = newToken, messages = emptyList(), historyHasNewer = false,
+                state = old.copy(token = newToken, messages = persistentListOf(), historyHasNewer = false,
                     historyLoading = true)
             }) { shown, _, requestLatest ->
                 val motion = LocalHistoryWindowMotion.current
@@ -74,7 +76,7 @@ class ConversationLatestTransitionRenderTest {
             scene.settledFrame(1)
             assertEquals(1, requests, "Retained outgoing controls must not submit another native request.")
 
-            state = old.copy(token = newToken, messages = listOf(ChatMessage(100, 10, text = "最新窗口")), historyHasNewer = false)
+            state = old.copy(token = newToken, messages = persistentListOf(ChatMessage(100, 10, text = "最新窗口")), historyHasNewer = false)
             val blueRows = mutableListOf<Int>()
             repeat(10) {
                 val frame = scene.settledFrame(1)

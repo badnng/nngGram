@@ -1,5 +1,8 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -92,7 +95,7 @@ class ReactionArtworkOwnershipRenderTest {
                     count(it, ::isRed) > 30 && count(it, ::isBlue) == 0 && count(it, ::isGreen) == 0
                 }
                 export(restored, "native-restored-$mode-$density")
-                message.value = message.value.copy(reactions = listOf(MessageReaction("🔥", 2, true)))
+                message.value = message.value.copy(reactions = persistentListOf(MessageReaction("🔥", 2, true)))
                 assertEquals(0, count(scene.settledFrame(4), ::isBlue), "A count-only native update must not replay the center.")
                 message.value = reactionMessage(chosen = false)
                 scene.settledFrame(2)
@@ -214,7 +217,7 @@ class ReactionArtworkOwnershipRenderTest {
     fun staticArtworkFiltersSmallRasterEdgesAtEachPhysicalDisplayDensity() = withAssets { assets ->
         for (density in listOf(1f, 1.25f, 2f)) {
             val snapshot = ChatSnapshot(token = TOKEN,
-                reactionVisuals = mapOf(KEY to ReactionVisual(KEY, staticIcon = media(7, assets.diagonal, MediaFormat.PHOTO))))
+                reactionVisuals = persistentMapOf(KEY to ReactionVisual(KEY, staticIcon = media(7, assets.diagonal, MediaFormat.PHOTO))))
             val nativeDraws = AtomicInteger()
             val artworkBounds = AtomicReference<Rect?>()
             ComposePixelScene((80 * density).roundToInt(), (80 * density).roundToInt()) {
@@ -296,8 +299,8 @@ class ReactionArtworkOwnershipRenderTest {
         mode: ColorSchemeMode = ColorSchemeMode.Light, intents: ReactionAdditionIntents = ReactionAdditionIntents()) =
         ComposePixelScene((400 * density).roundToInt(), (280 * density).roundToInt()) {
             val controller = remember { ThemeController(mode) }
-            val snapshot = ChatSnapshot(enabled = true, token = TOKEN, messages = listOf(message.value),
-                reactionVisuals = mapOf(KEY to visual))
+            val snapshot = ChatSnapshot(enabled = true, token = TOKEN, messages = persistentListOf(message.value),
+                reactionVisuals = persistentMapOf(KEY to visual))
             CompositionLocalProvider(LocalDensity provides Density(density), LocalReactionAdditionIntents provides intents) {
                 MiuixTheme(controller = controller) {
                     Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)
@@ -405,7 +408,7 @@ class ReactionArtworkOwnershipRenderTest {
     private companion object {
         val KEY = ReactionKey("🔥")
         val TOKEN = ChatToken(1, 1, 10)
-        fun reactionMessage(chosen: Boolean) = ChatMessage(1, 10, reactions = listOf(MessageReaction("🔥", 1, chosen)))
+        fun reactionMessage(chosen: Boolean) = ChatMessage(1, 10, reactions = persistentListOf(MessageReaction("🔥", 1, chosen)))
         fun media(id: Int, path: Path, format: MediaFormat) = MessageMedia(
             MediaFile(id, localPath = path.toString(), downloaded = true), format = format)
         fun isRed(pixel: Int) = (pixel ushr 16 and 255) > 170 && (pixel ushr 8 and 255) < 90 && (pixel and 255) < 90

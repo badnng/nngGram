@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import com.badnng.moe.chat.*
 import com.badnng.moe.settings.*
 import kotlinx.collections.immutable.persistentListOf
@@ -26,9 +28,9 @@ class PeerAppearanceConsumerTest {
             assertEquals(snapshot.messageSenderNamePalette(chat, dark),
                 snapshot.replyNamePalette(MessageReply(100, 1, senderId = 7, senderIsChat = true), null, dark))
         }
-        assertNull(snapshot.copy(senderAppearances = emptyMap()).messageSenderNamePalette(ChatMessage(1, 100, senderId = 7), false),
+        assertNull(snapshot.copy(senderAppearances = persistentMapOf()).messageSenderNamePalette(ChatMessage(1, 100, senderId = 7), false),
             "A known Chat(7) must never satisfy a missing User(7).")
-        assertNull(snapshot.copy(knownChats = emptyList()).messageSenderNamePalette(
+        assertNull(snapshot.copy(knownChats = persistentListOf()).messageSenderNamePalette(
             ChatMessage(1, 100, senderId = 7, senderIsChat = true), false))
     }
 
@@ -46,7 +48,7 @@ class PeerAppearanceConsumerTest {
             0x654321, persistentListOf(0x765432, 0x876543, 0x987654))
         val base = snapshot()
         val value = assertNotNull(base.senderAppearances[7])
-        val gifted = base.copy(senderAppearances = mapOf(7L to value.copy(gift = gift)))
+        val gifted = base.copy(senderAppearances = persistentMapOf(7L to value.copy(gift = gift)))
         val message = ChatMessage(1, 100, senderId = 7)
         val light = assertNotNull(gifted.messageSenderNamePalette(message, false))
         assertEquals(0x123456, light.nameRgb)
@@ -56,7 +58,7 @@ class PeerAppearanceConsumerTest {
         val dark = assertNotNull(gifted.messageSenderNamePalette(message, true))
         assertEquals(0x654321, dark.nameRgb)
         assertEquals(listOf(0x765432, 0x876543, 0x987654), dark.replyColors)
-        val changedProfile = gifted.copy(senderAppearances = mapOf(7L to value.copy(
+        val changedProfile = gifted.copy(senderAppearances = persistentMapOf(7L to value.copy(
             profile = SettingsProfileColorValue(999, -999), gift = gift)))
         assertEquals(light, changedProfile.messageSenderNamePalette(message, false))
     }
@@ -121,8 +123,8 @@ class PeerAppearanceConsumerTest {
 
     private fun snapshot() = ChatSnapshot(
         account = AccountProfile(77, "Self", appearance = values(0)),
-        senderAppearances = mapOf(7L to values(10)),
-        knownChats = listOf(ChatItem(7, "Chat seven", appearance = values(11))),
+        senderAppearances = persistentMapOf(7L to values(10)),
+        knownChats = persistentListOf(ChatItem(7, "Chat seven", appearance = values(11))),
         appearanceCatalog = SettingsProfileColorsCatalog(nameColors = listOf(
             SettingsNameAccentColor(10, 0, persistentListOf(0xe00000, 0x00a000, 0x0000e0), persistentListOf(0xe0d000, 0xd000e0)),
             SettingsNameAccentColor(11, 1, persistentListOf(0x0040e0), persistentListOf(0x00d0e0)),

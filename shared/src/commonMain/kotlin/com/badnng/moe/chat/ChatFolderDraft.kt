@@ -1,5 +1,8 @@
 package com.badnng.moe.chat
 
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toPersistentList
+
 /** Preserve only identities with an unambiguous unchanged location in a minimal text replacement. */
 fun ChatFolder.withNameText(value: String): ChatFolder = withNameReplacement(value, null)
 
@@ -26,7 +29,7 @@ private fun ChatFolder.withNameReplacement(value: String, actual: Pair<Int, Int>
     if (value == name) return this
     // Folder names are at most twelve native characters. A temporarily oversized paste
     // stays editable, but never creates an unbounded ambiguity search or grants identities.
-    if (name.length > 256 || value.length > 256) return copy(name = value, nameEntities = emptyList())
+    if (name.length > 256 || value.length > 256) return copy(name = value, nameEntities = persistentListOf())
     var prefix = 0
     while (prefix < minOf(name.length, value.length) && name[prefix] == value[prefix]) prefix++
     while (!name.isUtf16Boundary(prefix) || !value.isUtf16Boundary(prefix)) prefix--
@@ -51,5 +54,5 @@ private fun ChatFolder.withNameReplacement(value: String, actual: Pair<Int, Int>
         }
         mappings.firstOrNull()?.takeIf { mapped -> mappings.all { it == mapped } }
     }
-    return copy(name = value, nameEntities = retained)
+    return copy(name = value, nameEntities = retained.toPersistentList())
 }

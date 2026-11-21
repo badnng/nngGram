@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -104,7 +106,7 @@ class MessageNativeIdentitySelectionRenderTest {
                 scene.select(SOURCE_TEXT, START, END)
 
                 val changed = if (changeEntitiesOnly) fixture.message.copy(
-                    entities = listOf(MessageEntity(START, END - START, MessageEntityKind.BOLD)),
+                    entities = persistentListOf(MessageEntity(START, END - START, MessageEntityKind.BOLD)),
                 ) else fixture.message.copy(text = CHANGED_TEXT, editDate = 1)
                 fixture.replaceMessage(changed)
                 scene.settledFrame()
@@ -135,7 +137,7 @@ class MessageNativeIdentitySelectionRenderTest {
             enabled = true,
             token = ChatToken(1, 1, CHAT_ID),
             selected = ChatItem(CHAT_ID, "Synthetic selection chat", privateUserId = 20),
-            messages = listOf(ChatMessage(
+            messages = persistentListOf(ChatMessage(
                 id = if (pending) PENDING_MESSAGE_ID else FINAL_MESSAGE_ID,
                 chatId = CHAT_ID,
                 senderId = 20,
@@ -153,7 +155,7 @@ class MessageNativeIdentitySelectionRenderTest {
         var quote: MessageQuote? = null
 
         fun replaceMessage(message: ChatMessage) {
-            snapshot = snapshot.copy(messages = listOf(message), actionsMessageId = message.id)
+            snapshot = snapshot.copy(messages = persistentListOf(message), actionsMessageId = message.id)
         }
 
         fun scene() = ComposePixelScene((900 * density).roundToInt(), (480 * density).roundToInt()) {

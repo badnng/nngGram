@@ -7,6 +7,17 @@ import com.badnng.moe.settings.SettingsError
 import com.badnng.moe.settings.SettingsResult
 import com.badnng.moe.settings.SettingsProfileColorsValues
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.PersistentList
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.PersistentSet
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toPersistentList
+import kotlinx.collections.immutable.toPersistentMap
+import kotlinx.collections.immutable.toPersistentSet
 
 /** All entry points and completions run on TdEngine's actor, never on native callback threads. */
 internal class ChatController(
@@ -23,8 +34,8 @@ internal class ChatController(
     private val captureFolderAuthority: () -> (() -> Boolean) = { { true } },
 ) {
     private var snapshot = ChatSnapshot(token = ChatToken(generation, 0, null))
-    private val chats = mutableMapOf<Long, ChatItem>()
-    private val names = mutableMapOf<Long, String>()
+    private var chats = persistentMapOf<Long, ChatItem>()
+    private var names = persistentMapOf<Long, String>()
     private val forwardSourceNames = linkedMapOf<ForwardSourceIdentity, String>()
     private val forwardSourceRequests = mutableMapOf<ForwardSourceIdentity, Long>()
     private val attemptedForwardSources = mutableSetOf<ForwardSourceIdentity>()
@@ -33,7 +44,8 @@ internal class ChatController(
     private val appearanceVersions = linkedMapOf<ForwardSourceIdentity, Long>()
     private val userAvatars = mutableMapOf<Long, MediaFile>()
     private val messageSenders = mutableSetOf<Long>()
-    private val messages = mutableMapOf<Long, ChatMessage>()
+    private var messageSenderAvatars = persistentMapOf<Long, MediaFile>()
+    private var messages = persistentMapOf<Long, ChatMessage>()
     // Only the current loaded window needs to distinguish history from native arrivals.
     private val historyMessageIds = mutableSetOf<Long>()
     private val contentOverrides = mutableMapOf<Long, ContentOverride>()
@@ -44,7 +56,7 @@ internal class ChatController(
     private val contentVersions = mutableMapOf<MessageKey, Long>()
     private val editedDates = mutableMapOf<MessageKey, Int>()
     private val inlineKeyboardUpdates = mutableMapOf<MessageKey, Pair<Long, MessageInlineKeyboard?>>()
-    private val retryAllowedAt = mutableMapOf<MessageKey, Long>()
+    private var retryAllowedAt = persistentMapOf<MessageKey, Long>()
     private val retryRequests = mutableMapOf<MessageKey, Long>()
     private val historyRemoved = mutableSetOf<Long>()
     private val inaccessibleSince = mutableMapOf<MessageKey, Long>()
@@ -98,8 +110,8 @@ internal class ChatController(
     private var reactionOptionsDirty = false
     private var reactionMutationRequest: Long? = null
     private var reactionMutationMessageId: Long? = null
-    private val reactionUpdates = mutableMapOf<MessageKey, Pair<Long, List<MessageReaction>>>()
-    private val reactionVisuals = linkedMapOf<ReactionKey, ReactionVisual>()
+    private val reactionUpdates = mutableMapOf<MessageKey, Pair<Long, ImmutableList<MessageReaction>>>()
+    private var reactionVisuals = persistentMapOf<ReactionKey, ReactionVisual>()
     private val reactionVisualRequests = mutableMapOf<ReactionKey, Long>()
     private val reactionVisualErrors = linkedSetOf<ReactionKey>()
     private var reactionPacksRequest: Long? = null
@@ -132,16 +144,17 @@ internal class ChatController(
     private val attemptedQuotedReplyAuthors = mutableSetOf<Long>()
     private val resolvedQuoteAuthors = mutableMapOf<Long, QuoteAuthorResolution>()
     private val listPages = mutableMapOf<ChatListRef, ListPage>()
-    private val files = mutableMapOf<Int, MediaFile>()
+    private var files = persistentMapOf<Int, MediaFile>()
+    private var knownFiles = persistentMapOf<Int, MediaFile>()
     private val knownFileIds = mutableSetOf<Int>()
     private val fileRequests = mutableMapOf<Int, Long>()
     private val fileVersions = mutableMapOf<Int, Long>()
-    private val fileErrors = mutableMapOf<Int, ChatError>()
+    private var fileErrors = persistentMapOf<Int, ChatError>()
     private val downloadOwners = mutableMapOf<Int, MediaDownloadOwner>()
     private val ownedFullRequests = mutableMapOf<Pair<MediaDownloadOwner, Int>, Long>()
     private val streamOwners = mutableSetOf<Pair<MediaDownloadOwner, Int>>()
     private val stickerCatalog = mutableMapOf<Int, StickerItem>()
-    private val stickerOutlines = linkedMapOf<Int, StickerOutline>()
+    private var stickerOutlines = persistentMapOf<Int, StickerOutline>()
     private val stickerOutlineRequests = mutableMapOf<Int, Long>()
     private val stickerSectionRequests = mutableMapOf<Long?, Long>()
     private val queuedStickerSections = linkedSetOf<Long?>()
@@ -161,9 +174,9 @@ internal class ChatController(
     private val markerRevisions = mutableMapOf<Long, Long>()
     private var deactivated = false
     private val autoMedia = AutoMediaController(session, autoMediaAccess, enqueue, schedule,
-        { AutoMediaContext(snapshot.token, snapshot.token.chatId?.let(chats::get), messages.toMap(), files.toMap()) },
+        { AutoMediaContext(snapshot.token, snapshot.token.chatId?.let(chats::get), messages, files) },
         { value -> if (!deactivated) { snapshot = snapshot.copy(autoMediaSettings = value); emit() } },
-        { fileId, error -> if (!deactivated) { fileErrors[fileId] = error; emit() } })
+        { fileId, error -> if (!deactivated) { fileErrors = fileErrors.putting(fileId, error); emit() } })
     private val folderSettings = session.folderSettings?.let { native ->
         FolderSettingsController(generation, native, enqueue, scheduleFolderTerminal,
             publish = { if (!deactivated) { snapshot = snapshot.copy(folderSettings = it); emit() } },
@@ -178,6 +191,23 @@ internal class ChatController(
     private var onlineMemberCount: Int? = null
     private var headerExpiryRevision = 0L
     private var headerExpiryDue: Long? = null
+    private var activeItemsDirty = false
+    private var activeItemsList = snapshot.activeList
+    private var activeItems: ImmutableList<ChatItem> = persistentListOf()
+    private var knownItemsSource = chats
+    private var knownItemsMetadata = emptyList<ChatItem>()
+    private var knownItems: ImmutableList<ChatItem> = persistentListOf()
+    private var orderedMessagesSource = messages
+    private var orderedMessages: PersistentList<ChatMessage> = persistentListOf()
+    private var displayedMessages: ImmutableList<ChatMessage> = orderedMessages
+    private var displayedRetryLimits = retryAllowedAt
+    private var displayedAt = Long.MIN_VALUE
+    private var nextRetrySecond: Long? = null
+    private var peerPresentationRevision = 0L
+    private var peerPresentation: PeerPresentation? = null
+    private var downloadingFilesSource = files
+    private var downloadingKnownFiles = knownFiles
+    private var nativeDownloadingFiles = persistentSetOf<Int>()
 
     fun start() {
         if (snapshot.enabled || deactivated) return
@@ -217,7 +247,7 @@ internal class ChatController(
         pendingEdits.clear()
         previousEditableRequest = null
         stickerOutlineRequests.clear()
-        stickerOutlines.clear()
+        stickerOutlines = stickerOutlines.cleared()
         clearHeaderActivities()
         accountRequest = null
         linkDomainsRequest = null
@@ -232,8 +262,8 @@ internal class ChatController(
         chatAppearances.clear()
         appearanceVersions.clear()
         historyMessageIds.clear()
-        snapshot = snapshot.copy(enabled = false, account = null, headerStatus = ChatHeaderStatus(), stickerOutlines = emptyMap(),
-            forwardSourceNames = emptyMap(), senderAppearances = emptyMap(),
+        snapshot = snapshot.copy(enabled = false, account = null, headerStatus = ChatHeaderStatus(), stickerOutlines = persistentMapOf(),
+            forwardSourceNames = persistentMapOf(), senderAppearances = persistentMapOf(),
             appearanceCatalog = com.badnng.moe.settings.SettingsProfileColorsCatalog(), linkConfirmationDomains = null)
     }
 
@@ -299,7 +329,7 @@ internal class ChatController(
             if (deactivated || !snapshot.enabled || linkDomainsRequest != request) return@safely
             linkDomainsRequest = null
             if (result.error == null && result.value != null) {
-                snapshot = snapshot.copy(linkConfirmationDomains = result.value.toSet())
+                snapshot = snapshot.copy(linkConfirmationDomains = result.value.toPersistentSet())
                 emit()
             }
         }
@@ -319,10 +349,10 @@ internal class ChatController(
             is ChatEvent.NewChat -> {
                 spamCapabilityChanged(event.chat.id)
                 event.chat.appearance?.let { rememberChatAppearance(event.chat.id, it) }
-                chats[event.chat.id] = event.chat.copy(appearance = event.chat.appearance ?: chatAppearances[event.chat.id]
+                storeChat(event.chat.copy(appearance = event.chat.appearance ?: chatAppearances[event.chat.id]
                     ?: chats[event.chat.id]?.appearance, lastMessage = event.chat.lastMessage?.let {
                     it.copy(inlineKeyboard = currentInlineKeyboard(it))
-                })
+                }))
                 event.chat.avatar?.let(::rememberFile)
                 event.chat.lastMessage?.let(::rememberSender)
                 event.chat.lastMessage?.reactions?.let(::rememberReactionSenders)
@@ -335,16 +365,16 @@ internal class ChatController(
             is ChatEvent.AppearanceCatalog -> snapshot = snapshot.copy(appearanceCatalog = event.catalog)
             is ChatEvent.Position -> updateChat(event.chatId) {
                 copy(order = if (event.list == ChatListRef()) event.order else order,
-                    positions = positions + (event.list to event.order),
-                    pinnedLists = if (event.isPinned && event.order > 0) pinnedLists + event.list else pinnedLists - event.list)
+                    positions = positions.putting(event.list, event.order),
+                    pinnedLists = if (event.isPinned && event.order > 0) pinnedLists.adding(event.list) else pinnedLists.removing(event.list))
             }
             is ChatEvent.ListMembership -> updateChat(event.chatId) {
                 // A partial membership update cannot manufacture an initially unknown full list.
-                copy(chatLists = chatLists?.let { if (event.added) it + event.list else it - event.list })
+                copy(chatLists = chatLists?.let { if (event.added) it.adding(event.list) else it.removing(event.list) })
             }
             is ChatEvent.Positions -> updateChat(event.chatId) {
-                copy(order = event.positions[ChatListRef()] ?: 0, positions = event.positions.toMap(),
-                    pinnedLists = event.pinnedLists.filterTo(mutableSetOf()) { (event.positions[it] ?: 0) > 0 })
+                copy(order = event.positions[ChatListRef()] ?: 0, positions = event.positions.toPersistentMap(),
+                    pinnedLists = event.pinnedLists.filter { (event.positions[it] ?: 0) > 0 }.toPersistentSet())
             }
             is ChatEvent.Title -> updateChat(event.chatId) { copy(title = event.title) }
             is ChatEvent.TopChatsDisabled -> if (event.disabled != false) {
@@ -352,15 +382,15 @@ internal class ChatController(
                 // query, recent records, selection or UI scroll, and do not reload on enable.
                 overviewRequest = null
                 runCatching { session.invalidateSearchOverview() }
-                snapshot = snapshot.copy(search = snapshot.search.copy(frequent = emptyList(), overviewLoading = false))
+                snapshot = snapshot.copy(search = snapshot.search.copy(frequent = persistentListOf(), overviewLoading = false))
             }
             is ChatEvent.LastMessage -> {
                 val message = event.message?.let { it.copy(inlineKeyboard = currentInlineKeyboard(it)) }
                 updateChat(event.chatId) {
-                    val nextPositions = event.positions?.toMap() ?: (positions + (ChatListRef() to event.order))
+                    val nextPositions = event.positions?.toPersistentMap() ?: positions.putting(ChatListRef(), event.order)
                     copy(lastMessage = message, order = event.order,
                         positions = nextPositions,
-                        pinnedLists = (event.pinnedLists ?: pinnedLists).filterTo(mutableSetOf()) { (nextPositions[it] ?: 0) > 0 })
+                        pinnedLists = (event.pinnedLists ?: pinnedLists).filter { (nextPositions[it] ?: 0) > 0 }.toPersistentSet())
                 }
                 message?.let { acceptMessage(it) }
             }
@@ -388,7 +418,7 @@ internal class ChatController(
                 if (!event.isMember && snapshot.reactionGroupSourceId == event.chatId) {
                     reactionGroupRequest = null
                     snapshot = snapshot.copy(reactionGroupLoading = false, reactionGroupPack = null,
-                        reactionGroupError = ChatError.FORBIDDEN, reactionPackId = null, reactionPackEmojis = emptyList())
+                        reactionGroupError = ChatError.FORBIDDEN, reactionPackId = null, reactionPackEmojis = persistentListOf())
                 }
             }
             is ChatEvent.NewMessage -> {
@@ -430,7 +460,7 @@ internal class ChatController(
                 if (snapshot.token.chatId == event.chatId) {
                     contentOverrides[event.messageId] = ContentOverride(event)
                     messages[event.messageId]?.let {
-                        messages[event.messageId] = ContentOverride(event).applyTo(it)
+                        storeMessage(ContentOverride(event).applyTo(it))
                     }
                 }
                 updateChat(event.chatId) {
@@ -448,7 +478,7 @@ internal class ChatController(
                 terminalMessages[key]?.let { terminalMessages[key] = it.copy(editDate = event.editDate) }
                 confirmedDraftMessages[key]?.let { confirmedDraftMessages[key] = it.copy(editDate = event.editDate) }
                 if (snapshot.token.chatId == event.chatId) messages[event.messageId]?.let {
-                    messages[event.messageId] = it.copy(editDate = event.editDate)
+                    storeMessage(it.copy(editDate = event.editDate))
                 }
                 updateChat(event.chatId) {
                     copy(lastMessage = lastMessage?.let { if (it.id == event.messageId) it.copy(editDate = event.editDate) else it })
@@ -461,7 +491,7 @@ internal class ChatController(
                     contentVersions[key] = sequence
                     terminalMessages[key]?.let { terminalMessages[key] = it.copy(inlineKeyboard = event.inlineKeyboard) }
                     if (snapshot.token.chatId == event.chatId) messages[event.messageId]?.let {
-                        messages[event.messageId] = it.copy(inlineKeyboard = event.inlineKeyboard)
+                        storeMessage(it.copy(inlineKeyboard = event.inlineKeyboard))
                     }
                     updateChat(event.chatId) {
                         copy(lastMessage = lastMessage?.let {
@@ -469,22 +499,23 @@ internal class ChatController(
                         })
                     }
                     snapshot = snapshot.copy(
-                        search = snapshot.search.copy(messages = snapshot.search.messages.map { reconcileToolMessage(it, 0) }),
-                        pinned = snapshot.pinned.copy(messages = snapshot.pinned.messages.map { reconcileToolMessage(it, 0) }),
+                        search = snapshot.search.copy(messages = snapshot.search.messages.map { reconcileToolMessage(it, 0) }.toPersistentList()),
+                        pinned = snapshot.pinned.copy(messages = snapshot.pinned.messages.map { reconcileToolMessage(it, 0) }.toPersistentList()),
                     )
                 }
             }
             is ChatEvent.Reactions -> {
                 val key = MessageKey(event.chatId, event.messageId)
                 if (key !in permanentlyDeleted) {
-                    rememberReactionSenders(event.reactions)
-                    reactionUpdates[key] = ++sequence to event.reactions.toList()
-                    terminalMessages[key]?.let { terminalMessages[key] = it.copy(reactions = event.reactions) }
+                    val reactions = event.reactions.toPersistentList()
+                    rememberReactionSenders(reactions)
+                    reactionUpdates[key] = ++sequence to reactions
+                    terminalMessages[key]?.let { terminalMessages[key] = it.copy(reactions = reactions) }
                     if (snapshot.token.chatId == event.chatId) messages[event.messageId]?.let {
-                        messages[event.messageId] = it.copy(reactions = event.reactions)
+                        storeMessage(it.copy(reactions = reactions))
                     }
                     updateChat(event.chatId) {
-                        copy(lastMessage = lastMessage?.let { if (it.id == event.messageId) it.copy(reactions = event.reactions) else it })
+                        copy(lastMessage = lastMessage?.let { if (it.id == event.messageId) it.copy(reactions = reactions) else it })
                     }
                     if (snapshot.token.chatId == event.chatId && snapshot.reactionMessageId == event.messageId) refreshReactionOptions()
                 }
@@ -511,7 +542,7 @@ internal class ChatController(
                     if (event.permanent) permanentlyDeleted += MessageKey(event.chatId, id)
                     else inaccessibleSince[MessageKey(event.chatId, id)] = ++sequence
                     if (snapshot.token.chatId == event.chatId) {
-                        messages.remove(id)
+                        messages = messages.removing(id)
                         contentOverrides.remove(id)
                         replyRequests.remove(id)
                         resolvedReplies.remove(id)
@@ -536,8 +567,8 @@ internal class ChatController(
                 val searchMessages = snapshot.search.messages.filterNot { it.chatId == event.chatId && it.id in removedIds }
                 val pinnedMessages = snapshot.pinned.messages.filterNot { it.chatId == event.chatId && it.id in removedIds }
                 snapshot = snapshot.copy(
-                    search = snapshot.search.copy(messages = searchMessages),
-                    pinned = snapshot.pinned.copy(messages = pinnedMessages,
+                    search = snapshot.search.copy(messages = searchMessages.toPersistentList()),
+                    pinned = snapshot.pinned.copy(messages = pinnedMessages.toPersistentList(),
                         totalCount = (snapshot.pinned.totalCount - (snapshot.pinned.messages.size - pinnedMessages.size)).coerceAtLeast(0)),
                     jumpMessageId = snapshot.jumpMessageId?.takeUnless { snapshot.token.chatId == event.chatId && it in removedIds },
                     jumpHighlight = snapshot.jumpHighlight && snapshot.jumpMessageId != null &&
@@ -558,7 +589,7 @@ internal class ChatController(
                 source?.let { appearanceVersions[it] = ++sequence; trimAppearances(appearanceVersions, 1024) }
                 if (event.isChat) updateChat(event.id) { copy(title = event.name) }
                 else {
-                    names[event.id] = event.name
+                    names = names.putting(event.id, event.name)
                     event.profile?.takeIf { it.userId == event.id && it.userId > 0 }?.let { profile ->
                         profile.appearance?.let { rememberUserAppearance(profile.userId, it) }
                         val avatar = profile.avatar
@@ -566,6 +597,10 @@ internal class ChatController(
                         else {
                             userAvatars[profile.userId] = avatar
                             if (profile.userId in messageSenders) rememberFile(avatar)
+                        }
+                        if (profile.userId in messageSenders) {
+                            messageSenderAvatars = if (avatar == null) messageSenderAvatars.removing(profile.userId)
+                            else messageSenderAvatars.putting(profile.userId, avatar)
                         }
                         if (snapshot.account?.userId == profile.userId) setAccount(profile)
                         else if (snapshot.account == null && accountRequest != null) {
@@ -590,8 +625,9 @@ internal class ChatController(
             is ChatEvent.FileUpdated -> updateFile(event.file)
             is ChatEvent.Folders -> {
                 foldersVersion++
-                snapshot = snapshot.copy(folders = event.folders.toList(), mainListPosition = event.mainPosition, folderTagsEnabled = event.tagsEnabled)
-                folderSettings?.nativeUpdate(FolderNativeState(event.folders.toList(), event.mainPosition, event.tagsEnabled))
+                val folders = event.folders.toPersistentList()
+                snapshot = snapshot.copy(folders = folders, mainListPosition = event.mainPosition, folderTagsEnabled = event.tagsEnabled)
+                folderSettings?.nativeUpdate(FolderNativeState(folders, event.mainPosition, event.tagsEnabled))
                 val folderIds = event.folders.map { it.id }.toSet()
                 listPages.keys.removeAll { it.folderId > 0 && it.folderId !in folderIds }
                 if (snapshot.activeList.folderId > 0 && event.folders.none { it.id == snapshot.activeList.folderId }) {
@@ -602,7 +638,7 @@ internal class ChatController(
                     clearFolderEditor()
                 }
             }
-            is ChatEvent.UnreadChats -> snapshot = snapshot.copy(unreadChats = snapshot.unreadChats + (event.list to event.count.coerceAtLeast(0)))
+            is ChatEvent.UnreadChats -> snapshot = snapshot.copy(unreadChats = snapshot.unreadChats.toPersistentMap().putting(event.list, event.count.coerceAtLeast(0)))
             is ChatEvent.MemberCount -> updateChat(event.chatId) { copy(memberCount = event.count?.takeIf { it > 0 }) }
             is ChatEvent.OnlineCount -> if (event.chatId == snapshot.token.chatId) {
                 onlineMemberCount = event.count?.takeIf { it > 0 }
@@ -690,7 +726,7 @@ internal class ChatController(
                                 supportOpening = null
                                 request.owner.set(false)
                                 // Updates already processed by the actor retain their newer native metadata.
-                                if (chats[target.chat.id] == null) chats[target.chat.id] = target.chat
+                                if (chats[target.chat.id] == null) storeChat(target.chat)
                                 val changed = token.chatId != target.chat.id
                                 if (changed) resetSelection(target.chat.id)
                                 emit()
@@ -860,7 +896,7 @@ internal class ChatController(
                         val source = messages[target.id]?.takeIf { it.chatId == target.chatId } ?: confirmedDraftMessages[key] ?: target
                         confirmedDraftMessages[key] = reconcileToolMessage(source, request)
                     }
-                    messages.clear()
+                    messages = messages.cleared()
                     historyMessageIds.clear()
                     newerCursor = 0
                     window.forEach { acceptMessage(it, request, fromHistory = true) }
@@ -932,7 +968,7 @@ internal class ChatController(
         jumpRequest = null
         snapshot.token.chatId?.let { runCatching { session.close(it) } }
         clearHeaderActivities()
-        messages.clear()
+        messages = messages.cleared()
         historyMessageIds.clear()
         contentOverrides.clear()
         historyRemoved.clear()
@@ -973,9 +1009,9 @@ internal class ChatController(
         stickersOpened = false
         snapshot = snapshot.copy(
             token = ChatToken(generation, snapshot.token.selection + 1, chatId),
-            messages = emptyList(), historyLoading = false, historyEnd = false, historyError = null,
+            messages = persistentListOf(), historyLoading = false, historyEnd = false, historyError = null,
             readPending = false, readError = null,
-            stickerSections = snapshot.stickerSections.map { it.copy(loading = false) }, stickersLoading = false,
+            stickerSections = snapshot.stickerSections.map { it.copy(loading = false) }.toPersistentList(), stickersLoading = false,
             mutationMessageId = null, mutationKind = null, mutationPending = false, mutationError = null,
             reactionPending = false, reactionError = null, reactionErrorMessageId = null,
             headerStatus = ChatHeaderStatus(),
@@ -1057,7 +1093,8 @@ internal class ChatController(
         overviewRequest = null
         val offset = if (more) current.nextOffset else ""
         snapshot = snapshot.copy(search = current.copy(query = query, loading = true, error = null,
-            chats = if (more) current.chats else emptyList(), messages = if (more) current.messages else emptyList(),
+            chats = if (more) current.chats else persistentListOf(),
+            messages = if (more) current.messages else persistentListOf(),
             nextOffset = if (more) current.nextOffset else "", revision = request, overviewLoading = false))
         emit()
         if (query.text.isBlank() && query.senderId == null && query.minDate == 0 && query.maxDate == 0 &&
@@ -1079,8 +1116,8 @@ internal class ChatController(
                     .map { reconcileToolMessage(it, request) }
                 found.forEach(::rememberToolMessage)
                 snapshot = snapshot.copy(search = snapshot.search.copy(
-                    chats = (snapshot.search.chats + foundChats).distinctBy { it.id },
-                    messages = (snapshot.search.messages + found).distinctBy { it.chatId to it.id },
+                    chats = (snapshot.search.chats + foundChats).distinctBy { it.id }.toPersistentList(),
+                    messages = (snapshot.search.messages + found).distinctBy { it.chatId to it.id }.toPersistentList(),
                     totalCount = page.totalCount.coerceAtLeast(0), nextOffset = page.nextOffset.takeUnless { it == offset }.orEmpty(),
                     loading = false, error = null))
             } else snapshot = snapshot.copy(search = snapshot.search.copy(loading = false, error = error))
@@ -1105,7 +1142,7 @@ internal class ChatController(
                 val foundFrequent = frequent.filter { it.id != 0L }.distinctBy { it.id }
                 val foundRecent = recent.filter { it.id != 0L }.distinctBy { it.id }
                 (foundFrequent + foundRecent).forEach(::rememberToolChat)
-                snapshot = snapshot.copy(search = snapshot.search.copy(frequent = foundFrequent, recent = foundRecent))
+                snapshot = snapshot.copy(search = snapshot.search.copy(frequent = foundFrequent.toPersistentList(), recent = foundRecent.toPersistentList()))
             }
             emit()
         }
@@ -1126,7 +1163,8 @@ internal class ChatController(
             clearRecentRequest = null
             val error = errorOf(result)
             snapshot = snapshot.copy(search = snapshot.search.copy(recentClearing = false, error = error,
-                recent = if (error == null) snapshot.search.recent.filter { it.id in recentAddedDuringClear } else snapshot.search.recent))
+                recent = if (error == null) snapshot.search.recent.filter { it.id in recentAddedDuringClear }.toPersistentList()
+                    else snapshot.search.recent))
             recentAddedDuringClear.clear()
             emit()
         }
@@ -1141,7 +1179,7 @@ internal class ChatController(
             if (clearRecentRequest != null) recentAddedDuringClear += chatId
             overviewRequest = null
             snapshot = snapshot.copy(search = snapshot.search.copy(overviewLoading = false,
-                recent = (listOf(chat) + snapshot.search.recent.filterNot { it.id == chatId }).take(PAGE_SIZE)))
+                recent = (listOf(chat) + snapshot.search.recent.filterNot { it.id == chatId }).take(PAGE_SIZE).toPersistentList()))
             emit()
         }
     }
@@ -1432,7 +1470,7 @@ internal class ChatController(
                 }.map { reconcileToolMessage(it, request) }
                 found.forEach(::rememberToolMessage)
                 pending.copy(
-                    messages = ((if (more) pending.messages else emptyList()) + found).distinctBy { it.id },
+                    messages = ((if (more) pending.messages else emptyList()) + found).distinctBy { it.id }.toPersistentList(),
                     totalCount = page.totalCount.takeIf { it >= 0 && contentRevision == mediaContentRevision },
                     nextOffset = page.nextOffset.toLongOrNull()?.takeIf { it > 0 && it != from }?.toString().orEmpty(),
                     loading = false, loaded = contentRevision == mediaContentRevision, error = null, revision = request,
@@ -1469,7 +1507,8 @@ internal class ChatController(
         val page = mediaPages[category] ?: ChatMediaIndexState(chatId = snapshot.token.chatId, category = category)
         snapshot = snapshot.copy(mediaIndex = page.copy(
             totalCount = mediaCounts[category] ?: page.totalCount,
-            counts = mediaCounts.toMap(), countsLoading = mediaCountRequests.keys.toSet(), countErrors = mediaCountErrors.toMap(),
+            counts = mediaCounts.toPersistentMap(), countsLoading = mediaCountRequests.keys.toPersistentSet(),
+            countErrors = mediaCountErrors.toPersistentMap(),
         ))
     }
 
@@ -1501,7 +1540,7 @@ internal class ChatController(
             val changedId = (event as? ChatEvent.Content)?.takeIf { it.chatId == chatId }?.messageId
             page.copy(
                 messages = page.messages.filterNot { it.id in removed || it.id == changedId }
-                    .map { reconcileToolMessage(it, 0) },
+                    .map { reconcileToolMessage(it, 0) }.toPersistentList(),
                 totalCount = if (changedContent || removed.isNotEmpty() || newMessage) null else page.totalCount,
                 loaded = page.loaded && !changedContent && removed.isEmpty() && !newMessage,
             )
@@ -1537,7 +1576,7 @@ internal class ChatController(
                     .map { reconcileToolMessage(it, request) }
                 found.forEach(::rememberToolMessage)
                 snapshot = snapshot.copy(pinned = ChatPinnedState(
-                    messages = ((if (more) snapshot.pinned.messages else emptyList()) + found).distinctBy { it.id },
+                    messages = ((if (more) snapshot.pinned.messages else emptyList()) + found).distinctBy { it.id }.toPersistentList(),
                     totalCount = page.totalCount.coerceAtLeast(0),
                     nextFromMessageId = page.nextOffset.toLongOrNull()?.takeIf { it > 0 && it != from } ?: 0))
             } else snapshot = snapshot.copy(pinned = snapshot.pinned.copy(loading = false, error = errorOf(result)))
@@ -1682,7 +1721,7 @@ internal class ChatController(
             val error = errorOf(result)
             val found = result.value.orEmpty().filter { it.chatId == chatId && toolMessageAvailable(it, request) }
             if (error == null && found.any { it.id == messageId }) {
-                messages.clear()
+                messages = messages.cleared()
                 historyMessageIds.clear()
                 newerCursor = 0
                 found.forEach { acceptMessage(it, request, fromHistory = true) }
@@ -1703,7 +1742,7 @@ internal class ChatController(
     }
 
     private fun rememberToolChat(chat: ChatItem) {
-        chats.putIfAbsent(chat.id, chat)
+        if (chat.id !in chats) storeChat(chat)
         chats[chat.id]?.avatar?.let(::rememberFile)
     }
 
@@ -1794,7 +1833,7 @@ internal class ChatController(
                 val newest = raw.maxOfOrNull { it.id }
                 if (firstUnread != null) {
                     initialUnreadRequest = null
-                    messages.clear()
+                    messages = messages.cleared()
                     historyMessageIds.clear()
                     newerCursor = 0
                     context.forEach { acceptMessage(it, request, fromHistory = true) }
@@ -2241,7 +2280,8 @@ internal class ChatController(
                 acceptedSendId = snapshot.acceptedSendId + if (error == null && announceAcceptance) 1 else 0,
                 acceptedSendChatId = if (error == null && announceAcceptance) chatId else snapshot.acceptedSendChatId,
                 acceptedSendText = if (error == null && announceAcceptance) acceptedText?.text else snapshot.acceptedSendText,
-                acceptedSendEntities = if (error == null && announceAcceptance) acceptedText?.entities.orEmpty() else snapshot.acceptedSendEntities,
+                acceptedSendEntities = if (error == null && announceAcceptance) acceptedText?.entities ?: persistentListOf()
+                    else snapshot.acceptedSendEntities,
             )
             emit()
             completed?.invoke(if (error == null) ChatResult(Unit) else ChatResult(error = error, code = result.code))
@@ -2296,7 +2336,7 @@ internal class ChatController(
             if (!valid(token) || readDetailsRequest != request || snapshot.readDetailsMessageId != messageId || messageId !in messages) return@safely
             readDetailsRequest = null
             val error = errorOf(result)
-            val details = result.value?.takeIf { error == null }?.let { it.copy(readers = it.readers.toList()) }
+            val details = result.value?.takeIf { error == null }
             details?.readers?.forEach { it.avatar?.let(::rememberFile) }
             snapshot = snapshot.copy(readDetails = details, readDetailsLoading = false, readDetailsError = error)
             emit()
@@ -2387,7 +2427,7 @@ internal class ChatController(
         reactionPackRequest = null
         reactionGroupRequest = null
         snapshot = snapshot.copy(reactionMessageId = null, reactionOptions = null, reactionsLoading = false,
-            reactionPacks = emptyList(), reactionPackEmojis = emptyList(), reactionPackId = null, reactionPacksLoading = false,
+            reactionPacks = persistentListOf(), reactionPackEmojis = persistentListOf(), reactionPackId = null, reactionPacksLoading = false,
             reactionGroupSourceId = null, reactionGroupPack = null, reactionGroupLoading = false, reactionGroupError = null)
     }
 
@@ -2409,8 +2449,8 @@ internal class ChatController(
             if (visual != null) {
                 listOfNotNull(visual.staticIcon, visual.selectAnimation, visual.appearAnimation,
                     visual.centerAnimation, visual.aroundAnimation).forEach(::rememberMedia)
-                reactionVisuals[key] = visual
-                while (reactionVisuals.size > 96) reactionVisuals.remove(reactionVisuals.keys.first())
+                reactionVisuals = reactionVisuals.putting(key, visual)
+                while (reactionVisuals.size > 96) reactionVisuals = reactionVisuals.removing(reactionVisuals.keys.first())
             } else {
                 reactionVisualErrors += key
                 while (reactionVisualErrors.size > 96) reactionVisualErrors.remove(reactionVisualErrors.first())
@@ -2441,7 +2481,7 @@ internal class ChatController(
             safely<List<StickerPack>>({ session.reactionPacks(chatId, it) }) { result ->
                 if (!valid(token) || reactionPacksRequest != request || snapshot.reactionMessageId != messageId) return@safely
                 reactionPacksRequest = null
-                snapshot = snapshot.copy(reactionPacks = result.value.orEmpty().take(100),
+                snapshot = snapshot.copy(reactionPacks = result.value.orEmpty().take(100).toPersistentList(),
                     reactionPacksLoading = reactionPackRequest != null)
                 emit()
             }
@@ -2450,13 +2490,13 @@ internal class ChatController(
             val request = ++sequence
             reactionGroupRequest = null
             reactionPackRequest = request
-            snapshot = snapshot.copy(reactionPackId = setId, reactionPackEmojis = emptyList(), reactionPacksLoading = true,
+            snapshot = snapshot.copy(reactionPackId = setId, reactionPackEmojis = persistentListOf(), reactionPacksLoading = true,
                 reactionGroupSourceId = null, reactionGroupPack = null, reactionGroupLoading = false, reactionGroupError = null)
             emit()
             safely<List<ReactionChoice>>({ session.reactionPack(setId, it) }) { result ->
                 if (!valid(token) || reactionPackRequest != request || snapshot.reactionPackId != setId || snapshot.reactionMessageId != messageId) return@safely
                 reactionPackRequest = null
-                snapshot = snapshot.copy(reactionPackEmojis = result.value.orEmpty().filter { it.key.valid }.take(1000), reactionPacksLoading = false)
+                snapshot = snapshot.copy(reactionPackEmojis = result.value.orEmpty().filter { it.key.valid }.take(1000).toPersistentList(), reactionPacksLoading = false)
                 emit()
             }
         }
@@ -2470,7 +2510,7 @@ internal class ChatController(
         reactionGroupRequest = null
         snapshot = snapshot.copy(reactionGroupSourceId = sourceChatId, reactionGroupPack = null,
             reactionGroupLoading = sourceChatId != null, reactionGroupError = null,
-            reactionPackId = null, reactionPackEmojis = emptyList(), reactionPacksLoading = reactionPacksRequest != null)
+            reactionPackId = null, reactionPackEmojis = persistentListOf(), reactionPacksLoading = reactionPacksRequest != null)
         if (sourceChatId == null) { emit(); return }
         val request = ++sequence
         reactionGroupRequest = request
@@ -2484,7 +2524,7 @@ internal class ChatController(
                 reactionGroupError = if (groupPack == null) result.error ?: ChatError.REQUEST_FAILED else null,
                 reactionGroupPack = groupPack?.pack, reactionPackId = groupPack?.pack?.id,
                 reactionPackEmojis = groupPack?.choices.orEmpty().filter { it.key.valid && it.key.customEmojiId != 0L }
-                    .distinctBy { it.key }.take(1000))
+                    .distinctBy { it.key }.take(1000).toPersistentList())
             emit()
         }
     }
@@ -2738,7 +2778,7 @@ internal class ChatController(
                 ownedAttachmentRetryTargets[key] = replacements.toList()
                 ownedAttachmentSends.remove(key)?.let { trackOwnedAttachment(message, it) }
                 retired += key
-                if (snapshot.token.chatId == chatId) messages.remove(messageId)
+                if (snapshot.token.chatId == chatId) messages = messages.removing(messageId)
                 replacements.forEachIndexed { index, replacement ->
                     acceptMessage(replacement.copy(presentationId = if (index == 0) message.presentationId else replacement.presentationId,
                         sendAnimationId = request), request)
@@ -2852,7 +2892,7 @@ internal class ChatController(
         val file = files[fileId] ?: return
         if (file.downloaded) return
         if (!file.canDownload) {
-            fileErrors[fileId] = ChatError.UNSUPPORTED
+            fileErrors = fileErrors.putting(fileId, ChatError.UNSUPPORTED)
             emit()
             return
         }
@@ -2861,7 +2901,7 @@ internal class ChatController(
         fileRequests[fileId] = request
         val owner = MediaDownloadOwner(token, fileId.toLong(), MediaDownloadPurpose.USER)
         downloadOwners[fileId] = owner
-        fileErrors.remove(fileId)
+        fileErrors = fileErrors.removing(fileId)
         emit()
         safely<MediaFile>({ session.acquireDownload(owner, file, it) }) { result ->
             if (!valid(token) || fileRequests[fileId] != request || downloadOwners[fileId] != owner) return@safely
@@ -2869,9 +2909,9 @@ internal class ChatController(
             downloadOwners.remove(fileId)
             val error = errorOf(result).let { if (it == null && result.value?.id != fileId) ChatError.REQUEST_FAILED else it }
             if (error != null) {
-                if (files[fileId]?.downloaded != true) fileErrors[fileId] = error
+                if (files[fileId]?.downloaded != true) fileErrors = fileErrors.putting(fileId, error)
             } else if ((fileVersions[fileId] ?: 0) == version) {
-                files[fileId] = checkNotNull(result.value)
+                storeFile(fileId, checkNotNull(result.value))
             }
             emit()
         }
@@ -2887,8 +2927,8 @@ internal class ChatController(
         val forAnimatedEmoji = media.animatedEmoji != null
         if (fileId in stickerOutlines) {
             // Touch the bounded in-memory cache when a previously visible sticker returns.
-            val outline = stickerOutlines.remove(fileId) ?: return
-            stickerOutlines[fileId] = outline
+            val outline = stickerOutlines[fileId] ?: return
+            stickerOutlines = stickerOutlines.removing(fileId).putting(fileId, outline)
             return
         }
         val request = ++sequence
@@ -2901,8 +2941,8 @@ internal class ChatController(
                 (current.animatedEmoji != null) != forAnimatedEmoji) return@safely
             // An unavailable native outline remains an empty placeholder rather than a fabricated shape.
             val path = result.value?.takeIf { result.error == null && it.length <= MAX_STICKER_OUTLINE_LENGTH }.orEmpty()
-            stickerOutlines[fileId] = StickerOutline(path, media.width, media.height)
-            while (stickerOutlines.size > MAX_STICKER_OUTLINES) stickerOutlines.remove(stickerOutlines.keys.first())
+            stickerOutlines = stickerOutlines.putting(fileId, StickerOutline(path, media.width, media.height))
+            while (stickerOutlines.size > MAX_STICKER_OUTLINES) stickerOutlines = stickerOutlines.removing(stickerOutlines.keys.first())
             emit()
         }
     }
@@ -2972,7 +3012,7 @@ internal class ChatController(
         safely<MediaFile>({ session.acquireDownload(owner, file, it) }) { result ->
             if (!valid(owner.token) || ownedFullRequests[key] != request) return@safely
             ownedFullRequests.remove(key)
-            result.error?.let { if (files[fileId]?.downloaded != true) fileErrors[fileId] = it }
+            result.error?.let { if (files[fileId]?.downloaded != true) fileErrors = fileErrors.putting(fileId, it) }
             emit()
         }
         emit()
@@ -3052,7 +3092,7 @@ internal class ChatController(
                     val stickers = result.value.orEmpty().takeIf { error == null }
                     stickers?.forEach(::rememberSticker)
                     updateStickerSection(setId) {
-                        copy(stickers = stickers?.toList() ?: this.stickers, loading = false,
+                        copy(stickers = stickers?.toPersistentList() ?: this.stickers, loading = false,
                             loaded = error == null || loaded, error = error)
                     }
                     syncSelectedStickerSection()
@@ -3066,19 +3106,19 @@ internal class ChatController(
 
     private fun rebuildStickerSections() {
         val previous = snapshot.stickerSections.associateBy { it.setId }
-        snapshot = snapshot.copy(stickerSections = listOf(previous[null] ?: StickerSection()) +
+        snapshot = snapshot.copy(stickerSections = (listOf(previous[null] ?: StickerSection()) +
             snapshot.stickerSets.map { pack ->
                 (previous[pack.id] ?: StickerSection(setId = pack.id)).copy(title = pack.title)
-            })
+            }).toPersistentList())
     }
 
     private inline fun updateStickerSection(setId: Long?, transform: StickerSection.() -> StickerSection) {
-        snapshot = snapshot.copy(stickerSections = snapshot.stickerSections.map { if (it.setId == setId) it.transform() else it })
+        snapshot = snapshot.copy(stickerSections = snapshot.stickerSections.map { if (it.setId == setId) it.transform() else it }.toPersistentList())
     }
 
     private fun syncSelectedStickerSection() {
         val selected = snapshot.stickerSections.firstOrNull { it.setId == snapshot.selectedStickerSetId }
-        snapshot = snapshot.copy(stickers = selected?.stickers.orEmpty(), stickersLoading = selected?.loading == true,
+        snapshot = snapshot.copy(stickers = selected?.stickers ?: persistentListOf(), stickersLoading = selected?.loading == true,
             stickersError = selected?.error)
     }
 
@@ -3095,7 +3135,7 @@ internal class ChatController(
                 packsLoaded = true
                 val packs = result.value.orEmpty().filter { it.id > 0 }.distinctBy { it.id }
                 packs.forEach { it.cover?.let(::rememberSticker) }
-                snapshot = snapshot.copy(stickerSets = packs.toList())
+                snapshot = snapshot.copy(stickerSets = packs.toPersistentList())
                 rebuildStickerSections()
                 queuedStickerSections.removeAll { id -> id != null && packs.none { it.id == id } }
                 dirtyStickerSections.removeAll { id -> id != null && packs.none { it.id == id } }
@@ -3187,8 +3227,9 @@ internal class ChatController(
                 // A newer native folders update wins over the request's older snapshot,
                 // including a deletion that arrived before this acknowledgement.
                 if (version == foldersVersion) {
-                    snapshot = snapshot.copy(folders = if (snapshot.folders.any { it.id == info.id })
-                        snapshot.folders.map { if (it.id == info.id) info else it } else snapshot.folders + info)
+                    val folders = snapshot.folders.toPersistentList()
+                    val index = folders.indexOfFirst { it.id == info.id }
+                    snapshot = snapshot.copy(folders = if (index >= 0) folders.replacingAt(index, info) else folders.adding(info))
                 }
                 listPages.remove(ChatListRef(info.id))
                 clearFolderEditor()
@@ -3209,7 +3250,7 @@ internal class ChatController(
             folderRequest = null
             val error = errorOf(result)
             if (error == null) {
-                snapshot = snapshot.copy(folders = snapshot.folders.filterNot { it.id == id })
+                snapshot = snapshot.copy(folders = snapshot.folders.filterNot { it.id == id }.toPersistentList())
                 listPages.remove(ChatListRef(id))
                 clearFolderEditor()
                 if (snapshot.activeList.folderId == id) selectList(snapshot.token, ChatListRef())
@@ -3240,7 +3281,7 @@ internal class ChatController(
             replacementTargets[oldKey] = MessageKey(message.chatId, message.id)
         }
         if (snapshot.token.chatId == message.chatId && oldId != message.id) {
-            messages.remove(oldId)
+            messages = messages.removing(oldId)
             historyMessageIds.remove(oldId)
             contentOverrides.remove(oldId)
             if (historyRequest != null) historyRemoved += oldId
@@ -3283,7 +3324,9 @@ internal class ChatController(
             stickerCatalog.putIfAbsent(media.file.id, StickerItem(0, media.setId, media.emoji, media))
         }
         if (message.delivery == MessageDelivery.FAILED) {
-            retryAllowedAt.putIfAbsent(key, nowMillis() + message.retryAfterSeconds.coerceAtLeast(0).toLong() * 1_000)
+            if (key !in retryAllowedAt) {
+                retryAllowedAt = retryAllowedAt.putting(key, nowMillis() + message.retryAfterSeconds.coerceAtLeast(0).toLong() * 1_000)
+            }
         }
         if (snapshot.token.chatId != message.chatId) return
         // Only an explicit native history page can extend an isolated window. Temporary
@@ -3299,11 +3342,11 @@ internal class ChatController(
         val resolved = resolvedReplies[message.id]?.takeIf { it.chatId == current.replyTo?.chatId && it.messageId == current.replyTo?.messageId }
         val quoteAuthor = resolvedQuoteAuthors[message.id]?.takeIf { current.replyTo == it.source || current.replyTo == it.resolved }
         if (quoteAuthor == null) resolvedQuoteAuthors.remove(message.id)
-        messages[message.id] = when {
+        storeMessage(when {
             quoteAuthor != null -> current.copy(replyTo = quoteAuthor.resolved)
             current.replyTo?.text.isNullOrBlank() && resolved != null -> current.copy(replyTo = resolved)
             else -> current
-        }
+        })
         if (fromHistory) historyMessageIds += message.id
         if (message.id > 0) newerCursor = maxOf(newerCursor, message.id)
         resolveReply(messages.getValue(message.id))
@@ -3312,6 +3355,10 @@ internal class ChatController(
 
     private fun resolveForwardSource(message: ChatMessage) {
         val source = message.forwardInfo?.origin?.sourceIdentity() ?: return
+        resolveForwardSource(source)
+    }
+
+    private fun resolveForwardSource(source: ForwardSourceIdentity) {
         val known = when (source) {
             is ForwardSourceIdentity.User -> names[source.userId]
             is ForwardSourceIdentity.Chat -> chats[source.chatId]?.title
@@ -3388,8 +3435,9 @@ internal class ChatController(
                 if (peer.name.isNotBlank()) {
                     forwardSourceNames[source] = peer.name
                     trimAppearances(forwardSourceNames, 512)
+                    peerPresentationRevision++
                     when (source) {
-                        is ForwardSourceIdentity.User -> names[source.userId] = peer.name
+                        is ForwardSourceIdentity.User -> names = names.putting(source.userId, peer.name)
                         is ForwardSourceIdentity.Chat -> updateChat(source.chatId) { copy(title = peer.name) }
                     }
                 }
@@ -3414,6 +3462,7 @@ internal class ChatController(
 
     private fun rememberUserAppearance(id: Long, appearance: SettingsProfileColorsValues) {
         if (id <= 0) return
+        peerPresentationRevision++
         userAppearances.remove(id)
         userAppearances[id] = appearance
         appearanceVersions[ForwardSourceIdentity.User(id)] = ++sequence
@@ -3423,6 +3472,7 @@ internal class ChatController(
 
     private fun rememberChatAppearance(id: Long, appearance: SettingsProfileColorsValues) {
         if (id == 0L) return
+        peerPresentationRevision++
         chatAppearances.remove(id)
         chatAppearances[id] = appearance
         appearanceVersions[ForwardSourceIdentity.Chat(id)] = ++sequence
@@ -3450,7 +3500,7 @@ internal class ChatController(
                 senderId = latest.senderId, senderIsChat = latest.senderIsChat,
                 contentAuthor = messageContentAuthor(latest), contentAuthorKnown = true)
             resolvedReplies[message.id] = resolved
-            messages[message.id] = current.copy(replyTo = resolved)
+            storeMessage(current.copy(replyTo = resolved))
         }
         val loaded = messages[reply.messageId]?.takeIf { it.chatId == reply.chatId }
         if (loaded != null) {
@@ -3498,7 +3548,7 @@ internal class ChatController(
                 val resolved = reply.copy(senderId = latest.senderId, senderIsChat = latest.senderIsChat,
                     contentAuthor = messageContentAuthor(latest), contentAuthorKnown = true)
                 resolvedQuoteAuthors[message.id] = QuoteAuthorResolution(reply, resolved)
-                messages[message.id] = checkNotNull(current).copy(replyTo = resolved)
+                storeMessage(checkNotNull(current).copy(replyTo = resolved))
             }
             emit()
         }
@@ -3509,9 +3559,9 @@ internal class ChatController(
         matching.forEach { (id, resolved) ->
             val current = messages[id] ?: return@forEach
             if (current.replyTo == resolved) {
-                val updated = resolved.copy(text = text, entities = entities)
+                val updated = resolved.copy(text = text, entities = entities.toPersistentList())
                 resolvedReplies[id] = updated
-                messages[id] = current.copy(replyTo = updated)
+                storeMessage(current.copy(replyTo = updated))
             }
         }
     }
@@ -3521,10 +3571,10 @@ internal class ChatController(
         quoteAuthors.forEach { (id, resolution) ->
             resolvedQuoteAuthors.remove(id)
             val current = messages[id] ?: return@forEach
-            if (current.replyTo == resolution.resolved) messages[id] = current.copy(
+            if (current.replyTo == resolution.resolved) storeMessage(current.copy(
                 replyTo = resolution.resolved.copy(senderId = 0, senderIsChat = false,
                     contentAuthor = null, contentAuthorKnown = false),
-            )
+            ))
         }
         val invalid = resolvedReplies.filterValues { it.chatId == chatId && it.messageId in deletedIds }
         invalid.forEach { (id, resolved) ->
@@ -3532,10 +3582,10 @@ internal class ChatController(
             val current = messages[id] ?: return@forEach
             // Only our fetched preview is invalidated; a quote included by the sender
             // remains part of the message even after the original is deleted.
-            if (current.replyTo == resolved) messages[id] = current.copy(
-                replyTo = resolved.copy(text = "", entities = emptyList(), senderId = 0, senderIsChat = false,
+            if (current.replyTo == resolved) storeMessage(current.copy(
+                replyTo = resolved.copy(text = "", entities = persistentListOf(), senderId = 0, senderIsChat = false,
                     contentAuthor = null, contentAuthorKnown = false),
-            )
+            ))
         }
     }
 
@@ -3554,23 +3604,30 @@ internal class ChatController(
 
     private fun rememberFile(file: MediaFile) {
         if (file.id <= 0) return
-        knownFileIds += file.id
-        files.putIfAbsent(file.id, file)
+        if (knownFileIds.add(file.id)) storeFile(file.id, files[file.id] ?: file)
+    }
+
+    private fun storeFile(id: Int, file: MediaFile) {
+        if (files[id] != file) files = files.putting(id, file)
+        if (id in knownFileIds && knownFiles[id] != file) knownFiles = knownFiles.putting(id, file)
+    }
+
+    private fun rememberSender(id: Long) {
+        if (messageSenders.add(id)) userAvatars[id]?.let { avatar ->
+            messageSenderAvatars = messageSenderAvatars.putting(id, avatar)
+            rememberFile(avatar)
+        }
     }
 
     private fun rememberSender(message: ChatMessage) {
         if (message.senderIsChat || message.senderId <= 0) return
-        messageSenders += message.senderId
-        userAvatars[message.senderId]?.let(::rememberFile)
+        rememberSender(message.senderId)
     }
 
     private fun rememberReactionSenders(reactions: List<MessageReaction>) {
         reactions.flatMap { it.recentSenders }.forEach { sender ->
             if (sender.senderIsChat) chats[sender.id]?.avatar?.let(::rememberFile)
-            else if (sender.id > 0) {
-                messageSenders += sender.id
-                userAvatars[sender.id]?.let(::rememberFile)
-            }
+            else if (sender.id > 0) rememberSender(sender.id)
         }
     }
 
@@ -3592,10 +3649,10 @@ internal class ChatController(
         // File updates may precede their containing message. Keep a bounded early-update
         // cache, but only expose and allow downloading files referenced by known content.
         if (file.id !in knownFileIds && files.size >= knownFileIds.size + 256) return
-        files[file.id] = file
+        storeFile(file.id, file)
         fileVersions[file.id] = ++sequence
         if (file.downloaded) {
-            fileErrors.remove(file.id)
+            fileErrors = fileErrors.removing(file.id)
             fileRequests.remove(file.id)
         }
         // Finite range completion, quantum rotation and owner retirement are normal states.
@@ -3605,19 +3662,99 @@ internal class ChatController(
     private fun valid(token: ChatToken) = snapshot.enabled && snapshot.token == token
 
     private fun updateChat(chatId: Long, transform: ChatItem.() -> ChatItem) {
-        chats[chatId]?.let { chats[chatId] = it.transform() }
+        chats[chatId]?.let { storeChat(it.transform()) }
     }
 
-    private fun emit() {
-        historyMessageIds.retainAll(messages.keys)
-        if (deactivated) return
-        if (isAccountAllowed()) autoMedia.reconcile()
-        headerActivities.entries.removeAll { it.value.expiresAtMillis <= nowMillis() }
-        val selectedId = snapshot.token.chatId
-        val page = listPages[snapshot.activeList] ?: ListPage()
+    private fun storeChat(chat: ChatItem) {
+        val previous = chats[chat.id]
+        if (previous == chat) return
+        chats = chats.putting(chat.id, chat)
+        val activeList = snapshot.activeList
+        if ((previous?.positions?.get(activeList) ?: 0) > 0 || (chat.positions[activeList] ?: 0) > 0) {
+            activeItemsDirty = true
+        }
+    }
+
+    private fun storeMessage(message: ChatMessage) {
+        if (messages[message.id] != message) messages = messages.putting(message.id, message)
+    }
+
+    private fun activeChatItems(list: ChatListRef): ImmutableList<ChatItem> {
+        if (activeItemsDirty || activeItemsList != list) {
+            activeItemsDirty = false
+            activeItemsList = list
+            activeItems = chats.values.filter { (it.positions[list] ?: 0) > 0 }
+                .sortedWith(compareByDescending<ChatItem> { it.positions[list] ?: 0 }.thenByDescending { it.id })
+                .toPersistentList()
+        }
+        return activeItems
+    }
+
+    private fun knownChatItems(metadata: List<ChatItem>): ImmutableList<ChatItem> {
+        if (knownItemsSource !== chats || knownItemsMetadata != metadata) {
+            knownItemsSource = chats
+            knownItemsMetadata = metadata
+            knownItems = (chats.values + metadata).sortedBy { it.title }.toPersistentList()
+        }
+        return knownItems
+    }
+
+    private fun displayedMessages(now: Long): ImmutableList<ChatMessage> {
+        val messagesChanged = orderedMessagesSource !== messages
+        if (messagesChanged) {
+            orderedMessagesSource = messages
+            orderedMessages = messages.values.sortedBy { it.id }.toPersistentList()
+            historyMessageIds.retainAll(messages.keys)
+        }
+        if (retryAllowedAt.isEmpty()) {
+            displayedMessages = orderedMessages
+            return displayedMessages
+        }
+        // Reuse native ordering between retry countdown changes.
+        if (messagesChanged || displayedRetryLimits !== retryAllowedAt || now < displayedAt ||
+            nextRetrySecond?.let { now >= it } == true) {
+            displayedRetryLimits = retryAllowedAt
+            displayedAt = now
+            nextRetrySecond = null
+            val prepared = orderedMessages.builder()
+            orderedMessages.forEachIndexed { index, message ->
+                val available = retryAllowedAt[MessageKey(message.chatId, message.id)] ?: return@forEachIndexed
+                val seconds = ((available - now).coerceAtLeast(0).plus(999) / 1_000)
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                if (message.retryAfterSeconds != seconds) prepared[index] = message.copy(retryAfterSeconds = seconds)
+                if (seconds > 0) {
+                    val next = available - (seconds - 1L) * 1_000
+                    nextRetrySecond = minOf(nextRetrySecond ?: next, next)
+                }
+            }
+            val updated = prepared.build()
+            if (displayedMessages != updated) displayedMessages = updated
+        }
+        return displayedMessages
+    }
+
+    private fun displayedDownloadingFiles(): PersistentSet<Int> {
+        if (downloadingFilesSource !== files || downloadingKnownFiles !== knownFiles) {
+            downloadingFilesSource = files
+            downloadingKnownFiles = knownFiles
+            val updated = files.values.asSequence().filter { it.downloading && it.id in knownFileIds }
+                .map { it.id }.toCollection(persistentSetOf<Int>().builder()).build()
+            if (nativeDownloadingFiles != updated) nativeDownloadingFiles = updated
+        }
+        if (fileRequests.isEmpty() && ownedFullRequests.isEmpty()) return nativeDownloadingFiles
+        return fileRequests.keys.toPersistentSet().addingAll(ownedFullRequests.keys.map { it.second }).addingAll(nativeDownloadingFiles)
+    }
+
+    private fun currentPeerPresentation(): PeerPresentation {
+        val reply = snapshot.replyTarget
+        val edit = snapshot.editTarget
+        peerPresentation?.let {
+            if (it.chats === chats && it.messages === messages && it.reply === reply && it.edit === edit &&
+                it.revision == peerPresentationRevision) return it
+        }
         val forwardedSources = messages.values.mapNotNull { it.forwardInfo?.origin?.sourceIdentity() }.toSet()
         val referencedPeers = buildSet {
-            (messages.values + listOfNotNull(snapshot.replyTarget, snapshot.editTarget)).forEach { message ->
+            (messages.values.asSequence() + sequenceOf(reply, edit).filterNotNull()).forEach { message ->
                 senderSource(message.senderId, message.senderIsChat)?.let(::add)
                 addAll(visiblePeerSources(message))
                 message.forwardInfo?.origin?.sourceIdentity()?.let(::add)
@@ -3630,42 +3767,49 @@ internal class ChatController(
                 }
             }
         }
+        return PeerPresentation(chats, messages, reply, edit, peerPresentationRevision, forwardedSources, metadataChats,
+            userAppearances.filterKeys { ForwardSourceIdentity.User(it) in referencedPeers }.toPersistentMap(),
+            forwardSourceNames.filterKeys { it in forwardedSources }.toPersistentMap(),
+        ).also { peerPresentation = it }
+    }
+
+    private fun emit() {
+        if (deactivated) return
+        if (isAccountAllowed()) autoMedia.reconcile()
+        val now = nowMillis()
+        headerActivities.entries.removeAll { it.value.expiresAtMillis <= now }
+        val selectedId = snapshot.token.chatId
+        val page = listPages[snapshot.activeList] ?: ListPage()
+        val peers = currentPeerPresentation()
         snapshot = snapshot.copy(
-            items = chats.values.filter { (it.positions[snapshot.activeList] ?: 0) > 0 }
-                .sortedWith(compareByDescending<ChatItem> { it.positions[snapshot.activeList] ?: 0 }.thenByDescending { it.id }),
-            knownChats = (chats.values + metadataChats).sortedBy { it.title }.toList(),
+            items = activeChatItems(snapshot.activeList),
+            knownChats = knownChatItems(peers.metadataChats),
             selected = chats[selectedId],
             reportSpam = selectedId?.let { spamState(it).copy(available = spamAvailable(chats[it])) } ?: ChatReportSpamState(),
             replyTarget = snapshot.replyTarget?.id?.let(::replyableMessage),
-            messages = messages.values.sortedBy { it.id }.map { message ->
-                val available = retryAllowedAt[MessageKey(message.chatId, message.id)]
-                if (available == null) message else message.copy(
-                    retryAfterSeconds = ((available - nowMillis()).coerceAtLeast(0).plus(999) / 1_000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                )
-            },
-            retryingIds = retryRequests.keys.filter { it.chatId == selectedId }.map { it.messageId }.toSet(),
-            senderNames = names.toMap(),
-            senderAppearances = userAppearances.filterKeys { ForwardSourceIdentity.User(it) in referencedPeers },
-            forwardSourceNames = forwardSourceNames.filterKeys { it in forwardedSources },
-            senderAvatars = userAvatars.filterKeys { it in messageSenders },
+            messages = displayedMessages(now),
+            retryingIds = retryRequests.keys.filter { it.chatId == selectedId }.map { it.messageId }.toPersistentSet(),
+            senderNames = names,
+            senderAppearances = peers.appearances,
+            forwardSourceNames = peers.forwardNames,
+            senderAvatars = messageSenderAvatars,
             headerStatus = ChatHeaderStatus(memberCount = chats[selectedId]?.memberCount,
                 onlineCount = onlineMemberCount, activity = headerActivities.values.lastOrNull()),
             listLoading = page.request != null,
             listEnd = page.end,
             listError = page.error,
-            mediaFiles = files.filterKeys { it in knownFileIds },
-            fileErrors = fileErrors.toMap(),
-            downloadingFiles = (fileRequests.keys + ownedFullRequests.keys.map { it.second } +
-                files.values.filter { it.id in knownFileIds && it.downloading }.map { it.id }).toSet(),
-            stickerOutlines = stickerOutlines.toMap(),
-            reactionVisuals = reactionVisuals.toMap(),
-            reactionVisualLoading = reactionVisualRequests.keys.toSet(),
-            reactionVisualErrors = reactionVisualErrors.toSet(),
+            mediaFiles = knownFiles,
+            fileErrors = fileErrors,
+            downloadingFiles = displayedDownloadingFiles(),
+            stickerOutlines = stickerOutlines,
+            reactionVisuals = reactionVisuals,
+            reactionVisualLoading = reactionVisualRequests.keys.toPersistentSet(),
+            reactionVisualErrors = reactionVisualErrors.toPersistentSet(),
         )
         publish(snapshot)
         // A bounded completion can make room for another already-referenced peer.
         if (isAccountAllowed()) {
-            messages.values.toList().forEach(::resolveForwardSource)
+            peers.forwardedSources.forEach(::resolveForwardSource)
             resolveVisiblePeerMetadata()
         }
     }
@@ -3682,6 +3826,17 @@ internal class ChatController(
         result.error ?: if (result.value == null) ChatError.REQUEST_FAILED else null
 
     private data class MessageKey(val chatId: Long, val messageId: Long)
+    private class PeerPresentation(
+        val chats: PersistentMap<Long, ChatItem>,
+        val messages: PersistentMap<Long, ChatMessage>,
+        val reply: ChatMessage?,
+        val edit: ChatMessage?,
+        val revision: Long,
+        val forwardedSources: Set<ForwardSourceIdentity>,
+        val metadataChats: List<ChatItem>,
+        val appearances: ImmutableMap<Long, SettingsProfileColorsValues>,
+        val forwardNames: ImmutableMap<ForwardSourceIdentity, String>,
+    )
     private class SupportOpening(val active: () -> Boolean, val completed: (SettingsResult<ChatToken>) -> Unit) {
         val owner = AtomicBoolean(true)
         val delivered = AtomicBoolean()
@@ -3697,10 +3852,10 @@ internal class ChatController(
     private data class HeaderActivityKey(val senderId: Long, val senderIsChat: Boolean) {
         override fun toString() = "HeaderActivityKey(<redacted>)"
     }
-    private data class ContentOverride(val text: String, val kind: MessageKind, val media: MessageMedia?, val entities: List<MessageEntity>,
+    private data class ContentOverride(val text: String, val kind: MessageKind, val media: MessageMedia?, val entities: ImmutableList<MessageEntity>,
         val showCaptionAboveMedia: Boolean = false, val linkPreviewOptions: MessageLinkPreviewOptions? = null,
         val linkPreview: MessageLinkPreview? = null) {
-        constructor(event: ChatEvent.Content) : this(event.text, event.kind, event.media, event.entities,
+        constructor(event: ChatEvent.Content) : this(event.text, event.kind, event.media, event.entities.toPersistentList(),
             event.showCaptionAboveMedia, event.linkPreviewOptions, event.linkPreview)
         fun applyTo(message: ChatMessage) = message.copy(text = text, kind = kind, media = media, entities = entities,
             showCaptionAboveMedia = showCaptionAboveMedia, linkPreviewOptions = linkPreviewOptions, linkPreview = linkPreview)

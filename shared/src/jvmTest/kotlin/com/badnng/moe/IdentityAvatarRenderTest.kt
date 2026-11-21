@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -107,7 +109,7 @@ class IdentityAvatarRenderTest {
     @Test
     fun placeholderDownloadAndInactivePhotoKeepTheSameFullSizeWithoutAScaleTransition() = withPhoto { path ->
         val ready = photoSnapshot(path)
-        val loading = ready.copy(senderAvatars = mapOf(USER_ID to MediaFile(FILE_ID, canDownload = true)))
+        val loading = ready.copy(senderAvatars = persistentMapOf(USER_ID to MediaFile(FILE_ID, canDownload = true)))
         val state = mutableStateOf(loading)
         val visible = mutableStateOf(false)
         val downloads = mutableListOf<Int>()
@@ -180,7 +182,7 @@ class IdentityAvatarRenderTest {
 
     private fun photoSnapshot(path: Path): ChatSnapshot {
         val file = MediaFile(FILE_ID, downloaded = true, localPath = path.toString())
-        return ChatSnapshot(token = ChatToken(1, 1, 20), senderAvatars = mapOf(USER_ID to file),
+        return ChatSnapshot(token = ChatToken(1, 1, 20), senderAvatars = persistentMapOf(USER_ID to file),
             account = AccountProfile(19, "合成账号", avatar = file))
     }
 

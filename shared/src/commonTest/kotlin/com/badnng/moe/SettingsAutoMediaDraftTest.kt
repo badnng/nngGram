@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import com.badnng.moe.chat.AutoMediaOverride
 import com.badnng.moe.chat.AutoMediaPolicy
 import com.badnng.moe.chat.AutoMediaSettings
@@ -60,7 +62,7 @@ class SettingsAutoMediaDraftTest {
         assertEquals(10L * MIB, child.downloadLimit)
         assertEquals(50L * MIB, child.playLimit)
         assertEquals(disabled, child.rules())
-        val policy = AutoMediaPolicy(peers = mapOf(717L to AutoMediaOverride.DENY))
+        val policy = AutoMediaPolicy(peers = persistentMapOf(717L to AutoMediaOverride.DENY))
         val draft = AutoMediaEditorDraft(settings(policy))
         draft.source(AutoMediaSource.CHANNEL, false)
         assertEquals(disabled, draft.policy.rules(AutoMediaSource.CHANNEL))

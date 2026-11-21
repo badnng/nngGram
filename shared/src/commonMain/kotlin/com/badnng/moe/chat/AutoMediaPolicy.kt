@@ -1,14 +1,20 @@
 package com.badnng.moe.chat
 
+import androidx.compose.runtime.Immutable
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toPersistentMap
+
 /** Desktop a7f4536 data_auto_download; these are local account rules, not network presets. */
 enum class AutoMediaSource(val label: String) { USER("私聊"), GROUP("群组"), CHANNEL("频道") }
 enum class AutoMediaType { PHOTO, VIDEO, VOICE, VIDEO_NOTE, MUSIC, GIF, FILE }
 enum class AutoMediaOverride { ALLOW, DENY }
 
-data class AutoMediaSourceRules(val limits: Map<AutoMediaType, Long>) {
+@Immutable
+data class AutoMediaSourceRules(val limits: PersistentMap<AutoMediaType, Long>) {
     fun limit(type: AutoMediaType): Long = limits[type] ?: 0L
     val enabled: Boolean get() = AutoMediaType.entries.any { it !in STREAMED && limit(it) > 0 }
-    fun withLimit(type: AutoMediaType, bytes: Long) = copy(limits = limits + (type to bytes))
+    fun withLimit(type: AutoMediaType, bytes: Long) = copy(limits = limits.putting(type, bytes))
     companion object {
         val STREAMED = setOf(AutoMediaType.VOICE, AutoMediaType.MUSIC)
         fun defaults(source: AutoMediaSource) = AutoMediaSourceRules(AutoMediaType.entries.associateWith {
@@ -17,18 +23,19 @@ data class AutoMediaSourceRules(val limits: Map<AutoMediaType, Long>) {
                 AutoMediaType.FILE, AutoMediaType.MUSIC -> if (source == AutoMediaSource.CHANNEL) 0L else 8L * MIB
                 else -> 8L * MIB
             }
-        })
-        fun disabled() = AutoMediaSourceRules(AutoMediaType.entries.associateWith { 0L })
+        }.toPersistentMap())
+        fun disabled() = AutoMediaSourceRules(AutoMediaType.entries.associateWith { 0L }.toPersistentMap())
     }
 }
 
+@Immutable
 data class AutoMediaPolicy(
-    val sources: Map<AutoMediaSource, AutoMediaSourceRules> = AutoMediaSource.entries.associateWith(AutoMediaSourceRules::defaults),
+    val sources: PersistentMap<AutoMediaSource, AutoMediaSourceRules> = AutoMediaSource.entries.associateWith(AutoMediaSourceRules::defaults).toPersistentMap(),
     /** Actual TDLib chat IDs are account scoped and preserve user/group/channel identity. */
-    val peers: Map<Long, AutoMediaOverride> = emptyMap(),
+    val peers: PersistentMap<Long, AutoMediaOverride> = persistentMapOf(),
 ) {
     fun rules(source: AutoMediaSource) = sources[source] ?: AutoMediaSourceRules.defaults(source)
-    fun withSource(source: AutoMediaSource, rules: AutoMediaSourceRules) = copy(sources = sources + (source to rules))
+    fun withSource(source: AutoMediaSource, rules: AutoMediaSourceRules) = copy(sources = sources.putting(source, rules))
     fun sourceEnabled(source: AutoMediaSource, enabled: Boolean) = withSource(source,
         if (enabled) AutoMediaSourceRules.defaults(source) else AutoMediaSourceRules.disabled())
     fun allows(source: AutoMediaSource, chatId: Long, type: AutoMediaType, size: Long): Boolean {
@@ -72,6 +79,7 @@ fun ChatItem.autoMediaSource(): AutoMediaSource? = when {
     else -> null
 }
 
+@Immutable
 data class AutoMediaSettings(
     val accountUserId: Long? = null,
     val revision: Long = 0,

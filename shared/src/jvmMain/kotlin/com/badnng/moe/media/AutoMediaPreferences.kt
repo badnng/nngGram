@@ -1,5 +1,7 @@
 package com.badnng.moe.media
 
+import kotlinx.collections.immutable.toPersistentMap
+
 import com.badnng.moe.chat.*
 import com.badnng.moe.DownloadPreferencesRead
 import com.badnng.moe.downloadPreferencesPath
@@ -76,11 +78,11 @@ class AutoMediaPreferencesStore private constructor(
                 require(p.getProperty("version") == "1")
                 val revision = p.getProperty("revision").toLong().also { require(it >= 0) }
                 val sources = AutoMediaSource.entries.associateWith { source -> AutoMediaSourceRules(
-                    AutoMediaType.entries.associateWith { type -> p.getProperty("${source.name}.${type.name}").toLong() }) }
+                    AutoMediaType.entries.associateWith { type -> p.getProperty("${source.name}.${type.name}").toLong() }.toPersistentMap()) }
                 val peers = p.stringPropertyNames().filter { it.startsWith("peer.") }.associate { key ->
                     key.removePrefix("peer.").toLong() to AutoMediaOverride.valueOf(p.getProperty(key))
                 }
-                val policy = AutoMediaPolicy(sources, peers)
+                val policy = AutoMediaPolicy(sources.toPersistentMap(), peers.toPersistentMap())
                 require(policy.valid())
                 AutoMediaStored(revision, policy)
             }

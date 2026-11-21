@@ -1,5 +1,7 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.persistentListOf
+
 import com.badnng.moe.chat.ChatFolderInfo
 import com.badnng.moe.folders.*
 import com.badnng.moe.security.LocalLockWitness
@@ -115,7 +117,7 @@ class FolderSettingsHotLockTerminalTest {
         f.controller.apply(f.state.token, f.state.draft!!.revision)
         f.session.writes.single().complete()
         f.lockAndClose()
-        f.controller.nativeUpdate(FolderNativeState(listOf(life)))
+        f.controller.nativeUpdate(FolderNativeState(persistentListOf(life)))
         f.flush()
         f.unlock(); f.open()
         assertFalse(f.state.busy)
@@ -148,7 +150,7 @@ class FolderSettingsHotLockTerminalTest {
         f.controller.reset(f.state.token)
         f.controller.stageRecommendation(f.state.token, 91)
         assertFalse(f.state.draft!!.dirty)
-        f.controller.nativeUpdate(FolderNativeState(listOf(created, work, life)))
+        f.controller.nativeUpdate(FolderNativeState(persistentListOf(created, work, life)))
         assertFalse(f.state.conflict)
         assertEquals(listOf(4, 2, 3), f.state.draft!!.source.folders.map { it.id })
         assertEquals(1, f.session.writes.size)
@@ -159,7 +161,7 @@ class FolderSettingsHotLockTerminalTest {
         f.session.writes.single().create(SettingsResult(created)); f.flush()
         f.lockAndClose()
         // Native cache accepted this update, but its older actor envelope was revoked.
-        f.session.cachedState = FolderNativeState(listOf(created, work, life))
+        f.session.cachedState = FolderNativeState(persistentListOf(created, work, life))
         f.deadlines.single()(); f.flush()
         f.unlock(); f.open()
         assertFalse(f.state.busy); assertFalse(f.state.conflict)
@@ -200,7 +202,7 @@ class FolderSettingsHotLockTerminalTest {
         f.lockAndClose(); f.unlock(); f.open()
         f.session.writes.single().create(SettingsResult(created)); f.flush()
         assertFalse(f.state.busy); assertTrue(f.state.conflict)
-        f.controller.nativeUpdate(FolderNativeState(listOf(created, work, life)))
+        f.controller.nativeUpdate(FolderNativeState(persistentListOf(created, work, life)))
         assertFalse(f.state.conflict)
         assertEquals(1, f.session.writes.size)
     }
@@ -247,7 +249,7 @@ class FolderSettingsHotLockTerminalTest {
         f.controller.deactivate()
         val state = f.state
         f.deadlines.forEach { it() }; f.flush()
-        f.controller.nativeUpdate(FolderNativeState(listOf(created, work, life)))
+        f.controller.nativeUpdate(FolderNativeState(persistentListOf(created, work, life)))
         assertEquals(state, f.state)
         assertEquals(1, f.session.writes.size)
     }
@@ -275,7 +277,7 @@ class FolderSettingsHotLockTerminalTest {
     }
 
     private class Fixture {
-        val source = FolderNativeState(listOf(work, life))
+        val source = FolderNativeState(persistentListOf(work, life))
         var epoch = 1L
         var blocked = false
         val session = Session()

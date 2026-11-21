@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +43,7 @@ class ChatListScrollbarRenderTest {
     private fun verifyThumb(density: Float, narrow: Boolean, dark: Boolean) {
         val chats = (1L..40L).map { ChatItem(it, "合成会话 $it", order = 100 - it) }
         val snapshot = mutableStateOf(ChatSnapshot(enabled = true, token = ChatToken(1, 0, null),
-            items = chats, knownChats = chats, listEnd = true))
+            items = chats.toPersistentList(), knownChats = chats.toPersistentList(), listEnd = true))
         val width = ((if (narrow) 260 else 354) * density).roundToInt()
         val height = (500 * density).roundToInt()
         val background = if (dark) Color.Black else Color.White

@@ -1,5 +1,10 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+import kotlinx.collections.immutable.toPersistentMap
+
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -109,7 +114,7 @@ class ReactionChipAppearanceRenderTest {
         val density = 1.25f
         for (total in listOf(1, 2, 3, 100)) {
             val recent = (1..if (total <= 3) total else 1).map { MessageReactionSender(it.toLong()) }
-            val reactions = listOf(MessageReaction("🔥", total, true, recentSenders = recent))
+            val reactions = listOf(MessageReaction("🔥", total, true, recentSenders = recent.toPersistentList()))
             val avatars = (1L..3L).associateWith { MediaFile(10 + it.toInt(), downloaded = true, localPath = avatar.toString()) }
             scene(reactions, still, avatars, density).use { scene ->
                 val frame = scene.awaitArtwork(expectAvatar = total <= 3)
@@ -126,7 +131,7 @@ class ReactionChipAppearanceRenderTest {
                 export(frame, "native-avatar-count-$total")
             }
         }
-        val missing = listOf(MessageReaction("🔥", 1, true, recentSenders = listOf(MessageReactionSender(99))))
+        val missing = listOf(MessageReaction("🔥", 1, true, recentSenders = persistentListOf(MessageReactionSender(99))))
         scene(missing, still, density = density).use { scene ->
             scene.awaitArtwork()
             assertTrue(scene.hasCount("1"), "A native sender without actual avatar media must not make the count disappear.")
@@ -138,11 +143,11 @@ class ReactionChipAppearanceRenderTest {
         colors: (Int, Int, Int) -> Unit = { _, _, _ -> }) =
         ComposePixelScene((300 * density).roundToInt(), (110 * density).roundToInt()) {
             val controller = remember { ThemeController(mode) }
-            val message = ChatMessage(1, 10, reactions = reactions)
+            val message = ChatMessage(1, 10, reactions = reactions.toPersistentList())
             val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10),
-                selected = ChatItem(10, "合成群", basicGroupId = 1), senderAvatars = avatars,
+                selected = ChatItem(10, "合成群", basicGroupId = 1), senderAvatars = avatars.toPersistentMap(),
                 reactionVisuals = reactions.associate { reaction -> reaction.key to ReactionVisual(reaction.key,
-                    staticIcon = MessageMedia(MediaFile(1, localPath = still.toString(), downloaded = true), format = MediaFormat.PHOTO)) })
+                    staticIcon = MessageMedia(MediaFile(1, localPath = still.toString(), downloaded = true), format = MediaFormat.PHOTO)) }.toPersistentMap())
             CompositionLocalProvider(LocalDensity provides Density(density)) {
                 MiuixTheme(controller = controller) {
                     colors(MiuixTheme.colorScheme.primary.toArgb(), MiuixTheme.colorScheme.onPrimary.toArgb(),

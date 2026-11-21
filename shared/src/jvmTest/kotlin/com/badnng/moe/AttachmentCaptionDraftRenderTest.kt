@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -34,7 +36,7 @@ class AttachmentCaptionDraftRenderTest {
     @Test fun anExplicitNativeStickerCellSendReturnsRealTypingToTheComposer() = withSyntheticImage { path ->
         val item = StickerItem(71, 300, "🙂", MessageMedia(MediaFile(72, downloaded = true, localPath = path),
             width = 24, height = 16))
-        val initial = snapshot().copy(stickers = listOf(item))
+        val initial = snapshot().copy(stickers = persistentListOf(item))
         var draft by mutableStateOf(TextFieldValue())
         val sent = mutableListOf<Pair<ChatToken, Long>>()
         scene(path, { initial }, { draft }, { draft = it },

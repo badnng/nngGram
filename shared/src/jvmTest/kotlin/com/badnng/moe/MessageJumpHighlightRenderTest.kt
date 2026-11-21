@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,7 +52,7 @@ class MessageJumpHighlightRenderTest {
         for (mode in modes) for (density in densities) for (outgoing in listOf(false, true)) {
             val message = ChatMessage(1, 10, outgoing = outgoing, date = 1_700_000_000,
                 text = BODY, forwardInfo = MessageForwardInfo(MessageForwardOrigin.HiddenUser(SOURCE)),
-                reactions = listOf(MessageReaction("🎉", 6)))
+                reactions = persistentListOf(MessageReaction("🎉", 6)))
             val captures = backdrops.map { backdrop ->
                 capture(message, mode, density, backdrop) { scene, bounds ->
                     val body = scene.textBounds(BODY)
@@ -78,7 +80,7 @@ class MessageJumpHighlightRenderTest {
                 media = MessageMedia(MediaFile(31, localPath = photo.toString(), downloaded = true), width = 240, height = 120),
                 showCaptionAboveMedia = captionAbove,
                 forwardInfo = MessageForwardInfo(MessageForwardOrigin.HiddenUser(SOURCE)),
-                reactions = listOf(MessageReaction("🎉", 6)))
+                reactions = persistentListOf(MessageReaction("🎉", 6)))
             val captures = backdrops.map { backdrop ->
                 capture(message, mode, density, backdrop) { scene, bounds ->
                     val body = scene.textBounds(BODY)
@@ -249,7 +251,7 @@ class MessageJumpHighlightRenderTest {
             val snapshot = remember(currentToken, refresh?.value) {
                 ChatSnapshot(enabled = true, token = currentToken,
                     selected = ChatItem(message.chatId, "合成跳转聊天", privateUserId = 20, lastMessage = message),
-                    messages = listOf(message))
+                    messages = persistentListOf(message))
             }
             CompositionLocalProvider(LocalDensity provides Density(density),
                 LocalDesktopChatLayout provides DesktopChatLayout(compact = true)) {

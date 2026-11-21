@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -81,7 +83,7 @@ class ChatListMenuPlacementRenderTest {
         val fixture = "$placement/$density/$mode"
         val backdrop = ContextMenuBackdropState()
         val chat = ChatItem(1, "固定源卡片")
-        val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 0, null), items = listOf(chat))
+        val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 0, null), items = persistentListOf(chat))
         var mountedSources = 0
         var sourceMounts = 0
         var sourceClicks = 0
@@ -185,7 +187,7 @@ class ChatListMenuPlacementRenderTest {
         val firstChat = ChatItem(1, "原分类源卡片")
         val nextChat = ChatItem(2, "新分类源卡片")
         val snapshot = mutableStateOf(ChatSnapshot(enabled = true, token = ChatToken(1, 0, null),
-            items = listOf(firstChat), knownChats = listOf(firstChat, nextChat)))
+            items = persistentListOf(firstChat), knownChats = persistentListOf(firstChat, nextChat)))
         val backdrop = ContextMenuBackdropState()
         var sourceMounts = 0
         var mountedSources = 0
@@ -249,7 +251,7 @@ class ChatListMenuPlacementRenderTest {
             assertEquals(1, mountedSources)
 
             val nextList = ChatListRef(7)
-            snapshot.value = snapshot.value.copy(activeList = nextList, items = listOf(nextChat))
+            snapshot.value = snapshot.value.copy(activeList = nextList, items = persistentListOf(nextChat))
             val switched = scene.settledFrame()
             saveFrame(switched, "resize-folder-source-replaced")
             assertTrue(scene.descriptionBounds("会话卡片").isEmpty() && !backdrop.hasMountedMenus,

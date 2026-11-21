@@ -1,5 +1,11 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -43,9 +49,9 @@ class FloatingComposerRenderTest {
             var composerMode by mutableStateOf(0)
             val base = fixture()
             val last = base.messages.last().copy(senderId = 20, text = "末条合成内容",
-                reactions = listOf(MessageReaction("👍", 37), MessageReaction("❤", 11)))
-            val snapshot = base.copy(messages = base.messages.dropLast(1) + last,
-                senderNames = mapOf(20L to "末条发件人"))
+                reactions = persistentListOf(MessageReaction("👍", 37), MessageReaction("❤", 11)))
+            val snapshot = base.copy(messages = (base.messages.dropLast(1) + last).toPersistentList(),
+                senderNames = persistentMapOf(20L to "末条发件人"))
             val measured = java.util.concurrent.ConcurrentHashMap<Long, Rect>()
             ComposePixelScene((widthDp * density).roundToInt(), (700 * density).roundToInt()) {
                 val controller = remember { ThemeController(if (dark) ColorSchemeMode.Dark else ColorSchemeMode.Light) }
@@ -206,8 +212,8 @@ class FloatingComposerRenderTest {
     @Test
     fun scrollingInsideATallLatestMessageShowsTheButtonAndIncomingMessagesPreserveThatAnchor() {
         val initial = fixture().let { base ->
-            base.copy(messages = base.messages.dropLast(1) + base.messages.last().copy(
-                text = (1..90).joinToString("\n") { "长消息第${it}行" }))
+            base.copy(messages = (base.messages.dropLast(1) + base.messages.last().copy(
+                text = (1..90).joinToString("\n") { "长消息第${it}行" })).toPersistentList())
         }
         var snapshot by mutableStateOf(initial)
         val measured = java.util.concurrent.ConcurrentHashMap<Long, Rect>()
@@ -243,7 +249,7 @@ class FloatingComposerRenderTest {
             assertNotNull(scene.latestButtonBounds().singleOrNull(),
                 "A large offset within index zero must expose the return button.")
 
-            snapshot = snapshot.copy(messages = snapshot.messages + ChatMessage(81, 10, text = "新增末条合成消息"))
+            snapshot = snapshot.copy(messages = (snapshot.messages + ChatMessage(81, 10, text = "新增末条合成消息")).toPersistentList())
             scene.settledFrame()
             val afterIncoming = assertNotNull(measured[80L])
             // Becoming a non-last message adds the real group-tail spacing below this
@@ -279,8 +285,8 @@ class FloatingComposerRenderTest {
             ChatMessage(id, 10, senderId = 20, date = 1_700_000_000 + id.toInt(), kind = MessageKind.PHOTO,
                 media = MessageMedia(MediaFile(1_000 + id.toInt()), width = 32, height = 8))
         }
-        val snapshot = base.copy(messages = photos, replyTarget = photos.first(),
-            senderNames = mapOf(20L to "合成照片发送者"))
+        val snapshot = base.copy(messages = photos.toPersistentList(), replyTarget = photos.first(),
+            senderNames = persistentMapOf(20L to "合成照片发送者"))
         val measured = java.util.concurrent.ConcurrentHashMap<Long, Rect>()
         var sceneReference: ComposePixelScene? = null
         var checked = false
@@ -521,6 +527,6 @@ class FloatingComposerRenderTest {
     private fun fixture(): ChatSnapshot {
         val chat = ChatItem(10, "Synthetic floating input", basicGroupId = 1)
         return ChatSnapshot(enabled = true, token = ChatToken(1, 1, chat.id), selected = chat, historyEnd = true,
-            messages = (1L..80L).map { ChatMessage(it, chat.id, text = "synthetic-$it") })
+            messages = (1L..80L).map { ChatMessage(it, chat.id, text = "synthetic-$it") }.toPersistentList())
     }
 }

@@ -1,5 +1,9 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.toPersistentList
+import kotlinx.collections.immutable.toPersistentMap
+import kotlinx.collections.immutable.toPersistentSet
+
 import com.badnng.moe.chat.*
 import com.badnng.moe.settings.SettingsProfileColorsCatalog
 import org.drinkless.tdlib.TdApi
@@ -406,7 +410,7 @@ internal fun mapChatMessage(message: TdApi.Message): ChatMessage {
         forwardInfo = mapMessageForwardInfo(message.forwardInfo),
         importInfo = mapMessageImportInfo(message.importInfo),
         inlineKeyboard = mapMessageInlineKeyboard(message.replyMarkup),
-        reactions = mapMessageReactions(message.interactionInfo?.reactions),
+        reactions = mapMessageReactions(message.interactionInfo?.reactions).toPersistentList(),
         canBeSaved = message.canBeSaved,
         editDate = message.editDate.coerceAtLeast(0),
         entities = mapRichText(formattedContent(message.content)).entities,
@@ -497,9 +501,9 @@ internal class TdChatUpdateMapper(private val emit: (ChatEvent) -> Unit) {
                 val permissions = permissions(chats.getValue(chat.id))
                 emit(ChatEvent.NewChat(ChatItem(chat.id, chat.title.orEmpty(), mainOrder(chat.positions),
                     chat.unreadCount.coerceAtLeast(0), chat.lastMessage?.let(::mapChatMessage), permissions.text, chat.lastReadOutboxMessageId,
-                    positions(chat.positions), chat.lastReadInboxMessageId, chat.isMarkedAsUnread, chat.photo?.small?.let(::mapMediaFile),
+                    positions(chat.positions).toPersistentMap(), chat.lastReadInboxMessageId, chat.isMarkedAsUnread, chat.photo?.small?.let(::mapMediaFile),
                     permissions.photos, permissions.stickers, permissions.videos, permissions.documents, chat.hasProtectedContent,
-                    (chat.type as? TdApi.ChatTypePrivate)?.userId, pinnedLists(chat.positions),
+                    (chat.type as? TdApi.ChatTypePrivate)?.userId, pinnedLists(chat.positions).toPersistentSet(),
                     basicGroupId = (chat.type as? TdApi.ChatTypeBasicGroup)?.basicGroupId,
                     supergroupId = (chat.type as? TdApi.ChatTypeSupergroup)?.supergroupId,
                     isChannel = (chat.type as? TdApi.ChatTypeSupergroup)?.isChannel == true,
@@ -511,7 +515,7 @@ internal class TdChatUpdateMapper(private val emit: (ChatEvent) -> Unit) {
                     isJoinedGroup = chats.getValue(chat.id).let { access ->
                         access.type == Type.SUPERGROUP && supergroups[access.groupId]?.member == true
                     }, actionBar = mapChatActionBar(chat.actionBar), canBeReported = chat.canBeReported,
-                    canLeave = joined(chats.getValue(chat.id)), chatLists = chat.chatLists?.mapNotNull(::mapChatList)?.toSet(),
+                    canLeave = joined(chats.getValue(chat.id)), chatLists = chat.chatLists?.mapNotNull(::mapChatList)?.toSet()?.toPersistentSet(),
                     appearance = mapPeerAppearance(chat))))
             }
             is TdApi.UpdateChatAccentColors -> emit(ChatEvent.ChatAppearance(update.chatId, mapPeerAppearance(update)))

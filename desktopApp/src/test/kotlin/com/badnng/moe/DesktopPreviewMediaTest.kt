@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import com.badnng.moe.chat.*
 import java.nio.file.Files
 import java.nio.file.Path
@@ -40,7 +42,7 @@ class DesktopPreviewMediaTest {
         val index = DesktopPreviewMediaIndex(mapOf(98L to mapOf(
             ChatMediaCategory.PHOTOS_AND_VIDEOS to listOf(photo, video),
             ChatMediaCategory.FILES to listOf(document))))
-        val initial = snapshot().copy(messages = listOf(document.copy(text = "current edited synthetic caption")))
+        val initial = snapshot().copy(messages = persistentListOf(document.copy(text = "current edited synthetic caption")))
         var state = index.load(initial, initial.token, ChatMediaCategory.PHOTOS_AND_VIDEOS, false)
         assertSame(state, index.open(state, state.token, 1004))
         assertSame(state, index.open(state, state.token.copy(selection = 2), 10))
@@ -99,7 +101,7 @@ class DesktopPreviewMediaTest {
     private fun snapshot(chatId: Long = 98): ChatSnapshot {
         val chat = ChatItem(chatId, "synthetic group")
         return ChatSnapshot(enabled = true, token = ChatToken(1, 1, chatId), selected = chat,
-            knownChats = listOf(chat), messages = listOf(ChatMessage(1001, chatId, text = "loaded synthetic history")))
+            knownChats = persistentListOf(chat), messages = persistentListOf(ChatMessage(1001, chatId, text = "loaded synthetic history")))
     }
 
     private fun message(id: Long, kind: MessageKind) = ChatMessage(id, 98, text = "indexed synthetic media", kind = kind)

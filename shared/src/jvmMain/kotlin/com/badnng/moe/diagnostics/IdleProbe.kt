@@ -1,5 +1,8 @@
 package com.badnng.moe.diagnostics
 
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toPersistentList
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -323,6 +326,6 @@ private fun syntheticSnapshot(animationPath: Path?): ChatSnapshot {
             width = 96, height = 96, format = MediaFormat.TGS, emoji = "●"))
     val selected = ChatItem(chatId, "合成聊天", order = 20, lastMessage = messages.last(), lastReadOutboxId = 11)
     val chats = listOf(selected) + (1L..5).map { ChatItem(chatId + it, "预览会话 $it", order = 20 - it) }
-    return ChatSnapshot(enabled = true, token = ChatToken(1, 1, chatId), items = chats, selected = selected,
-        messages = messages, listEnd = true, historyEnd = true, knownChats = chats, senderNames = mapOf(200L to "预览成员"))
+    return ChatSnapshot(enabled = true, token = ChatToken(1, 1, chatId), items = chats.toPersistentList(), selected = selected,
+        messages = messages.toPersistentList(), listEnd = true, historyEnd = true, knownChats = chats.toPersistentList(), senderNames = persistentMapOf(200L to "预览成员"))
 }

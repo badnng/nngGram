@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -47,8 +51,8 @@ class ChatListScrollToTopRenderTest {
             val rows = (0 until 40).map { index ->
                 ChatItem(index + 1L, "第${index.toString().padStart(2, '0')}个合成会话", order = 100L - index, avatar = file)
             }
-            val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 0, null), items = rows,
-                knownChats = rows, listEnd = true, mediaFiles = mapOf(file.id to file))
+            val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 0, null), items = rows.toPersistentList(),
+                knownChats = rows.toPersistentList(), listEnd = true, mediaFiles = persistentMapOf(file.id to file))
             val widthDp = if (narrow) 260 else 354
             val width = (widthDp * density).roundToInt()
             val height = (500 * density).roundToInt()

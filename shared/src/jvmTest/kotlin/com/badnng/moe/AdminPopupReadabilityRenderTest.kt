@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -58,7 +60,7 @@ class AdminPopupReadabilityRenderTest {
         val name = "清晰姓名 Alice"
         val subtitle = "创建者 · Owner"
         val snapshot = ChatSnapshot(enabled = true, selected = chat, token = ChatToken(1, 1, chat.id),
-            details = ChatDetailsState(details = ChatDetails(chat.id, administrators = listOf(
+            details = ChatDetailsState(details = ChatDetails(chat.id, administrators = persistentListOf(
                 ChatAdministrator(101, name, "Owner", owner = true), ChatAdministrator(102, "第二管理员 Bob", "Moderator")))))
         ComposePixelScene((900 * density).roundToInt(), (520 * density).roundToInt()) {
             val controller = remember { ThemeController(mode) }

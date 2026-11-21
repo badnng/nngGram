@@ -1,5 +1,7 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import com.badnng.moe.chat.*
 import com.badnng.moe.media.*
 import kotlin.test.*
@@ -62,7 +64,7 @@ class AutoMediaControllerTest {
         f.access.reads.single()(AutoMediaStored())
         f.flush()
         assertFalse(f.controller.save(1, desired), "An old/mismatching revision must be refused before storage.")
-        assertFalse(f.controller.save(0, desired.copy(sources = emptyMap())), "Invalid policy cannot start storage.")
+        assertFalse(f.controller.save(0, desired.copy(sources = persistentMapOf())), "Invalid policy cannot start storage.")
         assertTrue(f.access.writes.isEmpty())
         assertFalse(f.settings.saving)
 

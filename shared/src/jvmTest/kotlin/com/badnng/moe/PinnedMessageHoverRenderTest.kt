@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,7 +35,7 @@ class PinnedMessageHoverRenderTest {
         for (density in listOf(1f, 1.25f)) {
             var pinClicks = 0
             var messageClicks = 0
-            val snapshot = ChatSnapshot(pinned = ChatPinnedState(messages = listOf(ChatMessage(100, 10, text = "合成置顶内容")), totalCount = 1))
+            val snapshot = ChatSnapshot(pinned = ChatPinnedState(messages = persistentListOf(ChatMessage(100, 10, text = "合成置顶内容")), totalCount = 1))
             ComposePixelScene((380 * density).roundToInt(), (150 * density).roundToInt()) {
                 val controller = remember { ThemeController(ColorSchemeMode.Dark) }
                 androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides Density(density)) {

@@ -1,5 +1,8 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -88,7 +91,7 @@ class AccountAvatarContinuityRenderTest {
                 state.value = when (identityPart) {
                     "generation" -> current.copy(token = current.token.copy(generation = current.token.generation + 1))
                     "account" -> current.copy(account = account.copy(userId = account.userId + 1))
-                    else -> current.copy(mediaFiles = mapOf(file.id to file.copy(size = file.size + 1)))
+                    else -> current.copy(mediaFiles = persistentMapOf(file.id to file.copy(size = file.size + 1)))
                 }
                 scene.settledFrame()
                 assertTrue(scene.photoBounds().isEmpty(),
@@ -129,7 +132,7 @@ class AccountAvatarContinuityRenderTest {
     @Test
     fun navigatingToANarrowConversationRemovesTheFloatingAccountTriggerAndReturningRestoresIt() = withAvatarPhoto { photo ->
         val chat = ChatItem(20, "合成头像回归会话")
-        val state = mutableStateOf(photoSnapshot(photo).copy(items = listOf(chat), knownChats = listOf(chat)))
+        val state = mutableStateOf(photoSnapshot(photo).copy(items = persistentListOf(chat), knownChats = persistentListOf(chat)))
         avatarScene(380, 1f, ColorSchemeMode.Light, state, onSelect = { token, chatId ->
             state.value = state.value.copy(token = token.copy(selection = token.selection + 1, chatId = chatId), selected = chat)
         }).use { scene ->

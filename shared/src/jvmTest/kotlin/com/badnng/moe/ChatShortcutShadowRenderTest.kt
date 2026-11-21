@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -158,7 +160,7 @@ class ChatShortcutShadowRenderTest {
             val show = mutableStateOf(true)
             val message = ChatMessage(100, 10, text = "合成消息")
             val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10),
-                selected = ChatItem(10, "合成聊天"), messages = listOf(message),
+                selected = ChatItem(10, "合成聊天"), messages = persistentListOf(message),
                 actionsMessageId = message.id, messageActions = MessageActions(canDeleteForSelf = true))
             themedScene(mode, density) {
                 Box(Modifier.offset(300.dp, 130.dp).size(180.dp, 80.dp)) {

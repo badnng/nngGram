@@ -1,8 +1,12 @@
 package com.badnng.moe.tdlib
 
+
 import com.badnng.moe.chat.ChatFolderInfo
 import com.badnng.moe.folders.*
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toPersistentList
+import kotlinx.collections.immutable.toPersistentSet
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Actor-owned overview draft and bounded native update reconciliation, independent of chat selection. */
@@ -92,7 +96,7 @@ internal class FolderSettingsController(
         owner.set(false); request++
         recommendationsLoaded = false
         snapshot = snapshot.copy(opened = false, loading = false, busy = false, draft = null,
-            recommendations = emptyList(), token = FolderSettingsToken(generation, ++nextOwner))
+            recommendations = persistentListOf(), token = FolderSettingsToken(generation, ++nextOwner))
         // Cleanup is allowed after lock, but does not project cached sensitive content.
         publish(FolderSettingsSnapshot(token = snapshot.token))
     }
@@ -119,7 +123,7 @@ internal class FolderSettingsController(
             else safely<List<FolderRecommendation>>({ callback -> session.recommendations(current, callback) }) received@ { suggestions ->
                 if (!accepts(token) || !outside() || !pageAuthority() || request != id) return@received
                 recommendationsLoaded = suggestions.value != null
-                snapshot = snapshot.copy(loading = false, recommendations = suggestions.value ?: snapshot.recommendations, error = suggestions.error)
+                snapshot = snapshot.copy(loading = false, recommendations = (suggestions.value ?: snapshot.recommendations).toPersistentList(), error = suggestions.error)
                 emit()
             }
         }
@@ -127,21 +131,21 @@ internal class FolderSettingsController(
 
     fun stageRecommendation(token: FolderSettingsToken, key: Long) = edit(token) { draft ->
         val entry = FolderDraftEntry.Recommended(key)
-        if (entry in draft.order) draft.copy(order = draft.order - entry)
+        if (entry in draft.order) draft.copy(order = (draft.order - entry).toPersistentList())
         else if (snapshot.recommendations.none { it.key == key } || effectiveCount(draft) >= limit()) null
-        else draft.copy(order = draft.order + entry)
+        else draft.copy(order = (draft.order + entry).toPersistentList())
     }
     fun move(token: FolderSettingsToken, entry: FolderDraftEntry, delta: Int) = edit(token) { draft ->
         val index = draft.order.indexOf(entry); val next = index + delta
         if (delta !in listOf(-1, 1) || index < 0 || next !in draft.order.indices ||
             !premiumAllowed() && (entry == FolderDraftEntry.Main || draft.order[next] == FolderDraftEntry.Main)) null
-        else draft.copy(order = draft.order.toMutableList().apply { add(next, removeAt(index)) })
+        else draft.copy(order = draft.order.toMutableList().apply { add(next, removeAt(index)) }.toPersistentList())
     }
     fun remove(token: FolderSettingsToken, id: Int) = edit(token) { draft ->
-        if (draft.source.folders.none { it.id == id && !it.isShareable }) null else draft.copy(removed = draft.removed + id)
+        if (draft.source.folders.none { it.id == id && !it.isShareable }) null else draft.copy(removed = (draft.removed + id).toPersistentSet())
     }
     fun restore(token: FolderSettingsToken, id: Int) = edit(token) { draft ->
-        if (id !in draft.removed || effectiveCount(draft) >= limit()) null else draft.copy(removed = draft.removed - id)
+        if (id !in draft.removed || effectiveCount(draft) >= limit()) null else draft.copy(removed = (draft.removed - id).toPersistentSet())
     }
     fun reset(token: FolderSettingsToken) {
         if (!editable(token)) return
@@ -329,7 +333,7 @@ internal class FolderSettingsController(
         return true
     }
     private fun matches(task: Pending, value: FolderNativeState): Boolean = when (task.kind) {
-        Kind.REMOVE -> value == task.before.copy(folders = task.before.folders.filterNot { it.id == task.id },
+        Kind.REMOVE -> value == task.before.copy(folders = task.before.folders.filterNot { it.id == task.id }.toPersistentList(),
             mainPosition = task.before.mainPosition - if (task.before.folders.indexOfFirst { it.id == task.id } < task.before.mainPosition) 1 else 0)
         Kind.CREATE -> task.created?.let { created ->
             val index = value.folders.indexOfFirst { it.id == created.id }
@@ -337,19 +341,19 @@ internal class FolderSettingsController(
                 value.tagsEnabled == task.before.tagsEnabled &&
                 value.mainPosition - (if (index < value.mainPosition) 1 else 0) == task.before.mainPosition
         } == true
-        Kind.REORDER -> value == task.before.copy(folders = task.ids.map { id -> task.before.folders.single { it.id == id } }, mainPosition = task.main)
+        Kind.REORDER -> value == task.before.copy(folders = task.ids.map { id -> task.before.folders.single { it.id == id } }.toPersistentList(), mainPosition = task.main)
         Kind.TAGS -> value == task.before.copy(tagsEnabled = task.enabled)
-        Kind.COLOR -> value == task.before.copy(folders = task.before.folders.map { if (it.id == task.id) it.copy(colorId = task.color) else it })
+        Kind.COLOR -> value == task.before.copy(folders = task.before.folders.map { if (it.id == task.id) it.copy(colorId = task.color) else it }.toPersistentList())
     }
     private fun applyAcceptedIdentity(task: Pending) {
         val draft = snapshot.draft?.takeIf { it.revision == task.revision } ?: return
         snapshot = snapshot.copy(draft = when (task.kind) {
-            Kind.REMOVE -> draft.copy(order = draft.order.filterNot { it == FolderDraftEntry.Existing(task.id) }, removed = draft.removed - task.id)
+            Kind.REMOVE -> draft.copy(order = draft.order.filterNot { it == FolderDraftEntry.Existing(task.id) }.toPersistentList(), removed = (draft.removed - task.id).toPersistentSet())
             Kind.CREATE -> task.created?.let { created -> draft.copy(order = draft.order.map {
                 if (it == FolderDraftEntry.Recommended(task.key)) FolderDraftEntry.Existing(created.id) else it
-            }) } ?: draft
+            }.toPersistentList()) } ?: draft
             else -> draft
-        }, recommendations = if (task.kind == Kind.CREATE) snapshot.recommendations.filterNot { it.key == task.key } else snapshot.recommendations)
+        }, recommendations = (if (task.kind == Kind.CREATE) snapshot.recommendations.filterNot { it.key == task.key } else snapshot.recommendations).toPersistentList())
     }
     private fun rebase(task: Pending) {
         applyAcceptedIdentity(task)

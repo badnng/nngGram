@@ -1,5 +1,10 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -40,7 +45,7 @@ class ChatListHeaderGlassRenderTest {
         for (density in listOf(1f, 1.25f)) {
             var background by mutableStateOf(Color(0xff30b050))
             var snapshot by mutableStateOf(ChatSnapshot(enabled = true,
-                folders = listOf(ChatFolderInfo(1, "工作分类"), ChatFolderInfo(2, "朋友"))))
+                folders = persistentListOf(ChatFolderInfo(1, "工作分类"), ChatFolderInfo(2, "朋友"))))
             val preferences = ChatFolderPreferences(placement = FolderTabPlacement.TOP, appearance = FolderTabAppearance.TEXT_ONLY)
             var primary = 0
             ComposePixelScene((380 * density).roundToInt(), (140 * density).roundToInt()) {
@@ -184,8 +189,8 @@ class ChatListHeaderGlassRenderTest {
                 check(ImageIO.write(image, "png", path.toFile()))
                 val photo = MediaFile(700, downloaded = true, localPath = path.toString())
                 val chats = (1L..30L).map { ChatItem(it, "滚动源标题-$it", order = 100 - it, avatar = photo) }
-                val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 0, null), items = chats,
-                    knownChats = chats, listEnd = true, mediaFiles = mapOf(photo.id to photo))
+                val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 0, null), items = chats.toPersistentList(),
+                    knownChats = chats.toPersistentList(), listEnd = true, mediaFiles = persistentMapOf(photo.id to photo))
                 ComposePixelScene((354 * density).roundToInt(), (500 * density).roundToInt()) {
                     val colors = remember { lightColorScheme() }
                     CompositionLocalProvider(LocalDensity provides Density(density),

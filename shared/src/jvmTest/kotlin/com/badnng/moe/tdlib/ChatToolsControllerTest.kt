@@ -1,5 +1,9 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.persistentMapOf
+
+import kotlinx.collections.immutable.persistentListOf
+
 import com.badnng.moe.chat.*
 import kotlin.test.*
 
@@ -91,7 +95,7 @@ class ChatToolsControllerTest {
     @Test
     fun searchCanSelectARealChatOutsideTheActiveListButCannotSelectAnUnlistedResult() {
         val fixture = selectedFixture()
-        val archived = chat(30, 0).copy(positions = mapOf(ChatListRef(-1) to 300))
+        val archived = chat(30, 0).copy(positions = persistentMapOf(ChatListRef(-1) to 300))
         fixture.search(ChatSearchQuery("archived"))
         fixture.complete(fixture.session.searches.last(), ChatSearchPage(chats = listOf(archived)))
         fixture.controller.selectSearchChat(fixture.state.token, 11)
@@ -501,12 +505,12 @@ class ChatToolsControllerTest {
         val avatar = MediaFile(30, canDownload = true)
         fixture.event(ChatEvent.SenderName(7, "synthetic user", profile = AccountProfile(7, "synthetic user", avatar = avatar)))
         assertTrue(fixture.state.senderAvatars.isEmpty())
-        fixture.event(ChatEvent.NewMessage(message(100).copy(reactions = listOf(MessageReaction("heart", 1,
-            recentSenders = listOf(MessageReactionSender(7)))))))
+        fixture.event(ChatEvent.NewMessage(message(100).copy(reactions = persistentListOf(MessageReaction("heart", 1,
+            recentSenders = persistentListOf(MessageReactionSender(7)))))))
         assertEquals(avatar, fixture.state.senderAvatars[7])
         assertEquals(avatar, fixture.state.mediaFiles[30])
         fixture.event(ChatEvent.Reactions(10, 100, listOf(MessageReaction("heart", 2,
-            recentSenders = listOf(MessageReactionSender(8), MessageReactionSender(7, senderIsChat = true))))))
+            recentSenders = persistentListOf(MessageReactionSender(8), MessageReactionSender(7, senderIsChat = true))))))
         assertNull(fixture.state.senderAvatars[8])
         fixture.event(ChatEvent.SenderName(8, "another synthetic user", profile = AccountProfile(8, "another synthetic user",
             avatar = MediaFile(31, canDownload = true))))

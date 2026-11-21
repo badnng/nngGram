@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -140,7 +144,7 @@ class StickerPickerLoadingRenderTest {
                 val bottom = scene.lastRowBottom(gridState, grid)
                 state.value = state.value.copy(stickerSections = state.value.stickerSections.map {
                     if (it.setId == 22L) it.copy(loading = false, error = ChatError.REQUEST_FAILED) else it
-                })
+                }.toPersistentList())
                 scene.settledFrame()
                 assertEquals(bottom, scene.lastRowBottom(gridState, grid))
                 assertTrue(refreshes.isEmpty(), "A native error remains stable until the user explicitly retries it.")
@@ -175,8 +179,8 @@ class StickerPickerLoadingRenderTest {
                 val anchor = gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
                 val earlierLoaded = loaded(state.value, 11)
                 state.value = earlierLoaded.copy(stickerSections = earlierLoaded.stickerSections.map {
-                    if (it.setId == 22L) it.copy(stickers = stickers(22, actualCount, "B"), loading = false, loaded = true) else it
-                })
+                    if (it.setId == 22L) it.copy(stickers = stickers(22, actualCount, "B").toPersistentList(), loading = false, loaded = true) else it
+                }.toPersistentList())
                 scene.settledFrame()
                 if (actualCount > 200) {
                     assertEquals(anchor, gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset,
@@ -193,14 +197,14 @@ class StickerPickerLoadingRenderTest {
 
     private fun unloadedSnapshot() = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 1),
         selected = ChatItem(1, "Synthetic lazy sticker sections", canSendStickers = true),
-        stickerSets = listOf(StickerPack(11, "Earlier", 40), StickerPack(22, "Bottom", 200)),
-        stickerSections = listOf(StickerSection(null, "最近", loaded = true),
+        stickerSets = persistentListOf(StickerPack(11, "Earlier", 40), StickerPack(22, "Bottom", 200)),
+        stickerSections = persistentListOf(StickerSection(null, "最近", loaded = true),
             StickerSection(11, "Earlier", loading = true), StickerSection(22, "Bottom", loading = true)))
 
     private fun loaded(snapshot: ChatSnapshot, vararg ids: Long) = snapshot.copy(stickerSections = snapshot.stickerSections.map {
         if (it.setId != null && it.setId in ids) it.copy(stickers = stickers(it.setId, if (it.setId == 11L) 40 else 200,
-            if (it.setId == 11L) "A" else "B"), loading = false, loaded = true, error = null) else it
-    })
+            if (it.setId == 11L) "A" else "B").toPersistentList(), loading = false, loaded = true, error = null) else it
+    }.toPersistentList())
 
     private fun stickers(setId: Long, count: Int, prefix: String) = (1..count).map {
         val id = setId * 1000 + it

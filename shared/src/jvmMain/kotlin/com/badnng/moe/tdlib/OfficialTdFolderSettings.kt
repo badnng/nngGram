@@ -1,8 +1,10 @@
 package com.badnng.moe.tdlib
 
+
 import com.badnng.moe.chat.ChatFolderInfo
 import com.badnng.moe.folders.*
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.toPersistentList
 import org.drinkless.tdlib.TdApi
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -40,7 +42,7 @@ internal class OfficialTdFolderSettings(
         val folders = update.chatFolders.orEmpty()
         native.set(if (folders.size <= 100 && folders.all { it != null && it.id >= 2 } &&
             folders.map { it.id }.distinct().size == folders.size && update.mainChatListPosition in 0..folders.size)
-            NativeView(FolderNativeState(folders.map(::mapFolderInfo), update.mainChatListPosition, update.areTagsEnabled)) else null)
+            NativeView(FolderNativeState(folders.map(::mapFolderInfo).toPersistentList(), update.mainChatListPosition, update.areTagsEnabled)) else null)
     }
 
     override fun latestNativeState(current: () -> Boolean): FolderNativeState? {

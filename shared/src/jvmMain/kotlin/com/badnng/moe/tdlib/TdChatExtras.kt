@@ -1,5 +1,7 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.toPersistentList
+
 import com.badnng.moe.chat.*
 import com.badnng.moe.media.AttachmentFiles
 import org.drinkless.tdlib.TdApi
@@ -183,7 +185,7 @@ internal class OfficialTdChatExtras(
     fun sendPhoto(chatId: Long, path: String, caption: String, result: (ChatResult<ChatMessage>) -> Unit, replyToMessageId: Long? = null, quote: MessageQuote? = null, entities: List<MessageEntity> = emptyList()) {
         if (path.isBlank() || caption.codePointCount(0, caption.length) > 1024) { result(failure()); return }
         val input = TdApi.InputPhoto(TdApi.InputFileLocal(path), null, null, intArrayOf(), 0, 0)
-        val formatted = try { RichMessageText(caption, entities).toNative() } catch (_: IllegalArgumentException) { result(failure()); return }
+        val formatted = try { RichMessageText(caption, entities.toPersistentList()).toNative() } catch (_: IllegalArgumentException) { result(failure()); return }
         sendContent(chatId, TdApi.InputMessagePhoto(input, formatted, false, null, false), replyToMessageId, result, quote)
     }
 
@@ -203,7 +205,7 @@ internal class OfficialTdChatExtras(
             result(failure()); return
         }
         val file = TdApi.InputFileLocal(attachment.path)
-        val formattedCaption = try { RichMessageText(caption, entities).toNative() } catch (_: IllegalArgumentException) { result(failure()); return }
+        val formattedCaption = try { RichMessageText(caption, entities.toPersistentList()).toNative() } catch (_: IllegalArgumentException) { result(failure()); return }
         val content = when (attachment.kind) {
             AttachmentKind.VIDEO -> TdApi.InputMessageVideo(
                 TdApi.InputVideo(file, thumbnail?.let { TdApi.InputThumbnail(TdApi.InputFileLocal(it.path), it.width, it.height) },
@@ -299,11 +301,11 @@ internal class OfficialTdChatExtras(
             }
             val original = editableText(context.message.content, caption)
             if (original?.text.orEmpty() == text && (entities == null ||
-                mapRichText(original).normalized().entities == RichMessageText(text, entities).normalized().entities)) {
+                mapRichText(original).normalized().entities == RichMessageText(text, entities.toPersistentList()).normalized().entities)) {
                 result(ChatResult(mapChatMessage(context.message)))
                 return@messageContext
             }
-            val formatted = try { RichMessageText(text, entities.orEmpty()).toNative() }
+            val formatted = try { RichMessageText(text, entities.orEmpty().toPersistentList()).toNative() }
                 catch (_: IllegalArgumentException) { result(failure()); return@messageContext }
             val command = if (caption) TdApi.EditMessageCaption(chatId, messageId, null, formatted,
                 captionAboveMedia(context.message.content))
@@ -446,7 +448,7 @@ internal class OfficialTdChatExtras(
                         listOf(value.firstName.orEmpty(), value.lastName.orEmpty()).filter(String::isNotBlank).joinToString(" "),
                         date.coerceAtLeast(0), value.profilePhoto?.small?.let(::mapMediaFile))
                     if (remaining.decrementAndGet() == 0)
-                        complete(ChatResult(MessageReadDetails(readers.filterNotNull(), MessageReadAvailability.AVAILABLE)))
+                        complete(ChatResult(MessageReadDetails(readers.filterNotNull().toPersistentList(), MessageReadAvailability.AVAILABLE)))
                 }
             }
         }
@@ -633,7 +635,7 @@ internal fun mapFolderInfo(folder: TdApi.ChatFolderInfo) = ChatFolderInfo(
 
 internal fun mapChatFolder(id: Int, folder: TdApi.ChatFolder) = ChatFolder(
     id, folder.name?.text?.text.orEmpty(), folder.icon?.name, folder.colorId, folder.isShareable,
-    folder.pinnedChatIds?.toList().orEmpty(), folder.includedChatIds?.toList().orEmpty(), folder.excludedChatIds?.toList().orEmpty(),
+    folder.pinnedChatIds?.toList().orEmpty().toPersistentList(), folder.includedChatIds?.toList().orEmpty().toPersistentList(), folder.excludedChatIds?.toList().orEmpty().toPersistentList(),
     folder.excludeMuted, folder.excludeRead, folder.excludeArchived, folder.includeContacts, folder.includeNonContacts,
     folder.includeBots, folder.includeGroups, folder.includeChannels,
     nameEntities = mapRichText(folder.name?.text).entities,

@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,7 +38,7 @@ class ReactionEmojiRenderTest {
                 val emojiChoices = listOf("👍🏽", "❤️", "👩‍💻", "🔥", "🤯")
                 val message = ChatMessage(id = 10, chatId = 20)
                 val snapshot = ChatSnapshot(token = ChatToken(1, 1, message.chatId),
-                    reactionMessageId = message.id, reactionOptions = MessageReactionOptions(emojiChoices, canAdd = true))
+                    reactionMessageId = message.id, reactionOptions = MessageReactionOptions(emojiChoices.toPersistentList(), canAdd = true))
                 var sent: String? = null
                 ComposePixelScene((320 * densityScale).roundToInt(), (440 * densityScale).roundToInt()) {
                     val controller = remember { ThemeController(mode) }
@@ -84,9 +88,9 @@ class ReactionEmojiRenderTest {
     @Test
     fun cachedChoicesRefreshAndOnlyChosenReactionsRemainRemovableWithoutAddPermission() {
         val message = ChatMessage(id = 10, chatId = 20,
-            reactions = listOf(MessageReaction("❤️", isChosen = true), MessageReaction(customEmojiId = 7), MessageReaction(isPaid = true)))
+            reactions = persistentListOf(MessageReaction("❤️", isChosen = true), MessageReaction(customEmojiId = 7), MessageReaction(isPaid = true)))
         val snapshot = mutableStateOf(ChatSnapshot(token = ChatToken(1, 1, message.chatId), reactionMessageId = message.id,
-            reactionOptions = MessageReactionOptions(listOf("👍", "🔥"), canAdd = false)))
+            reactionOptions = MessageReactionOptions(persistentListOf("👍", "🔥"), canAdd = false)))
         val sent = mutableListOf<Pair<String, Boolean>>()
         ComposePixelScene(320, 440) {
             val controller = remember { ThemeController(ColorSchemeMode.Light) }
@@ -104,7 +108,7 @@ class ReactionEmojiRenderTest {
             scene.settledFrame()
             assertEquals(listOf("❤️" to false), sent)
 
-            snapshot.value = snapshot.value.copy(reactionOptions = MessageReactionOptions(listOf("🥰"), canAdd = true))
+            snapshot.value = snapshot.value.copy(reactionOptions = MessageReactionOptions(persistentListOf("🥰"), canAdd = true))
             scene.settledFrame()
             assertTrue(scene.emojiBounds("👍").isEmpty() && scene.emojiBounds("🔥").isEmpty(), "A new native choice list must replace the old cached list.")
             val newChoice = assertNotNull(scene.emojiBounds("🥰").singleOrNull())

@@ -1,5 +1,9 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import com.badnng.moe.chat.ChatFolderInfo
 import com.badnng.moe.folders.*
 import com.badnng.moe.settings.*
@@ -34,7 +38,7 @@ class FolderSettingsControllerTest {
     @Test fun recommendationsAndRemovedRowsOnlyChangeTheParentDraftBeforeExplicitApply() {
         val f = Fixture().apply { open() }
         f.controller.remove(f.state.token, 2)
-        assertEquals(setOf(2), f.state.draft?.removed)
+        assertEquals<Set<Int>?>(setOf(2), f.state.draft?.removed)
         f.controller.restore(f.state.token, 2)
         assertFalse(assertNotNull(f.state.draft).dirty)
         f.controller.stageRecommendation(f.state.token, 91)
@@ -46,7 +50,7 @@ class FolderSettingsControllerTest {
 
     @Test fun ordinaryAccountsCannotMoveMainOrChangeTagsAndSharedDefinitionsRemainReadOnly() {
         val shared = ChatFolderInfo(2, "Shared", isShareable = true)
-        val f = Fixture(source = FolderNativeState(listOf(shared, life))).apply { open(premium = false) }
+        val f = Fixture(source = FolderNativeState(persistentListOf(shared, life))).apply { open(premium = false) }
         val before = f.state.draft
         f.controller.move(f.state.token, FolderDraftEntry.Main, 1)
         f.controller.move(f.state.token, FolderDraftEntry.Existing(2), -1)
@@ -58,7 +62,7 @@ class FolderSettingsControllerTest {
     }
 
     @Test fun aKnownPremiumLossImmediatelyRevokesItsActionsAndRetainsTheExistingOverviewDraft() {
-        val f = Fixture(source = FolderNativeState(listOf(work, life), tagsEnabled = true)).apply { open() }
+        val f = Fixture(source = FolderNativeState(persistentListOf(work, life), tagsEnabled = true)).apply { open() }
         // A yet unknown GetMe identity must not be silently treated as an ordinary account.
         f.controller.move(f.state.token, FolderDraftEntry.Main, 1)
         f.controller.remove(f.state.token, 3)
@@ -120,7 +124,7 @@ class FolderSettingsControllerTest {
             assertEquals("reorder", write.kind)
             assertEquals(listOf(3, 2), write.ids)
             assertEquals(0, write.main)
-            val reordered = FolderNativeState(listOf(life, work))
+            val reordered = FolderNativeState(persistentListOf(life, work))
             if (updateFirst) f.controller.nativeUpdate(reordered)
             else { write.unit!!.invoke(SettingsResult(Unit)); f.flush(); assertTrue(f.state.busy) }
             if (updateFirst) { write.unit!!.invoke(SettingsResult(Unit)); f.flush() } else f.controller.nativeUpdate(reordered)
@@ -135,7 +139,7 @@ class FolderSettingsControllerTest {
         val f = Fixture().apply { open() }
         f.controller.move(f.state.token, FolderDraftEntry.Existing(3), -1)
         val draft = f.state.draft
-        f.controller.nativeUpdate(f.source.copy(folders = f.source.folders + ChatFolderInfo(8, "Remote")))
+        f.controller.nativeUpdate(f.source.copy(folders = (f.source.folders + ChatFolderInfo(8, "Remote")).toPersistentList()))
         assertTrue(f.state.conflict)
         assertEquals(draft, f.state.draft)
         f.controller.apply(f.state.token, draft!!.revision)
@@ -152,13 +156,13 @@ class FolderSettingsControllerTest {
         f.controller.apply(f.state.token, f.state.draft!!.revision)
         val remove = f.session.writes.single()
         assertEquals("remove", remove.kind)
-        f.controller.nativeUpdate(FolderNativeState(listOf(life)))
+        f.controller.nativeUpdate(FolderNativeState(persistentListOf(life)))
         remove.unit!!.invoke(SettingsResult(Unit)); f.flush()
         val add = f.session.writes.last()
         assertEquals("create", add.kind)
         add.created!!.invoke(SettingsResult(created)); f.flush()
         assertEquals(2, f.session.writes.size)
-        f.controller.nativeUpdate(FolderNativeState(listOf(created, life)))
+        f.controller.nativeUpdate(FolderNativeState(persistentListOf(created, life)))
         val reorder = f.session.writes.last()
         assertEquals("reorder", reorder.kind)
         assertEquals(listOf(3, 4), reorder.ids)
@@ -169,7 +173,7 @@ class FolderSettingsControllerTest {
         assertTrue(f.state.draft!!.order.none { it is FolderDraftEntry.Recommended })
         f.controller.apply(f.state.token, f.state.draft!!.revision)
         assertEquals(listOf("remove", "create", "reorder", "reorder"), f.session.writes.map { it.kind })
-        f.controller.nativeUpdate(FolderNativeState(listOf(life, created)))
+        f.controller.nativeUpdate(FolderNativeState(persistentListOf(life, created)))
         f.session.writes.last().unit!!.invoke(SettingsResult(Unit)); f.flush()
         assertFalse(f.state.busy)
         assertFalse(f.state.draft!!.dirty)
@@ -183,7 +187,7 @@ class FolderSettingsControllerTest {
         f.controller.close(f.state.token)
         assertFalse(add.current())
         add.created!!.invoke(SettingsResult(created)); f.flush()
-        f.controller.nativeUpdate(FolderNativeState(listOf(created, work, life)))
+        f.controller.nativeUpdate(FolderNativeState(persistentListOf(created, work, life)))
         assertEquals(1, f.session.writes.size)
         assertFalse(f.state.busy)
         f.open()
@@ -217,7 +221,7 @@ class FolderSettingsControllerTest {
         f.controller.reset(f.state.token)
         f.controller.move(f.state.token, FolderDraftEntry.Existing(3), -1)
         assertEquals(unresolved, f.state.draft, "Unconfirmed writes block reset and duplicate submissions.")
-        f.controller.nativeUpdate(FolderNativeState(listOf(created, work, life)))
+        f.controller.nativeUpdate(FolderNativeState(persistentListOf(created, work, life)))
         assertFalse(f.state.conflict)
         assertEquals(1, f.session.writes.size)
     }
@@ -233,7 +237,7 @@ class FolderSettingsControllerTest {
         f.controller.color(f.state.token, work, 5)
         val color = f.session.writes.last()
         assertEquals("color", color.kind)
-        f.controller.nativeUpdate(f.source.copy(tagsEnabled = true, folders = listOf(work.copy(colorId = 5), life)))
+        f.controller.nativeUpdate(f.source.copy(tagsEnabled = true, folders = persistentListOf(work.copy(colorId = 5), life)))
         color.unit!!.invoke(SettingsResult(Unit)); f.flush()
         assertFalse(f.state.busy)
         assertFalse(f.state.draft!!.dirty)
@@ -253,7 +257,7 @@ class FolderSettingsControllerTest {
         assertTrue(f.session.retired)
     }
 
-    private class Fixture(val source: FolderNativeState = FolderNativeState(listOf(work, life))) {
+    private class Fixture(val source: FolderNativeState = FolderNativeState(persistentListOf(work, life))) {
         val session = Session()
         val queue = ArrayDeque<() -> Unit>()
         val timeouts = mutableListOf<() -> Unit>()

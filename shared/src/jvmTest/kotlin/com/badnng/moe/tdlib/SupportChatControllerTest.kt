@@ -1,5 +1,7 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import com.badnng.moe.chat.*
 import com.badnng.moe.settings.*
 import kotlin.test.*
@@ -118,7 +120,7 @@ class SupportChatControllerTest {
             val result = f.begin()
             f.resolve()
             val opening = f.native.support.opens.single()
-            val destination = if (selectSupport) target.chat.copy(order = 100, positions = mapOf(ChatListRef() to 100L))
+            val destination = if (selectSupport) target.chat.copy(order = 100, positions = persistentMapOf(ChatListRef() to 100L))
                 else ChatItem(2, "Other synthetic chat", 100)
             f.controller.event(ChatEvent.NewChat(destination))
             f.controller.select(f.state.token, destination.id)
@@ -256,6 +258,6 @@ class SupportChatControllerTest {
     }
 
     private companion object {
-        val target = TdSupportChat(700, ChatItem(900, "Synthetic support", privateUserId = 700, positions = emptyMap()))
+        val target = TdSupportChat(700, ChatItem(900, "Synthetic support", privateUserId = 700, positions = persistentMapOf()))
     }
 }

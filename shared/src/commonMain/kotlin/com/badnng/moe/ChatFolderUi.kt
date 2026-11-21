@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -271,13 +273,13 @@ private fun FolderEditor(editor: FolderSettingsEditor, snapshot: ChatSnapshot, f
                     ChatButton("包含", primary = chat.id in draft.includedChatIds || chat.id in draft.pinnedChatIds, enabled = enabled,
                         onClick = {
                             val included = chat.id in draft.includedChatIds || chat.id in draft.pinnedChatIds
-                            draft = draft.copy(includedChatIds = if (included) draft.includedChatIds - chat.id else draft.includedChatIds + chat.id,
-                                pinnedChatIds = if (included) draft.pinnedChatIds - chat.id else draft.pinnedChatIds,
-                                excludedChatIds = draft.excludedChatIds - chat.id)
+                            draft = draft.copy(includedChatIds = (if (included) draft.includedChatIds - chat.id else draft.includedChatIds + chat.id).toPersistentList(),
+                                pinnedChatIds = (if (included) draft.pinnedChatIds - chat.id else draft.pinnedChatIds).toPersistentList(),
+                                excludedChatIds = (draft.excludedChatIds - chat.id).toPersistentList())
                         })
                     ChatButton("排除", primary = chat.id in draft.excludedChatIds, enabled = enabled,
-                        onClick = { draft = draft.copy(excludedChatIds = if (chat.id in draft.excludedChatIds) draft.excludedChatIds - chat.id else draft.excludedChatIds + chat.id,
-                            includedChatIds = draft.includedChatIds - chat.id, pinnedChatIds = draft.pinnedChatIds - chat.id) })
+                        onClick = { draft = draft.copy(excludedChatIds = (if (chat.id in draft.excludedChatIds) draft.excludedChatIds - chat.id else draft.excludedChatIds + chat.id).toPersistentList(),
+                            includedChatIds = (draft.includedChatIds - chat.id).toPersistentList(), pinnedChatIds = (draft.pinnedChatIds - chat.id).toPersistentList()) })
                 }
             }
             item { Spacer(Modifier.height(24.dp).navigationBarsPadding()) }

@@ -1,5 +1,7 @@
 package com.badnng.moe.chat
 
+import kotlinx.collections.immutable.toPersistentList
+
 /** Composer-only Telegram-style markup. Incoming plain text is never reinterpreted as markup. */
 fun RichMessageText.withMarkdownFormatting(): RichMessageText = parseComposerMarkdown().content
 
@@ -152,7 +154,7 @@ internal fun RichMessageText.parseComposerMarkdown(): ComposerMarkdownResult {
         val end = positions[entity.end]
         if (end > start) entity.copy(offset = start, length = end - start) else null
     }
-    return ComposerMarkdownResult(RichMessageText(output.toString(), mapped + added).normalized(), positions, added.isNotEmpty())
+    return ComposerMarkdownResult(RichMessageText(output.toString(), (mapped + added).toPersistentList()).normalized(), positions, added.isNotEmpty())
 }
 
 data class RichMessageBlock(
@@ -175,7 +177,7 @@ fun RichMessageText.displayBlocks(): List<RichMessageBlock> {
         slice(start, end)?.let { part ->
             if (part.text.isNotBlank() || kind != null) result.add(RichMessageBlock(part.copy(entities = part.entities.filter {
                 it.kind !in blockKinds
-            }), kind, language, sourceOffset = start))
+            }.toPersistentList()), kind, language, sourceOffset = start))
         }
     }
     for (block in blocks) {

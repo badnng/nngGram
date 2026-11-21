@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,7 +40,7 @@ class PeerAppearanceConsumerRenderTest {
             val message = ChatMessage(1, 100, senderId = 7, date = 1_700_000_000, text = "Synthetic body")
             val chat = if (private) ChatItem(100, "Private", privateUserId = 7)
                 else ChatItem(100, "Group", basicGroupId = 100)
-            val snapshot = snapshot().copy(selected = chat, messages = listOf(message))
+            val snapshot = snapshot().copy(selected = chat, messages = persistentListOf(message))
             var bubble = Rect.Zero
             scene(dark, density) {
                 Box(Modifier.fillMaxSize().padding(16.dp)) {
@@ -75,7 +77,7 @@ class PeerAppearanceConsumerRenderTest {
             val original = ChatMessage(1, 100, senderId = 7, text = "Original body",
                 forwardInfo = MessageForwardInfo(MessageForwardOrigin.Chat(7)))
             val reply = MessageReply(100, 1, "One quote line\nTwo quote lines\nThree quote lines", senderId = 7, isQuote = true)
-            val snapshot = snapshot().copy(messages = listOf(original))
+            val snapshot = snapshot().copy(messages = persistentListOf(original))
             scene(dark, density) {
                 Box(Modifier.padding(16.dp).width(280.dp)) { ReplyReference(reply, snapshot, active = false) }
             }.use { scene ->
@@ -148,8 +150,8 @@ class PeerAppearanceConsumerRenderTest {
         return ChatSnapshot(enabled = true, token = ChatToken(7, 1, 100),
             account = AccountProfile(77, "Synthetic account", "synthetic_name", appearance =
                 SettingsProfileColorsValues(SettingsProfileColorValue(10), SettingsProfileColorValue(40))),
-            senderNames = mapOf(7L to "Actual sender"), senderAppearances = mapOf(7L to values(10)),
-            knownChats = listOf(ChatItem(7, "Original channel", appearance = values(11))),
+            senderNames = persistentMapOf(7L to "Actual sender"), senderAppearances = persistentMapOf(7L to values(10)),
+            knownChats = persistentListOf(ChatItem(7, "Original channel", appearance = values(11))),
             appearanceCatalog = SettingsProfileColorsCatalog(nameColors = persistentListOf(
                 SettingsNameAccentColor(10, 0, persistentListOf(USER_LIGHT), persistentListOf(USER_DARK)),
                 SettingsNameAccentColor(11, 1, CHAT_LIGHT.toImmutableList(), CHAT_DARK.toImmutableList())), availableNameColorIds = persistentListOf(),

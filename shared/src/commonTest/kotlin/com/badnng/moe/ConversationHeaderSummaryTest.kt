@@ -1,5 +1,8 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+
 import com.badnng.moe.chat.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,8 +21,8 @@ class ConversationHeaderSummaryTest {
     @Test fun nativeActivityTakesPrecedenceAndResolvesTheCorrectSenderIdentity() {
         val status = ChatHeaderStatus(memberCount = 3, activity = ChatActivity(
             ChatActivityKind.TYPING, senderId = 7, expiresAtMillis = 1000))
-        val snapshot = ChatSnapshot(headerStatus = status, senderNames = mapOf(7L to "Synthetic user"),
-            knownChats = listOf(ChatItem(7, "Synthetic sender chat")))
+        val snapshot = ChatSnapshot(headerStatus = status, senderNames = persistentMapOf(7L to "Synthetic user"),
+            knownChats = persistentListOf(ChatItem(7, "Synthetic sender chat")))
         assertEquals("Synthetic user 正在输入", conversationHeaderSummary(chat, snapshot))
         assertEquals("Synthetic sender chat 正在输入", conversationHeaderSummary(chat,
             snapshot.copy(headerStatus = status.copy(activity = status.activity?.copy(senderIsChat = true)))))

@@ -1,5 +1,10 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -231,7 +236,7 @@ class PhotoMessageSurfaceRenderTest {
     @Test
     fun barePhotoReactionsRemainSeparateChipsWithoutAFullWidthCard() = withPhoto { path ->
         for (mode in modes) for (density in densities) for (outgoing in listOf(false, true)) {
-            val message = photoMessage(path, outgoing).copy(reactions = listOf(MessageReaction("👍", 7)))
+            val message = photoMessage(path, outgoing).copy(reactions = persistentListOf(MessageReaction("👍", 7)))
             var bubble = Rect.Zero
             var reacted = false
             val features = ChatFeatureActions(setReaction = { token, id, emoji, chosen ->
@@ -274,7 +279,7 @@ class PhotoMessageSurfaceRenderTest {
             MessageReaction(it, 123)
         }
         for (density in densities) {
-            val message = photoMessage(path, outgoing = true).copy(reactions = reactions)
+            val message = photoMessage(path, outgoing = true).copy(reactions = reactions.toPersistentList())
             photoScene(message, ColorSchemeMode.Light, density, widthDp = 180, onBounds = {}).use { scene ->
                 val photo = scene.awaitPhoto()
                 val chips = reactions.map { scene.descriptionBounds("${it.emoji} 123 条回应") }
@@ -334,7 +339,7 @@ class PhotoMessageSurfaceRenderTest {
                 ChatSnapshot(enabled = true, token = ChatToken(1, 1, message.chatId),
                     selected = ChatItem(message.chatId, "合成聊天", privateUserId = 20,
                         lastMessage = if (latest) message else message.copy(id = message.id + 1)),
-                    messages = listOf(message), senderNames = mapOf(20L to "合成引用者"),
+                    messages = persistentListOf(message), senderNames = persistentMapOf(20L to "合成引用者"),
                     account = if (savedMessages) AccountProfile(20, "合成帐号") else null)
             }
             CompositionLocalProvider(LocalDensity provides Density(density),

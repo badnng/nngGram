@@ -1,9 +1,11 @@
 package com.badnng.moe.chat
 
+import kotlinx.collections.immutable.persistentListOf
+
 import kotlin.test.*
 
 class ChatFolderDraftTest {
-    private val source = ChatFolder(7, "📁 W", nameEntities = listOf(
+    private val source = ChatFolder(7, "📁 W", nameEntities = persistentListOf(
         MessageEntity(0, 2, MessageEntityKind.CUSTOM_EMOJI, id = 98765)), animateCustomEmoji = true,
         sourceId = 88, editorRevision = 4)
 
@@ -37,7 +39,7 @@ class ChatFolderDraftTest {
     }
 
     @Test fun deletingAnIdenticalPlainGlyphKeepsTheRemainingCustomGlyphAtItsActualLocation() {
-        val two = source.copy(name = "📁📁 W", nameEntities = listOf(source.nameEntities.single().copy(offset = 2)))
+        val two = source.copy(name = "📁📁 W", nameEntities = persistentListOf(source.nameEntities.single().copy(offset = 2)))
         assertEquals(source.nameEntities, two.withNameText("📁 W", 0, 0, 0, 0).nameEntities)
         assertEquals(source.nameEntities, two.withNameText("📁 W", 2, 2, 0, 0).nameEntities)
         assertTrue(two.withNameText("📁 W", 2, 2, 2, 2).nameEntities.isEmpty(),
@@ -45,7 +47,7 @@ class ChatFolderDraftTest {
     }
 
     @Test fun replacingASelectedGlyphPreservesOnlyTheOtherCustomIdentity() {
-        val two = source.copy(name = "📁📁 W", nameEntities = listOf(source.nameEntities.single().copy(offset = 2)))
+        val two = source.copy(name = "📁📁 W", nameEntities = persistentListOf(source.nameEntities.single().copy(offset = 2)))
         val changed = two.withNameText("🧸📁 W", 0, 2, 2, 2)
         assertEquals(two.nameEntities, changed.nameEntities)
         assertTrue(two.withNameText("📁🧸 W", 2, 4, 4, 4).nameEntities.isEmpty())
@@ -53,7 +55,7 @@ class ChatFolderDraftTest {
 
     @Test fun ambiguousPlainTextOrOversizedChangesNeverGiveAnInsertedGlyphAnOldCustomIdentity() {
         assertTrue(source.withNameText("📁📁 W").nameEntities.isEmpty())
-        val two = source.copy(name = "📁📁 W", nameEntities = listOf(source.nameEntities.single().copy(offset = 2)))
+        val two = source.copy(name = "📁📁 W", nameEntities = persistentListOf(source.nameEntities.single().copy(offset = 2)))
         assertTrue(two.withNameText("📁 W").nameEntities.isEmpty())
         val oversized = source.withNameText("x".repeat(257) + source.name)
         assertTrue(oversized.nameEntities.isEmpty())

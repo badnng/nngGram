@@ -1,5 +1,10 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -94,7 +99,7 @@ class ResponsiveDensityRenderTest {
         val media = MessageMedia(file, width = 200, height = 100, format = MediaFormat.TGS,
             animatedEmoji = AnimatedEmojiMedia(200, 100, 0, isRegularEmoji = false))
         val message = ChatMessage(100, 10, text = "🙂", kind = MessageKind.ANIMATED_EMOJI, media = media)
-        val snapshot = ChatSnapshot(token = ChatToken(1, 1, 10), stickerOutlines = mapOf(1 to
+        val snapshot = ChatSnapshot(token = ChatToken(1, 1, 10), stickerOutlines = persistentMapOf(1 to
             StickerOutline("M0 0 L200 0 L200 100 L0 100 Z", 200, 100)))
         scene(112, 112, density) {
             AnimatedEmojiMessageContent(message, snapshot, ChatFeatureActions(), visible = false, active = false,
@@ -123,8 +128,8 @@ class ResponsiveDensityRenderTest {
         val items = (1L..100L).map { id -> StickerItem(id, 99, "p$id", MessageMedia(MediaFile(id.toInt()))) }
         val pack = StickerPack(99, "Synthetic native pack", items.size, items.first())
         val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10),
-            selected = ChatItem(10, "Synthetic stickers"), stickerSets = listOf(pack),
-            stickerSections = listOf(StickerSection(99, pack.title, items, loaded = true)))
+            selected = ChatItem(10, "Synthetic stickers"), stickerSets = persistentListOf(pack),
+            stickerSections = persistentListOf(StickerSection(99, pack.title, items.toPersistentList(), loaded = true)))
         scene(345, 650, density) {
             StickerPickerPanel(snapshot, ChatFeatureActions(), interactive = true, onDismiss = {}, gridState = grid)
         }.use { scene ->

@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,7 +84,7 @@ class StickerMessageRenderTest {
             for (outgoing in listOf(false, true)) {
                 for (density in listOf(1f, 1.25f)) {
                     val message = sticker(path, 512, 256, outgoing).copy(
-                        editDate = 1_700_000_001, reactions = reactions)
+                        editDate = 1_700_000_001, reactions = reactions.toPersistentList())
                     var bubble = Rect.Zero
                     scene(message, ColorSchemeMode.Light, density, widthDp = 240) { bubble = it }.use { scene ->
                         val pixels = scene.awaitDecodedMedia()
@@ -146,7 +150,7 @@ class StickerMessageRenderTest {
         onBounds: (Rect) -> Unit) = ComposePixelScene((widthDp * density).roundToInt(), (500 * density).roundToInt()) {
         val theme = remember { ThemeController(mode) }
         val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, message.chatId),
-            selected = ChatItem(message.chatId, "Synthetic sticker chat"), messages = listOf(message))
+            selected = ChatItem(message.chatId, "Synthetic sticker chat"), messages = persistentListOf(message))
         CompositionLocalProvider(LocalDensity provides Density(density),
             LocalDesktopChatLayout provides DesktopChatLayout(compact = true)) {
             MiuixTheme(controller = theme) {

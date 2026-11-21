@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -243,7 +245,7 @@ class WorkspaceConversationNavigationRenderTest {
                 SwingUtilities.invokeAndWait {
                     fixture.snapshot = fixture.snapshot.copy(
                         token = fixture.snapshot.token.copy(selection = fixture.snapshot.token.selection + 1, chatId = null),
-                        selected = null, messages = emptyList(), knownChats = listOf(CHAT_B))
+                        selected = null, messages = persistentListOf(), knownChats = persistentListOf(CHAT_B))
                 }
                 scene.settledFrame(2, 16)
                 scene.assertNoConversationComposer("A native closure must immediately revoke the retained page's editor: $width")
@@ -273,10 +275,10 @@ class WorkspaceConversationNavigationRenderTest {
     private class Fixture(includeAInList: Boolean = false) {
         var snapshot by mutableStateOf(ChatSnapshot(
             enabled = true, token = ChatToken(1, 1, CHAT_A.id), selected = CHAT_A,
-            items = if (includeAInList) listOf(CHAT_A, CHAT_B) else listOf(CHAT_B),
-            knownChats = listOf(CHAT_A, CHAT_B), listEnd = true, historyEnd = true,
-            messages = listOf(ChatMessage(101, CHAT_A.id, text = MESSAGE_A)),
-            search = ChatSearchState(recent = listOf(CHAT_B)),
+            items = if (includeAInList) persistentListOf(CHAT_A, CHAT_B) else persistentListOf(CHAT_B),
+            knownChats = persistentListOf(CHAT_A, CHAT_B), listEnd = true, historyEnd = true,
+            messages = persistentListOf(ChatMessage(101, CHAT_A.id, text = MESSAGE_A)),
+            search = ChatSearchState(recent = persistentListOf(CHAT_B)),
         ))
         val drafts = mutableStateMapOf(CHAT_A.id to TextFieldValue(DRAFT_A), CHAT_B.id to TextFieldValue(DRAFT_B))
         val selections = CopyOnWriteArrayList<Long>()
@@ -290,7 +292,7 @@ class WorkspaceConversationNavigationRenderTest {
 
         fun acknowledge(chat: ChatItem) = SwingUtilities.invokeAndWait {
             snapshot = snapshot.copy(token = snapshot.token.copy(selection = snapshot.token.selection + 1, chatId = chat.id),
-                selected = chat, messages = listOf(ChatMessage(201, chat.id, text = MESSAGE_B)))
+                selected = chat, messages = persistentListOf(ChatMessage(201, chat.id, text = MESSAGE_B)))
         }
 
         fun scene(dark: Boolean = false, density: Float = 1f, width: Int = 380) =

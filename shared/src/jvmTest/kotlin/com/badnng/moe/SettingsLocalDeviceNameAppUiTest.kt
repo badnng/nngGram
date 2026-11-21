@@ -51,8 +51,8 @@ class SettingsLocalDeviceNameAppUiTest {
                 proxy = ProxyStatus.DIRECT, settings = SettingsSnapshot(token = SettingsToken(17), enabled = true,
                     loaded = persistentSetOf(SettingsSection.PRIVACY), security = security),
                 chats = ChatSnapshot(enabled = true, token = ChatToken(17, 1, chat.id), selected = chat,
-                    account = AccountProfile(123, "Synthetic"), knownChats = listOf(chat), items = listOf(chat),
-                    messages = emptyList(), historyEnd = true, listEnd = true))
+                    account = AccountProfile(123, "Synthetic"), knownChats = persistentListOf(chat), items = persistentListOf(chat),
+                    messages = persistentListOf(), historyEnd = true, listEnd = true))
             val actions = SettingsActions(captureDeviceNameSecurityOwner = { token, target ->
                 { token == security.token && target.matchesDevice(security.sessions.single()) }
             })

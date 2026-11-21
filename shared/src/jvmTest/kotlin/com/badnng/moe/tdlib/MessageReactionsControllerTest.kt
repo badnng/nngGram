@@ -1,5 +1,7 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.persistentListOf
+
 import com.badnng.moe.chat.*
 import kotlin.test.*
 
@@ -33,7 +35,7 @@ class MessageReactionsControllerTest {
         val token = fixture.state.token
         fixture.controller.loadReactions(token, 2)
         fixture.controller.closeReactions(token)
-        fixture.session.options.single()(ChatResult(MessageReactionOptions(listOf("👍"), true)))
+        fixture.session.options.single()(ChatResult(MessageReactionOptions(persistentListOf("👍"), true)))
         fixture.flush()
         assertNull(fixture.state.reactionMessageId)
         assertNull(fixture.state.reactionOptions)
@@ -81,7 +83,7 @@ class MessageReactionsControllerTest {
         fixture.event(ChatEvent.NewMessage(ChatMessage(3, 1, text = "other")))
         fixture.controller.setReaction(fixture.state.token, 2, "👍", true)
         fixture.controller.loadReactions(fixture.state.token, 3)
-        fixture.session.options.single()(ChatResult(MessageReactionOptions(listOf("👍"), true)))
+        fixture.session.options.single()(ChatResult(MessageReactionOptions(persistentListOf("👍"), true)))
         fixture.flush()
         assertNull(fixture.state.reactionErrorMessageId)
         fixture.event(ChatEvent.Deleted(1, listOf(2), true))
@@ -98,7 +100,7 @@ class MessageReactionsControllerTest {
         fixture.message()
         val token = fixture.state.token
         fixture.controller.loadReactions(token, 2)
-        fixture.session.options.single()(ChatResult(MessageReactionOptions(listOf("👍"), true)))
+        fixture.session.options.single()(ChatResult(MessageReactionOptions(persistentListOf("👍"), true)))
         fixture.flush()
         fixture.controller.loadReactionVisual(token, ReactionKey("🔥"))
         assertTrue(fixture.session.visuals.isEmpty(), "An arbitrary UI key must not request native media.")
@@ -122,7 +124,7 @@ class MessageReactionsControllerTest {
         fixture.message()
         val token = fixture.state.token
         fixture.controller.loadReactions(token, 2)
-        fixture.session.options.single()(ChatResult(MessageReactionOptions(listOf("👍"), true)))
+        fixture.session.options.single()(ChatResult(MessageReactionOptions(persistentListOf("👍"), true)))
         fixture.flush()
         fixture.controller.loadReactionVisual(token, ReactionKey("👍"))
         fixture.controller.closeReactions(token)
@@ -146,7 +148,7 @@ class MessageReactionsControllerTest {
     @Test fun inlineCustomEmojiArtworkMustComeFromAValidCurrentNativeEntity() {
         val fixture = Fixture()
         val key = ReactionKey(customEmojiId = 42)
-        fixture.event(ChatEvent.NewMessage(ChatMessage(2, 1, text = "a😀b", entities = listOf(
+        fixture.event(ChatEvent.NewMessage(ChatMessage(2, 1, text = "a😀b", entities = persistentListOf(
             MessageEntity(1, 2, MessageEntityKind.CUSTOM_EMOJI, id = 42),
             MessageEntity(2, 1, MessageEntityKind.CUSTOM_EMOJI, id = 43),
         ))))
@@ -169,7 +171,7 @@ class MessageReactionsControllerTest {
     @Test fun removingAnInlineEmojiEntityRejectsItsOutstandingArtwork() {
         val fixture = Fixture()
         val key = ReactionKey(customEmojiId = 42)
-        fixture.event(ChatEvent.NewMessage(ChatMessage(2, 1, text = "😀", entities = listOf(
+        fixture.event(ChatEvent.NewMessage(ChatMessage(2, 1, text = "😀", entities = persistentListOf(
             MessageEntity(0, 2, MessageEntityKind.CUSTOM_EMOJI, id = 42),
         ))))
         fixture.controller.loadReactionVisual(fixture.state.token, key)
@@ -183,7 +185,7 @@ class MessageReactionsControllerTest {
     @Test fun changingChatsRejectsInlineEmojiArtworkFromTheOldSelection() {
         val fixture = Fixture()
         val key = ReactionKey(customEmojiId = 42)
-        fixture.event(ChatEvent.NewMessage(ChatMessage(2, 1, text = "😀", entities = listOf(
+        fixture.event(ChatEvent.NewMessage(ChatMessage(2, 1, text = "😀", entities = persistentListOf(
             MessageEntity(0, 2, MessageEntityKind.CUSTOM_EMOJI, id = 42),
         ))))
         val token = fixture.state.token
@@ -229,13 +231,13 @@ class MessageReactionsControllerTest {
         fixture.event(ChatEvent.ReactionAvailabilityChanged(1))
         fixture.event(ChatEvent.ReactionAvailabilityChanged(1))
         assertEquals(1, fixture.session.options.size)
-        fixture.session.options[0](ChatResult(MessageReactionOptions(listOf("👍"), true)))
+        fixture.session.options[0](ChatResult(MessageReactionOptions(persistentListOf("👍"), true)))
         fixture.flush()
         assertEquals(2, fixture.session.options.size)
-        assertEquals(listOf("👍"), fixture.state.reactionOptions?.emojis)
-        fixture.session.options[1](ChatResult(MessageReactionOptions(listOf("🔥"), true)))
+        assertEquals<List<String>?>(listOf("👍"), fixture.state.reactionOptions?.emojis)
+        fixture.session.options[1](ChatResult(MessageReactionOptions(persistentListOf("🔥"), true)))
         fixture.flush()
-        assertEquals(listOf("🔥"), fixture.state.reactionOptions?.emojis)
+        assertEquals<List<String>?>(listOf("🔥"), fixture.state.reactionOptions?.emojis)
         fixture.event(ChatEvent.ReactionAvailabilityChanged(99))
         assertEquals(2, fixture.session.options.size, "Updates for other chats cannot replace the current options.")
     }
@@ -249,7 +251,7 @@ class MessageReactionsControllerTest {
         fixture.event(ChatEvent.NewChat(ChatItem(13, "basic", basicGroupId = 113, isJoinedGroup = true)))
         val token = fixture.state.token
         fixture.controller.loadReactions(token, 2)
-        fixture.session.options.single()(ChatResult(MessageReactionOptions(listOf("👍"), true, allowCustomEmoji = false)))
+        fixture.session.options.single()(ChatResult(MessageReactionOptions(persistentListOf("👍"), true, allowCustomEmoji = false)))
         fixture.flush()
         for (id in listOf(1L, 11L, 12L, 13L, 999L)) fixture.controller.loadReactionGroupPack(token, id)
         assertTrue(fixture.session.groupPacks.isEmpty())

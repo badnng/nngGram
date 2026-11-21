@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -150,7 +152,7 @@ class MediaSpoilerRenderTest {
             visible.value = true
             scene.settledFrame()
             assertEquals(listOf(2), downloads)
-            snapshot.value = snapshot.value.copy(fileErrors = mapOf(2 to ChatError.REQUEST_FAILED))
+            snapshot.value = snapshot.value.copy(fileErrors = persistentMapOf(2 to ChatError.REQUEST_FAILED))
             visible.value = false
             scene.settledFrame()
             visible.value = true

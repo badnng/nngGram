@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import com.badnng.moe.chat.*
 import com.badnng.moe.media.*
 import kotlinx.coroutines.runBlocking
@@ -7,7 +11,7 @@ import kotlin.test.*
 
 class ClipboardMessageCopyTest {
     private fun snapshot() = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 100), selected = ChatItem(100, "synthetic"),
-        messages = listOf(ChatMessage(10, 100, kind = MessageKind.PHOTO, canBeSaved = true,
+        messages = persistentListOf(ChatMessage(10, 100, kind = MessageKind.PHOTO, canBeSaved = true,
             media = MessageMedia(MediaFile(70, localPath = "synthetic-native.png", downloaded = true)))))
 
     @Test fun explicitCopiesUseNativeSavePermissionAndOnlyWriteTheChosenClipboardFormat() = runBlocking {
@@ -22,7 +26,7 @@ class ClipboardMessageCopyTest {
 
     @Test fun protectedOrUnsavableMessagesAndLateSourceChangesNeverOverwriteTheClipboard() = runBlocking {
         for (state in listOf(snapshot().copy(selected = ChatItem(100, "synthetic", hasProtectedContent = true)),
-            snapshot().let { it.copy(messages = it.messages.map { message -> message.copy(canBeSaved = false) }) })) {
+            snapshot().let { it.copy(messages = it.messages.map { message -> message.copy(canBeSaved = false) }.toPersistentList()) })) {
             assertNull(clipboardMessageSource(state, 10))
         }
         var state = snapshot()

@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.chat.MessageMedia
 import com.badnng.moe.chat.StickerItem
@@ -22,7 +24,7 @@ class StickerPickerSlotCountTest {
     fun aRealNativeListOwnsItsCountIncludingEmptyAndRefreshingSections() {
         val item = StickerItem(10, 11, "🙂", MessageMedia(MediaFile(10)))
         assertEquals(1, stickerSectionSlotCount(StickerSection(11, "Native pack", loaded = true), 200, 5))
-        assertEquals(2, stickerSectionSlotCount(StickerSection(11, "Native pack", listOf(item, item.copy(id = 11)),
+        assertEquals(2, stickerSectionSlotCount(StickerSection(11, "Native pack", persistentListOf(item, item.copy(id = 11)),
             loaded = true, loading = true), 200, 5))
     }
 }

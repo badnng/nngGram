@@ -1,5 +1,8 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -165,8 +168,8 @@ class StickerMessagePlaceholderRenderTest {
 
     private fun snapshot(media: MessageMedia) = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10),
         selected = ChatItem(10, "Synthetic native outline"),
-        messages = listOf(ChatMessage(1, 10, kind = MessageKind.STICKER, media = media)),
-        stickerOutlines = mapOf(media.file.id to StickerOutline("M128 0 L256 64 L128 128 L0 64 Z", 256, 128)))
+        messages = persistentListOf(ChatMessage(1, 10, kind = MessageKind.STICKER, media = media)),
+        stickerOutlines = persistentMapOf(media.file.id to StickerOutline("M128 0 L256 64 L128 128 L0 64 Z", 256, 128)))
 
     private fun scene(mode: ColorSchemeMode, density: Float, content: @androidx.compose.runtime.Composable () -> Unit) =
         ComposePixelScene((280 * density).roundToInt(), (180 * density).roundToInt()) {

@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -64,11 +66,11 @@ class MessageActionsReactionRenderTest {
         val message = ChatMessage(100, 10, text = if (shortNearBottom) "" else "合成消息，只用于菜单回归")
         val token = ChatToken(1, 1, message.chatId)
         var snapshot by mutableStateOf(ChatSnapshot(enabled = true, token = token,
-            selected = ChatItem(message.chatId, "合成聊天", hasProtectedContent = shortNearBottom), messages = listOf(message),
+            selected = ChatItem(message.chatId, "合成聊天", hasProtectedContent = shortNearBottom), messages = persistentListOf(message),
             actionsMessageId = message.id, messageActions = MessageActions(canForward = !shortNearBottom),
             reactionMessageId = message.id,
             reactionOptions = MessageReactionOptions(
-                listOf("👍", "❤️", "😂", "🔥", "🎉", "🤔", "😍", "👏", "🙏", "👀", "💯", "🤝"), canAdd = true)))
+                persistentListOf("👍", "❤️", "😂", "🔥", "🎉", "🤔", "😍", "👏", "🙏", "👀", "💯", "🤝"), canAdd = true)))
         var expanded by mutableStateOf(false)
         var reactionLoads = 0
         var actionReloads = 0

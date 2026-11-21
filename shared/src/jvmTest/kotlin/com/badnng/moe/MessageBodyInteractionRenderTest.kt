@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,8 +61,8 @@ class MessageBodyInteractionRenderTest {
                 scene.click(scene.button("取消"))
                 scene.settledFrame()
                 fixture.renderedMessage = fixture.message.copy(text = URL,
-                    entities = listOf(MessageEntity(0, URL.length, MessageEntityKind.URL)))
-                fixture.snapshot = fixture.snapshot.copy(messages = listOf(fixture.renderedMessage))
+                    entities = persistentListOf(MessageEntity(0, URL.length, MessageEntityKind.URL)))
+                fixture.snapshot = fixture.snapshot.copy(messages = persistentListOf(fixture.renderedMessage))
                 scene.settledFrame()
                 scene.click(scene.text(URL))
                 scene.settledFrame()
@@ -79,10 +81,10 @@ class MessageBodyInteractionRenderTest {
                 scene.settledFrame()
                 val confirm = scene.button("打开链接")
                 when (reason) {
-                    "delete" -> fixture.snapshot = fixture.snapshot.copy(messages = emptyList())
+                    "delete" -> fixture.snapshot = fixture.snapshot.copy(messages = persistentListOf())
                     "selection" -> fixture.snapshot = fixture.snapshot.copy(token = fixture.snapshot.token.copy(selection = 2))
-                    "entity" -> fixture.snapshot = fixture.snapshot.copy(messages = listOf(fixture.message.copy(
-                        entities = listOf(fixture.message.entities.single().copy(value = "https://example.org/edited")))))
+                    "entity" -> fixture.snapshot = fixture.snapshot.copy(messages = persistentListOf(fixture.message.copy(
+                        entities = persistentListOf(fixture.message.entities.single().copy(value = "https://example.org/edited")))))
                     "page" -> fixture.interactive = false
                     "unmount" -> fixture.mounted = false // The captured native snapshot intentionally stays valid.
                 }
@@ -104,10 +106,10 @@ class MessageBodyInteractionRenderTest {
 
     private class Fixture(mode: ColorSchemeMode, density: Float) {
         val message = ChatMessage(10, 1, text = BODY,
-            entities = listOf(MessageEntity(0, BODY.length, MessageEntityKind.TEXT_URL, URL)), canBeSaved = true)
+            entities = persistentListOf(MessageEntity(0, BODY.length, MessageEntityKind.TEXT_URL, URL)), canBeSaved = true)
         var renderedMessage by mutableStateOf(message)
         var snapshot by mutableStateOf(ChatSnapshot(enabled = true, token = ChatToken(1, 1, 1),
-            selected = ChatItem(1, "synthetic"), messages = listOf(message)))
+            selected = ChatItem(1, "synthetic"), messages = persistentListOf(message)))
         var interactive by mutableStateOf(true)
         var mounted by mutableStateOf(true)
         var control by mutableStateOf(false)

@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
 import com.badnng.moe.chat.*
 import kotlin.test.*
 
@@ -76,5 +78,5 @@ class IncomingAnimationTrackerTest {
 
     private fun ready() = IncomingAnimationTracker().also { it.update(state(), true, true) }
     private fun message(id: Long, arrival: Long? = null) = ChatMessage(id, 10, incomingAnimationId = arrival)
-    private fun state(vararg messages: ChatMessage) = ChatSnapshot(token = ChatToken(1, 1, 10), messages = messages.toList())
+    private fun state(vararg messages: ChatMessage) = ChatSnapshot(token = ChatToken(1, 1, 10), messages = messages.toPersistentList())
 }

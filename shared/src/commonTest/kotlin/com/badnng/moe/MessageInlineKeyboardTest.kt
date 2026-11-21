@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import com.badnng.moe.chat.*
 import com.badnng.moe.chat.MessageInlineKeyboard as Keyboard
 import kotlin.test.*
@@ -11,7 +13,7 @@ class MessageInlineKeyboardTest {
     )))
     private val token = ChatToken(3, 7, 1)
     private val message = ChatMessage(10, 1, inlineKeyboard = keyboard)
-    private val snapshot = ChatSnapshot(enabled = true, token = token, selected = ChatItem(1, "synthetic"), messages = listOf(message))
+    private val snapshot = ChatSnapshot(enabled = true, token = token, selected = ChatItem(1, "synthetic"), messages = persistentListOf(message))
     private val click = MessageInlineButtonClick(1, 10, 0, 1, keyboard)
 
     @Test fun nativeColumnsResolveTheirOwnTarget() {
@@ -26,11 +28,11 @@ class MessageInlineKeyboardTest {
         assertNull(inlineMessageButtonUrl(snapshot.copy(enabled = false), token, click, true))
         assertNull(inlineMessageButtonUrl(snapshot.copy(token = token.copy(selection = 8)), token, click, true))
         assertNull(inlineMessageButtonUrl(snapshot.copy(selected = ChatItem(2, "other")), token, click, true))
-        assertNull(inlineMessageButtonUrl(snapshot.copy(messages = emptyList()), token, click, true))
-        assertNull(inlineMessageButtonUrl(snapshot.copy(messages = listOf(message.copy(inlineKeyboard = null))), token, click, true))
+        assertNull(inlineMessageButtonUrl(snapshot.copy(messages = persistentListOf()), token, click, true))
+        assertNull(inlineMessageButtonUrl(snapshot.copy(messages = persistentListOf(message.copy(inlineKeyboard = null))), token, click, true))
         val edited = Keyboard(listOf(listOf(MessageInlineButton("new", MessageInlineButtonKind.URL, "https://example.org/new"))))
-        assertNull(inlineMessageButtonUrl(snapshot.copy(messages = listOf(message.copy(inlineKeyboard = edited))), token, click.copy(column = 0), true))
-        assertNull(inlineMessageButtonUrl(snapshot.copy(messages = listOf(message.copy(delivery = MessageDelivery.PENDING))), token, click, true))
+        assertNull(inlineMessageButtonUrl(snapshot.copy(messages = persistentListOf(message.copy(inlineKeyboard = edited))), token, click.copy(column = 0), true))
+        assertNull(inlineMessageButtonUrl(snapshot.copy(messages = persistentListOf(message.copy(delivery = MessageDelivery.PENDING))), token, click, true))
     }
 
     @Test fun onlyExplicitNetworkUrlActionsAreExecutable() {

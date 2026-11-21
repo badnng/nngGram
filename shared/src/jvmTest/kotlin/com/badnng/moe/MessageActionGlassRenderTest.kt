@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -125,9 +127,9 @@ class MessageActionGlassRenderTest {
     private class Fixture(val mode: ColorSchemeMode, val density: Float) {
         private val message = ChatMessage(101, 10, senderId = 20, text = SOURCE_TEXT, canBeSaved = true)
         private val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10),
-            selected = ChatItem(10, "Synthetic glass group", basicGroupId = 7), messages = listOf(message),
+            selected = ChatItem(10, "Synthetic glass group", basicGroupId = 7), messages = persistentListOf(message),
             actionsMessageId = message.id, messageActions = MessageActions(canForward = true),
-            reactionMessageId = message.id, reactionOptions = MessageReactionOptions(listOf("👍", "❤️"), canAdd = true))
+            reactionMessageId = message.id, reactionOptions = MessageReactionOptions(persistentListOf("👍", "❤️"), canAdd = true))
         var phase by mutableStateOf(0)
         var expanded by mutableStateOf(false)
         var interactive by mutableStateOf(true)

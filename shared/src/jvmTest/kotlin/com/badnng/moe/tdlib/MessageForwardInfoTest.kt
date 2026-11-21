@@ -1,5 +1,7 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import com.badnng.moe.chat.*
 import org.drinkless.tdlib.TdApi
 import kotlin.test.*
@@ -192,7 +194,7 @@ class MessageForwardInfoTest {
         val models = listOf(info, info.origin, info.source, MessageImportInfo("private imported sender"),
             MessageForwardOrigin.HiddenUser("private hidden sender"), ForwardSourceIdentity.User(998877),
             ChatMessage(1, 10, forwardInfo = info, importInfo = MessageImportInfo("private")),
-            ChatSnapshot(forwardSourceNames = mapOf(ForwardSourceIdentity.User(998877) to "private name")))
+            ChatSnapshot(forwardSourceNames = persistentMapOf(ForwardSourceIdentity.User(998877) to "private name")))
         val printed = models.joinToString()
         assertFalse(printed.contains("private"))
         assertFalse(printed.contains("123456"))

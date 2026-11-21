@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -136,7 +138,7 @@ class MenuBackdropExternalMotionRenderTest {
             val anchor = mutableStateOf(Rect(650 * density, 586 * density, 682 * density, 618 * density))
             val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 1),
                 selected = ChatItem(1, "Synthetic sticker motion"),
-                stickerSections = listOf(StickerSection(null, "最近", emptyList(), loaded = true)))
+                stickerSections = persistentListOf(StickerSection(null, "最近", persistentListOf(), loaded = true)))
             ComposePixelScene((760 * density).roundToInt(), (660 * density).roundToInt()) {
                 Theme(density, mode) {
                     val backdrop = assertNotNull(rememberChatBackdrop())

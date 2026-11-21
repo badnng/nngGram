@@ -1,5 +1,7 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.toPersistentList
+
 import com.badnng.moe.chat.*
 import org.drinkless.tdlib.TdApi
 
@@ -54,7 +56,7 @@ internal fun mapRichText(value: TdApi.FormattedText?): RichMessageText {
         }
         MessageEntity(entity.offset, entity.length, kind, target, id)
     }
-    return RichMessageText(text, entities).let { it.copy(entities = it.validEntities()) }
+    return RichMessageText(text, entities.toPersistentList()).let { it.copy(entities = it.validEntities().toPersistentList()) }
 }
 
 internal fun RichMessageText.toNative(): TdApi.FormattedText {

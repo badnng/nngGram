@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -78,11 +80,11 @@ class MessageInlineKeyboardRenderTest {
                 scene.settledFrame()
                 val confirm = scene.button("打开链接")
                 when (change) {
-                    "delete" -> fixture.snapshot = fixture.snapshot.copy(messages = emptyList())
+                    "delete" -> fixture.snapshot = fixture.snapshot.copy(messages = persistentListOf())
                     "selection" -> fixture.snapshot = fixture.snapshot.copy(token = fixture.snapshot.token.copy(selection = 2, chatId = 2), selected = ChatItem(2, "other"))
                     "markup" -> {
                         fixture.renderedMessage = fixture.message.copy(inlineKeyboard = null)
-                        fixture.snapshot = fixture.snapshot.copy(messages = listOf(fixture.renderedMessage))
+                        fixture.snapshot = fixture.snapshot.copy(messages = persistentListOf(fixture.renderedMessage))
                     }
                     "page" -> fixture.interactive = false
                 }
@@ -114,8 +116,8 @@ class MessageInlineKeyboardRenderTest {
                 val confirm = scene.button("打开链接")
                 assertTrue(fixture.backdrop.hasMountedMenus)
                 fixture.mounted = false
-                fixture.snapshot = if (reason == "delete") fixture.snapshot.copy(messages = emptyList()) else
-                    fixture.snapshot.copy(token = fixture.snapshot.token.copy(selection = 2, chatId = 2), selected = ChatItem(2, "other"), messages = emptyList())
+                fixture.snapshot = if (reason == "delete") fixture.snapshot.copy(messages = persistentListOf()) else
+                    fixture.snapshot.copy(token = fixture.snapshot.token.copy(selection = 2, chatId = 2), selected = ChatItem(2, "other"), messages = persistentListOf())
                 scene.click(confirm)
                 scene.settledFrame()
                 assertTrue(fixture.opened.isEmpty(), "The disposed $reason message must not authorize its retained native dialog.")
@@ -172,7 +174,7 @@ class MessageInlineKeyboardRenderTest {
         val message = ChatMessage(10, 1, text = "synthetic build", inlineKeyboard = keyboard)
         var renderedMessage by mutableStateOf(message)
         var snapshot by mutableStateOf(ChatSnapshot(enabled = true, token = ChatToken(1, 1, 1),
-            selected = ChatItem(1, "synthetic"), messages = listOf(message)))
+            selected = ChatItem(1, "synthetic"), messages = persistentListOf(message)))
         var interactive by mutableStateOf(true)
         var mounted by mutableStateOf(true)
         val opened = mutableListOf<String>()

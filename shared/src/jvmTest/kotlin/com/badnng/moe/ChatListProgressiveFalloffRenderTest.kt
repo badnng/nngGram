@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -39,8 +43,8 @@ class ChatListProgressiveFalloffRenderTest {
             check(ImageIO.write(image, "png", path.toFile()))
             val photo = MediaFile(701, downloaded = true, localPath = path.toString())
             val chats = (1L..30L).map { ChatItem(it, "渐变采样-$it", order = 100 - it, avatar = photo) }
-            val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 0, null), items = chats,
-                knownChats = chats, listEnd = true, mediaFiles = mapOf(photo.id to photo))
+            val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 0, null), items = chats.toPersistentList(),
+                knownChats = chats.toPersistentList(), listEnd = true, mediaFiles = persistentMapOf(photo.id to photo))
             for ((density, dark, width) in listOf(
                 Triple(1f, false, 354), Triple(1f, true, 240),
                 Triple(1.25f, false, 240), Triple(1.25f, true, 354),

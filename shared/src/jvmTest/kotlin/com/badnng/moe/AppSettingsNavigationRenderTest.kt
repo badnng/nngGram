@@ -1,5 +1,11 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentMap
+
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.Column
@@ -85,8 +91,8 @@ class AppSettingsNavigationRenderTest {
             scene.settledFrame()
             assertNotNull(scene.description("返回聊天"), "An outcome alone must not draw the old conversation as the target.")
             val support = ChatItem(92_001, "Synthetic native support", privateUserId = 92_002)
-            fixture.updateChats { it.copy(token = target, selected = support, messages = emptyList(),
-                items = listOf(fixture.selected) + it.items, knownChats = it.knownChats + support) }
+            fixture.updateChats { it.copy(token = target, selected = support, messages = persistentListOf(),
+                items = (listOf(fixture.selected) + it.items).toPersistentList(), knownChats = (it.knownChats + support).toPersistentList()) }
             scene.settledFrame()
             assertTrue(scene.descriptions("返回聊天").isEmpty())
             assertEquals("", scene.composerText())
@@ -363,7 +369,7 @@ class AppSettingsNavigationRenderTest {
             assertTrue(fixture.visibility.any { !it.active && it.ids.isEmpty() },
                 "App's departing timeline must revoke its native visible/read ownership.")
             scene.click(staleCell)
-            fixture.updateChats { it.copy(senderNames = it.senderNames + (900L to "Unrelated synthetic sender")) }
+            fixture.updateChats { it.copy(senderNames = (it.senderNames + (900L to "Unrelated synthetic sender")).toPersistentMap()) }
             scene.advanceWallClock(420)
             assertTrue(fixture.visibility.none { it.active && it.ids.isNotEmpty() })
             assertTrue(fixture.stickersSent.isEmpty(), "A stale native popup coordinate must never send from settings.")
@@ -390,9 +396,9 @@ class AppSettingsNavigationRenderTest {
             settings = SettingsSnapshot(token = SettingsToken(17), enabled = true, loaded = persistentSetOf(SettingsSection.PROFILE),
                 profile = SettingsProfile(SELF_ID, FIRST_NAME, "Profile", "synthetic_profile", "Synthetic biography", "15550001111")),
             chats = ChatSnapshot(enabled = true, token = ChatToken(17, 1, selected.id), selected = selected,
-                account = AccountProfile(SELF_ID, "$FIRST_NAME Profile"), items = chats,
-                knownChats = listOf(selected) + chats, messages = messages, historyEnd = true, listEnd = true,
-                stickers = listOf(StickerItem(501, 601, "🙂",
+                account = AccountProfile(SELF_ID, "$FIRST_NAME Profile"), items = chats.toPersistentList(),
+                knownChats = (listOf(selected) + chats).toPersistentList(), messages = messages.toPersistentList(), historyEnd = true, listEnd = true,
+                stickers = persistentListOf(StickerItem(501, 601, "🙂",
                     MessageMedia(MediaFile(701, canDownload = false), format = MediaFormat.WEBP))))))
         val anchors = CopyOnWriteArrayList<Long>()
         val restores = CopyOnWriteArrayList<Long>()
@@ -425,7 +431,7 @@ class AppSettingsNavigationRenderTest {
             search = { _, query, _ ->
                 searches += query
                 updateChats { it.copy(search = ChatSearchState(query = query,
-                    chats = if (query.text.isBlank()) emptyList() else searchResults, revision = it.search.revision + 1)) }
+                    chats = (if (query.text.isBlank()) emptyList() else searchResults).toPersistentList(), revision = it.search.revision + 1)) }
             },
             sendSticker = { _, sticker -> stickersSent += sticker.id },
         )
@@ -458,7 +464,7 @@ class AppSettingsNavigationRenderTest {
                     onSelectChat = { _, id -> if (supportMode) { selections += id; updateChats { state ->
                         state.copy(token = ChatToken(17, state.token.selection + 1, id),
                             selected = state.knownChats.firstOrNull { it.id == id },
-                            messages = if (id == selected.id) messages else emptyList())
+                            messages = (if (id == selected.id) messages else emptyList()).toPersistentList())
                     } } },
                     onStop = { stops++ }, onExit = { exits++ },
                     onSendText = { token, _, _ -> sent += token })

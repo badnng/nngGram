@@ -1,5 +1,8 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toPersistentList
+
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -123,9 +126,9 @@ class ChatListDensityRenderTest {
         val heightPixels = (700f * density).roundToInt()
         val chats = (1L..30L).map { id -> ChatItem(id, "Synthetic chat $id", order = 100 - id,
             unreadCount = if (id == 1L) 1000 else 0,
-            lastMessage = ChatMessage(id, id, date = 1_700_000_000, text = "Synthetic preview $id")) }
+            lastMessage = ChatMessage(id, id, date = 1_700_000_000, text = "Synthetic preview $id")) }.toPersistentList()
         val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 0, null), items = chats,
-            knownChats = chats, selected = chats.first(), folders = listOf(ChatFolderInfo(1, "Work")), listEnd = true)
+            knownChats = chats, selected = chats.first(), folders = persistentListOf(ChatFolderInfo(1, "Work")), listEnd = true)
         val state = ChatListPaneState(ChatListRef())
 
         fun scene() = ComposePixelScene((width * density).roundToInt(), heightPixels) {

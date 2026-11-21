@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -141,10 +143,10 @@ class AppLocalLockOwnershipTest {
             proxy = ProxyStatus.DIRECT,
             localLock = LocalLockSnapshot(phase = LocalLockPhase.UNLOCKED, enabled = true, canLockNow = true, epoch = 1),
             chats = ChatSnapshot(enabled = true, token = ChatToken(17, 1, selected.id), selected = selected,
-                account = AccountProfile(1, "Synthetic account"), items = listOf(selected), knownChats = listOf(selected),
-                messages = listOf(ChatMessage(1, selected.id, senderId = 2, text = "Sensitive synthetic message")),
+                account = AccountProfile(1, "Synthetic account"), items = persistentListOf(selected), knownChats = persistentListOf(selected),
+                messages = persistentListOf(ChatMessage(1, selected.id, senderId = 2, text = "Sensitive synthetic message")),
                 historyEnd = true, listEnd = true,
-                stickers = listOf(StickerItem(501, 601, "🙂",
+                stickers = persistentListOf(StickerItem(501, 601, "🙂",
                     MessageMedia(MediaFile(701, canDownload = false), format = MediaFormat.WEBP)))),
         ))
         val sent = mutableListOf<Pair<String, Long>>()

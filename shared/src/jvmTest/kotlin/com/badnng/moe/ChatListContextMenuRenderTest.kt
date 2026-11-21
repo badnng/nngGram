@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,7 +55,7 @@ class ChatListContextMenuRenderTest {
         val fixture = "$widthDp/$density/$mode"
         val rows = (0..8).map { ChatItem(it + 1L, "合成背景第${it}行", order = 100L - it) }
         val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 0, null),
-            account = AccountProfile(900001, "合成账号"), items = rows, knownChats = rows, listEnd = true)
+            account = AccountProfile(900001, "合成账号"), items = rows.toPersistentList(), knownChats = rows.toPersistentList(), listEnd = true)
         var menuFill = 0
         var selectedChats = 0
         var dispatched: ChatListAction? = null
@@ -147,8 +151,8 @@ class ChatListContextMenuRenderTest {
                 val rows = (0..29).map { index -> ChatItem(index + 1L, "合成照片会话 $index", order = 100L - index,
                     avatar = file) }
                 val snapshot = mutableStateOf(ChatSnapshot(enabled = true, token = ChatToken(1, 0, null),
-                    account = AccountProfile(900001, "合成账号"), items = rows, knownChats = rows,
-                    listEnd = true, mediaFiles = mapOf(file.id to file)))
+                    account = AccountProfile(900001, "合成账号"), items = rows.toPersistentList(), knownChats = rows.toPersistentList(),
+                    listEnd = true, mediaFiles = persistentMapOf(file.id to file)))
                 var downloads = 0
                 ComposePixelScene((380 * density).roundToInt(), (840 * density).roundToInt()) {
                     val controller = remember { ThemeController(ColorSchemeMode.Light) }
@@ -209,8 +213,8 @@ class ChatListContextMenuRenderTest {
                             avatar.right - 5f * density, avatar.bottom - 5f * density), density,
                         "The original decoded photo must survive after its source file was deleted.")
                     assertEquals(0, downloads, "Raising a downloaded avatar must not request another native download.")
-                    snapshot.value = snapshot.value.copy(items = rows.filterNot { it.id == targetChat.id },
-                        knownChats = rows.filterNot { it.id == targetChat.id })
+                    snapshot.value = snapshot.value.copy(items = rows.filterNot { it.id == targetChat.id }.toPersistentList(),
+                        knownChats = rows.filterNot { it.id == targetChat.id }.toPersistentList())
                     val removed = scene.settledFrame()
                     assertTrue(scene.menuBounds().isEmpty() && scene.descriptionBounds("会话卡片").isEmpty(),
                         "Removing the source row must dispose both its card and actions.")

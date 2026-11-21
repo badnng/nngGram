@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,7 +63,7 @@ class MediaLoadingRenderTest {
                 val later = scene.settledFrame(3)
                 assertTrue(differs(loading, later, ring), "The Miuix loading arc must animate above the real source.")
 
-                snapshot.value = snapshot.value.copy(mediaFiles = mapOf(1 to pending.copy(
+                snapshot.value = snapshot.value.copy(mediaFiles = persistentMapOf(1 to pending.copy(
                     localPath = full.toString(), downloaded = true, downloading = false)))
                 repeat(8) {
                     val frame = scene.settledFrame(1, 16)
@@ -81,7 +83,7 @@ class MediaLoadingRenderTest {
                     "Like PhotoMessageContent, an inline photo routes its message identity through AUTO visibility rather than a generic ARTWORK download.")
                 export(ready, "photo-ready-${theme(dark)}-$density")
 
-                snapshot.value = snapshot.value.copy(mediaFiles = emptyMap(), fileErrors = mapOf(1 to ChatError.REQUEST_FAILED))
+                snapshot.value = snapshot.value.copy(mediaFiles = persistentMapOf(), fileErrors = persistentMapOf(1 to ChatError.REQUEST_FAILED))
                 scene.settledFrame(3)
                 assertTrue(scene.descriptions("图片加载中").isEmpty(), "A native failure must stop the spinner.")
                 assertTrue(scene.unmergedSemanticsBounds {
@@ -183,15 +185,15 @@ class MediaLoadingRenderTest {
             scene.settledFrame(3)
             assertEquals(listOf(2), requests.map { it.second })
             repeat(3) {
-                snapshot.value = snapshot.value.copy(mediaFiles = mapOf(2 to source.thumbnail!!.copy(downloading = it % 2 == 0)))
+                snapshot.value = snapshot.value.copy(mediaFiles = persistentMapOf(2 to source.thumbnail!!.copy(downloading = it % 2 == 0)))
                 scene.settledFrame(2)
             }
             assertEquals(1, requests.size, "Unrelated/native progress updates must not restart thumbnail requests.")
-            snapshot.value = snapshot.value.copy(token = ChatToken(1, 2, 11), mediaFiles = emptyMap(),
-                fileErrors = mapOf(2 to ChatError.REQUEST_FAILED))
+            snapshot.value = snapshot.value.copy(token = ChatToken(1, 2, 11), mediaFiles = persistentMapOf(),
+                fileErrors = persistentMapOf(2 to ChatError.REQUEST_FAILED))
             scene.settledFrame(2)
             assertEquals(1, requests.size, "A failed native thumbnail must not idle-retry in another owner.")
-            snapshot.value = snapshot.value.copy(fileErrors = emptyMap())
+            snapshot.value = snapshot.value.copy(fileErrors = persistentMapOf())
             scene.settledFrame(3)
             assertEquals(listOf(2, 2), requests.map { it.second })
             assertNotEquals(requests[0].first, requests[1].first)

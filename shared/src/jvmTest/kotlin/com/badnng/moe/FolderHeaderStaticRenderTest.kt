@@ -1,5 +1,10 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -45,10 +50,10 @@ class FolderHeaderStaticRenderTest {
             val target = chats(200, "目标")
             var snapshot by mutableStateOf(ChatSnapshot(
                 enabled = true, token = ChatToken(1, 0, null), activeList = ChatListRef(1),
-                folders = listOf(ChatFolderInfo(1, "My Github"), ChatFolderInfo(2, "科技")),
-                items = source, knownChats = source + target, listEnd = true,
+                folders = persistentListOf(ChatFolderInfo(1, "My Github"), ChatFolderInfo(2, "科技")),
+                items = source.toPersistentList(), knownChats = (source + target).toPersistentList(), listEnd = true,
                 account = AccountProfile(900001, "合成测试账号"),
-                unreadChats = mapOf(ChatListRef() to 125, ChatListRef(2) to 24),
+                unreadChats = persistentMapOf(ChatListRef() to 125, ChatListRef(2) to 24),
             ))
             val selectedLists = mutableListOf<ChatListRef>()
             val selectedChats = mutableListOf<Long>()
@@ -68,7 +73,7 @@ class FolderHeaderStaticRenderTest {
                             windowFocused = true,
                             features = ChatFeatureActions(selectList = { _, list ->
                                 selectedLists += list
-                                snapshot = snapshot.copy(activeList = list, items = if (list.folderId == 2) target else source)
+                                snapshot = snapshot.copy(activeList = list, items = (if (list.folderId == 2) target else source).toPersistentList())
                             }), darkTheme = dark, onDarkTheme = {}, persistUiPreferences = false)
                     }
                 }

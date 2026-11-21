@@ -1,5 +1,8 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+import kotlinx.collections.immutable.toPersistentMap
+
 import com.badnng.moe.chat.*
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Paint
@@ -105,13 +108,14 @@ internal class DesktopPreviewMediaIndex(
         val page = if (!more && current?.loaded == true) current else {
             val end = (offset + pageSize).coerceAtMost(matching.size)
             ChatMediaIndexState(chatId = chatId, category = category,
-                messages = ((if (more) current?.messages.orEmpty() else emptyList()) + matching.subList(offset, end)).distinctBy { it.id },
+                messages = ((if (more) current?.messages.orEmpty() else emptyList()) + matching.subList(offset, end))
+                    .distinctBy { it.id }.toPersistentList(),
                 totalCount = matching.size, nextOffset = if (end < matching.size) end.toString() else "",
                 loaded = true, revision = snapshot.mediaIndex.revision + 1,
-                counts = ChatMediaCategory.entries.associateWith { known[it].orEmpty().size })
+                counts = ChatMediaCategory.entries.associateWith { known[it].orEmpty().size }.toPersistentMap())
         }
         pages[category] = page
-        return snapshot.copy(mediaIndex = page, mediaFiles = snapshot.mediaFiles + files(page.messages))
+        return snapshot.copy(mediaIndex = page, mediaFiles = snapshot.mediaFiles.toPersistentMap().puttingAll(files(page.messages)))
     }
 
     fun open(snapshot: ChatSnapshot, token: ChatToken, messageId: Long): ChatSnapshot {
@@ -120,11 +124,11 @@ internal class DesktopPreviewMediaIndex(
             snapshot.mediaIndex.messages.none { it.id == messageId && it.chatId == chatId }) return snapshot
         val history = catalog[chatId].orEmpty().values.flatten().distinctBy { it.id }
         if (history.none { it.id == messageId && it.chatId == chatId }) return snapshot
-        return snapshot.copy(messages = (snapshot.messages + history).distinctBy { it.id }.sortedBy { it.id },
+        return snapshot.copy(messages = (snapshot.messages + history).distinctBy { it.id }.sortedBy { it.id }.toPersistentList(),
             jumpMessageId = messageId, jumpRevision = snapshot.jumpRevision + 1,
             historyLoading = false, historyError = null, historyEnd = true,
             historyHasNewer = false, newerLoading = false, newerError = null,
-            mediaFiles = snapshot.mediaFiles + files(history))
+            mediaFiles = snapshot.mediaFiles.toPersistentMap().puttingAll(files(history)))
     }
 
     private fun files(messages: List<ChatMessage>): Map<Int, MediaFile> = messages.flatMap {

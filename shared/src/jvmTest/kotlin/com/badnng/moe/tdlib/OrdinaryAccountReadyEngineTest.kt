@@ -1,5 +1,7 @@
 package com.badnng.moe.tdlib
 
+import kotlinx.collections.immutable.persistentMapOf
+
 import com.badnng.moe.chat.*
 import com.badnng.moe.notifications.FileNotificationSoundVolumeStore
 import com.badnng.moe.settings.*
@@ -1393,7 +1395,7 @@ class OrdinaryAccountReadyEngineTest {
         fun profileColorEdit(revision: Long) = SettingsProfileColorEdit(SettingsProfileColorPart.NAME,
             profileColorsData.values.name, SettingsProfileColorValue(2, -71), revision)
         fun policyNumber(value: Long) = SettingsStoragePolicyNumber(value, value, SettingsStoragePolicySource.EXPLICIT)
-        val supportTarget = TdSupportChat(700, ChatItem(900, "Synthetic support", privateUserId = 700, positions = emptyMap()))
+        val supportTarget = TdSupportChat(700, ChatItem(900, "Synthetic support", privateUserId = 700, positions = persistentMapOf()))
         val signupEnabled = ContactSignupValue(true, ContactSignupValueSource.EXPLICIT)
         val notificationPeer = NotificationExceptionPeer(
             chatId = 501, scope = NotificationScope.PRIVATE_CHATS, title = "Synthetic peer",

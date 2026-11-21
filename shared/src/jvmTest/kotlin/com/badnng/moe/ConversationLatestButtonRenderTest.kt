@@ -1,5 +1,9 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -228,12 +232,12 @@ class ConversationLatestButtonRenderTest {
     ) {
         private val chat = ChatItem(10, "Synthetic latest-button regression")
         var snapshot by mutableStateOf(ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10),
-            selected = chat, items = listOf(chat), historyEnd = true,
+            selected = chat, items = persistentListOf(chat), historyEnd = true,
             messages = (1L..80L).map { id ->
                 ChatMessage(id, 10, text = if (id == 80L && tallLatest)
                     (1..48).joinToString("\n") { "Tall latest synthetic row $it" }
                 else "Synthetic latest-button row $id")
-            }, jumpMessageId = jumpId, jumpRevision = if (jumpId == null) 0 else 1,
+            }.toPersistentList(), jumpMessageId = jumpId, jumpRevision = if (jumpId == null) 0 else 1,
             historyHasNewer = hasNewer, historyLoading = loading))
         var widthDp by mutableStateOf(900)
         var heightDp by mutableStateOf(700)
@@ -278,10 +282,10 @@ class ConversationLatestButtonRenderTest {
 
         fun appendIncoming(tall: Boolean = false) {
             val id = snapshot.messages.last().id + 1
-            snapshot = snapshot.copy(messages = snapshot.messages +
+            snapshot = snapshot.copy(messages = (snapshot.messages +
                 ChatMessage(id, 10, text = if (tall)
                     (1..48).joinToString("\n") { "Tall synthetic native arrival $id / $it" }
-                else "Synthetic native arrival $id", incomingAnimationId = id))
+                else "Synthetic native arrival $id", incomingAnimationId = id)).toPersistentList())
         }
 
         fun export(frame: ComposePixelFrame, stage: String) {

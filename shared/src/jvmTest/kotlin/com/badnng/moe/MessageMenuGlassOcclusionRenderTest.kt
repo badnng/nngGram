@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -188,9 +190,9 @@ class MessageMenuGlassOcclusionRenderTest {
                 text = "原生引用的第一行\n第二行也保留原始字形", senderId = 30, isQuote = true),
             canBeSaved = true)
         private val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10),
-            selected = ChatItem(10, "Synthetic glass clip group", basicGroupId = 7), messages = listOf(message),
+            selected = ChatItem(10, "Synthetic glass clip group", basicGroupId = 7), messages = persistentListOf(message),
             actionsMessageId = message.id, messageActions = MessageActions(canForward = true),
-            reactionMessageId = message.id, reactionOptions = MessageReactionOptions(listOf("👍"), canAdd = true))
+            reactionMessageId = message.id, reactionOptions = MessageReactionOptions(persistentListOf("👍"), canAdd = true))
 
         fun paintViewport() = Rect(PANE_LEFT * density, PANE_TOP * density,
             (PANE_LEFT + width) * density, (PANE_TOP + height) * density)

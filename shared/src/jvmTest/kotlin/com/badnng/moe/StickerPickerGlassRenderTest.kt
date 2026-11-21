@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.persistentListOf
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -179,7 +181,7 @@ class StickerPickerGlassRenderTest {
         val item = StickerItem(2, 3, "合成", MessageMedia(MediaFile(102)))
         return ChatSnapshot(enabled = true, token = ChatToken(1, 1, 1),
             selected = ChatItem(1, "合成贴纸玻璃测试"), historyEnd = true, listEnd = true,
-            stickers = listOf(item), stickerSections = listOf(StickerSection(null, "最近", listOf(item), loaded = true)))
+            stickers = persistentListOf(item), stickerSections = persistentListOf(StickerSection(null, "最近", persistentListOf(item), loaded = true)))
     }
 
     private fun glyphContrast(frame: ComposePixelFrame, bounds: Rect, density: Float): Int {

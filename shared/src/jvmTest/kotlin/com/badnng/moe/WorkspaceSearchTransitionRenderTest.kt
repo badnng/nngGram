@@ -1,5 +1,7 @@
 package com.badnng.moe
 
+import kotlinx.collections.immutable.toPersistentList
+
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Rect
@@ -21,7 +23,7 @@ class WorkspaceSearchTransitionRenderTest {
     @Test
     fun actualSearchAndBackProduceIntermediatePaintAndRetainTheClosingField() {
         val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 0, null),
-            items = (1..5).map { ChatItem(it.toLong(), "搜索过渡合成会话$it", order = 10L - it) }, listEnd = true)
+            items = ((1..5).map { ChatItem(it.toLong(), "搜索过渡合成会话$it", order = 10L - it) }).toPersistentList(), listEnd = true)
         ComposePixelScene(380, 650) {
             val controller = remember { ThemeController(ColorSchemeMode.Light) }
             val drafts = remember { mutableStateMapOf<Long, TextFieldValue>() }
