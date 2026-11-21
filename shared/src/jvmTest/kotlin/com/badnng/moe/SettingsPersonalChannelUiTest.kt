@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toPersistentList
 import kotlin.test.*
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.layout.DialogDefaults
@@ -160,12 +162,12 @@ class SettingsPersonalChannelUiTest {
             openPersonalChannels = { token, active ->
                 opens++; lease = active; openTokens += token
                 if (ignoreNextOpen) ignoreNextOpen = false
-                else extras = extras.copy(channelsOpened = true, channels = listOf(SettingsPersonalChannel(-1, "Native choice one", "native_one"),
+                else extras = extras.copy(channelsOpened = true, channels = persistentListOf(SettingsPersonalChannel(-1, "Native choice one", "native_one"),
                     SettingsPersonalChannel(-2, "Native choice two", "native_two")), channelsHasMore = true, channelsTotal = 3)
             },
-            closePersonalChannels = { closed++; extras = extras.copy(channelsOpened = false, channels = emptyList()) },
-            morePersonalChannels = { more++; extras = extras.copy(channels = extras.channels +
-                SettingsPersonalChannel(-3, "Next native choice", "native_three"), channelsHasMore = false) },
+            closePersonalChannels = { closed++; extras = extras.copy(channelsOpened = false, channels = persistentListOf()) },
+            morePersonalChannels = { more++; extras = extras.copy(channels = extras.channels.toPersistentList().adding(
+                SettingsPersonalChannel(-3, "Next native choice", "native_three")), channelsHasMore = false) },
             savePersonalChannel = { _, expected, desired -> saves += expected to desired
                 extras = extras.copy(busy = true, startedRevision = extras.startedRevision + 1, operation = SettingsProfileExtrasOperation.PERSONAL_CHANNEL) },
         )

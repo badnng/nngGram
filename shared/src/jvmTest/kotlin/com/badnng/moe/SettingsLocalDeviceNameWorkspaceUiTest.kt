@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.Dp
 import com.badnng.moe.chat.ChatSnapshot
 import com.badnng.moe.settings.*
 import com.badnng.moe.status.RuntimeSnapshot
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.SwingUtilities
@@ -69,9 +71,9 @@ class SettingsLocalDeviceNameWorkspaceUiTest {
         var attempts = 0
         private val token = SettingsSecurityToken(5, 7)
         private val security = SettingsSecuritySnapshot(token = token, section = SettingsSecuritySection.SESSIONS,
-            sessions = listOf(SettingsSession(0, true, "Native", "App", "1", "OS", "1", 5, "", "", 2)))
+            sessions = persistentListOf(SettingsSession(0, true, "Native", "App", "1", "OS", "1", 5, "", "", 2)))
         private val runtime = RuntimeSnapshot(configPath = "synthetic", generation = 5, settings = SettingsSnapshot(token = SettingsToken(5, 1),
-            enabled = true, loaded = setOf(SettingsSection.PRIVACY), security = security), chats = ChatSnapshot())
+            enabled = true, loaded = persistentSetOf(SettingsSection.PRIVACY), security = security), chats = ChatSnapshot())
         private val actions = SettingsActions(captureDeviceNameSecurityOwner = { owner, _ ->
             { owner == token && nativeOwner.get() }
         })

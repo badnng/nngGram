@@ -4,6 +4,7 @@ import com.badnng.moe.chat.ChatEvent
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.settings.*
 import com.badnng.moe.status.*
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -295,8 +296,8 @@ class SettingsProfilePhotoHistoryMediaEngineTest {
         fun completePage(ticket: Long = 71) {
             val variant = SettingsProfilePhotoVariant(ready.copy(localPath = null), 130, 130)
             pages.last()(SettingsResult(SettingsProfilePhotoHistoryPage(SettingsProfilePhotoIdentity(43, 91),
-                listOf(SettingsProfilePhotoHistoryEntry(11, 0, 0, listOf(variant), authorization = ticket),
-                    SettingsProfilePhotoHistoryEntry(12, 0, 1, listOf(variant))), 2, 2, 0)))
+                listOf(SettingsProfilePhotoHistoryEntry(11, 0, 0, persistentListOf(variant), authorization = ticket),
+                    SettingsProfilePhotoHistoryEntry(12, 0, 1, persistentListOf(variant))), 2, 2, 0)))
         }
         override fun uploadPhoto(userId: Long, expectedPhotoId: Long?, photo: SettingsPreparedProfilePhoto,
             isCurrent: () -> Boolean, result: (SettingsResult<Unit>) -> Unit,

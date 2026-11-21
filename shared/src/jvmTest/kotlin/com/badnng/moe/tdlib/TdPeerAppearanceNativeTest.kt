@@ -2,6 +2,7 @@ package com.badnng.moe.tdlib
 
 import com.badnng.moe.chat.*
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
 import org.drinkless.tdlib.TdApi
 import kotlin.test.*
 
@@ -17,10 +18,10 @@ class TdPeerAppearanceNativeTest {
         assertEquals(expectedUser(giftValue()), profile.appearance)
         gift.lightThemeColors[0] = 999
         gift.darkThemeColors[0] = 998
-        assertEquals(listOf(2, 3, 4), profile.appearance?.gift?.lightColors)
-        assertEquals(listOf(6, 7), profile.appearance?.gift?.darkColors)
-        assertFailsWith<UnsupportedOperationException> {
-            (assertNotNull(profile.appearance?.gift).lightColors as MutableList<Int>).clear()
+        assertEquals<List<Int>?>(listOf(2, 3, 4), profile.appearance?.gift?.lightColors)
+        assertEquals<List<Int>?>(listOf(6, 7), profile.appearance?.gift?.darkColors)
+        assertFailsWith<ClassCastException> {
+            (assertNotNull(profile.appearance?.gift).lightColors as MutableList<*>).clear()
         }
     }
 
@@ -91,7 +92,7 @@ class TdPeerAppearanceNativeTest {
         val knownEmpty = helper.catalog()
         mapper.acceptProfileColorsCatalog(knownEmpty)
         assertSame(knownEmpty, assertIs<ChatEvent.AppearanceCatalog>(events.last()).catalog)
-        assertEquals(emptyList(), knownEmpty.nameColors)
+        assertEquals<List<SettingsNameAccentColor>?>(emptyList(), knownEmpty.nameColors)
         assertNull(knownEmpty.profileColors)
         helper.accept(TdApi.UpdateAccentColors())
         val invalid = helper.catalog()
@@ -273,7 +274,7 @@ class TdPeerAppearanceNativeTest {
 
     private companion object {
         fun gift() = TdApi.UpgradedGiftColors(-11, -12, -13, 1, intArrayOf(2, 3, 4), 5, intArrayOf(6, 7))
-        fun giftValue() = SettingsUpgradedGiftColors(-11, -12, -13, 1, listOf(2, 3, 4), 5, listOf(6, 7))
+        fun giftValue() = SettingsUpgradedGiftColors(-11, -12, -13, 1, persistentListOf(2, 3, 4), 5, persistentListOf(6, 7))
         fun expectedUser(gift: SettingsUpgradedGiftColors? = null) = SettingsProfileColorsValues(
             SettingsProfileColorValue(0, -100), SettingsProfileColorValue(99, -101), gift)
         fun expectedChat(gift: SettingsUpgradedGiftColors? = null) = SettingsProfileColorsValues(

@@ -2,8 +2,10 @@ package com.badnng.moe.tdlib
 
 import com.badnng.moe.chat.*
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
 import org.drinkless.tdlib.TdApi
 import java.nio.file.Files
+import kotlinx.collections.immutable.toImmutableList
 import kotlin.test.*
 
 /** Fake session, native metadata and clock. Only a disposable synthetic readable file is created. */
@@ -168,27 +170,27 @@ class OfficialTdProfilePhotoHistoryFilesTest {
 
     @Test fun stableComparisonIgnoresOffsetTransferStateAndVariantOrderingButNotKnownFacts() {
         val first = SettingsProfilePhotoHistoryEntry(91, 1, 0,
-            listOf(variant(1, 160), variant(2, 320)), hasAnimation = true,
+            persistentListOf(variant(1, 160), variant(2, 320)), hasAnimation = true,
             animation = SettingsProfilePhotoAnimation(MediaFile(31, 0, uniqueId = "animation"), 640, 1.25))
         val moved = first.copy(rawOffset = 99, authorization = 100,
             variants = first.variants.reversed().map { it.copy(file = it.file.copy(
-                localPath = "moved", downloaded = true, expectedSize = 8000, downloadedSize = 100)) },
+                localPath = "moved", downloaded = true, expectedSize = 8000, downloadedSize = 100)) }.toImmutableList(),
             animation = first.animation?.let { it.copy(file = it.file.copy(size = 100, expectedSize = 200)) })
         assertTrue(sameHistoryPhotoMetadata(first, moved))
         val known = assertNotNull(moved.animation)
         assertFalse(sameHistoryPhotoMetadata(moved, moved.copy(animation = known.copy(file = known.file.copy(size = 101)))))
         assertFalse(sameHistoryPhotoMetadata(first, moved.copy(animation = known.copy(mainFrameTimestampSeconds = 1.5))))
-        assertFalse(sameHistoryPhotoMetadata(first, moved.copy(variants = moved.variants.drop(1))))
+        assertFalse(sameHistoryPhotoMetadata(first, moved.copy(variants = moved.variants.subList(1, moved.variants.size))))
         val unknownIdentity = first.copy(animation = first.animation?.let { it.copy(file = it.file.copy(uniqueId = "")) })
         assertTrue(sameHistoryPhotoMetadata(unknownIdentity, moved))
         assertFalse(sameHistoryPhotoMetadata(moved, moved.copy(animation = known.copy(file = known.file.copy(uniqueId = "other")))))
         val staticUnknown = first.copy(variants = first.variants.mapIndexed { index, value ->
             if (index == 0) value.copy(file = value.file.copy(uniqueId = "")) else value
-        })
+        }.toImmutableList())
         assertTrue(sameHistoryPhotoMetadata(staticUnknown, first))
         assertFalse(sameHistoryPhotoMetadata(first, first.copy(variants = first.variants.mapIndexed { index, value ->
             if (index == 0) value.copy(file = value.file.copy(uniqueId = "other")) else value
-        })))
+        }.toImmutableList())))
     }
 
     @Test fun emptyNativeAnimationUniqueIsMetadataNotAnInvalidAnimation() {
@@ -452,7 +454,7 @@ class OfficialTdProfilePhotoHistoryFilesTest {
         assertTrue(canonical.file.downloaded)
         file.id = 99; file.remote.uniqueId = "replaced"; size.width = 999
         assertEquals(canonical, f.history.resolve(request(entry)).value)
-        assertFailsWith<UnsupportedOperationException> { (entry.variants as MutableList<*>).clear() }
+        assertFailsWith<ClassCastException> { (entry.variants as MutableList<*>).clear() }
         assertFailsWith<UnsupportedOperationException> { (page.entries as MutableList<*>).clear() }
     }
 

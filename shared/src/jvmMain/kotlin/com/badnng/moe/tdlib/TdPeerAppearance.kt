@@ -3,8 +3,8 @@ package com.badnng.moe.tdlib
 import com.badnng.moe.settings.SettingsProfileColorValue
 import com.badnng.moe.settings.SettingsProfileColorsValues
 import com.badnng.moe.settings.SettingsUpgradedGiftColors
+import kotlinx.collections.immutable.toImmutableList
 import org.drinkless.tdlib.TdApi
-import java.util.Collections
 
 /** Preserve native identities and raw values; availability belongs to the independent catalog. */
 internal fun mapPeerAppearance(user: TdApi.User) = SettingsProfileColorsValues(
@@ -27,6 +27,6 @@ internal fun mapPeerAppearance(update: TdApi.UpdateChatAccentColors) = SettingsP
 
 private fun mapPeerGiftColors(gift: TdApi.UpgradedGiftColors?): SettingsUpgradedGiftColors? = gift?.let {
     SettingsUpgradedGiftColors(it.id, it.modelCustomEmojiId, it.symbolCustomEmojiId,
-        it.lightThemeAccentColor, Collections.unmodifiableList(it.lightThemeColors?.toList().orEmpty()),
-        it.darkThemeAccentColor, Collections.unmodifiableList(it.darkThemeColors?.toList().orEmpty()))
+        it.lightThemeAccentColor, it.lightThemeColors?.toList().orEmpty().toImmutableList(),
+        it.darkThemeAccentColor, it.darkThemeColors?.toList().orEmpty().toImmutableList())
 }

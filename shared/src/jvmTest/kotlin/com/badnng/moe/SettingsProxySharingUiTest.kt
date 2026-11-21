@@ -37,6 +37,9 @@ import com.badnng.moe.settings.*
 import com.badnng.moe.status.ClientStatus
 import com.badnng.moe.status.ConnectionPhase
 import com.badnng.moe.status.RuntimeSnapshot
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableList
 import java.awt.image.BufferedImage
 import java.awt.event.KeyEvent
 import java.io.File
@@ -106,9 +109,9 @@ class SettingsProxySharingUiTest {
         val parent = SettingsToken(31, 1)
         val token = SettingsProxyChecksToken(parent, 2)
         val visible = listOf(rows[1])
-        val snapshot = SettingsSnapshot(token = parent, enabled = true, loaded = setOf(SettingsSection.ADVANCED),
-            proxies = visible, proxyChecks = SettingsProxyChecksSnapshot(token, 3,
-                listOf(SettingsProxyCheckRow(0, visible.single(), SettingsProxyCheckStatus.NotTested))))
+        val snapshot = SettingsSnapshot(token = parent, enabled = true, loaded = persistentSetOf(SettingsSection.ADVANCED),
+            proxies = visible.toImmutableList(), proxyChecks = SettingsProxyChecksSnapshot(token, 3,
+                persistentListOf(SettingsProxyCheckRow(0, visible.single(), SettingsProxyCheckStatus.NotTested))))
         val request = SettingsProxyShareRequest(token, 3, SettingsProxyShareTarget.All(visible), SettingsProxyShareFormat.PUBLIC)
         assertTrue(settingsProxyShareRequestIsCurrent(snapshot, request),
             "Only the complete native response can decide whether all items are HTTP.")
@@ -471,7 +474,7 @@ class SettingsProxySharingUiTest {
         var runtime by mutableStateOf(RuntimeSnapshot(configPath = "synthetic/settings.properties", generation = 17,
             status = ClientStatus(connection = ConnectionPhase.READY), chats = ChatSnapshot(),
             settings = SettingsSnapshot(token = SettingsToken(17, 3), enabled = true,
-                loaded = setOf(SettingsSection.ADVANCED), proxies = rows)))
+                loaded = persistentSetOf(SettingsSection.ADVANCED), proxies = rows.toImmutableList())))
         val actions = SettingsActions(proxyChecks = SettingsProxyChecksActions(open = { parent, current, opened ->
             val page = Page(parent, current, opened).also(pages::add)
             object : SettingsProxyChecksLoad {
@@ -497,7 +500,7 @@ class SettingsProxySharingUiTest {
             val checks = rows.mapIndexed { index, proxy ->
                 SettingsProxyCheckRow(index, proxy, SettingsProxyCheckStatus.NotTested)
             }
-            runtime = runtime.copy(settings = runtime.settings.copy(proxyChecks = SettingsProxyChecksSnapshot(token, owner, checks)))
+            runtime = runtime.copy(settings = runtime.settings.copy(proxyChecks = SettingsProxyChecksSnapshot(token, owner, checks.toImmutableList())))
         }
         fun complete(share: Share, text: String) = onUi {
             val content = Content(text, share.page.current)

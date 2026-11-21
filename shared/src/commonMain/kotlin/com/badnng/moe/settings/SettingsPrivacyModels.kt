@@ -1,5 +1,7 @@
 package com.badnng.moe.settings
 
+import kotlinx.collections.immutable.toImmutableList
+
 enum class PrivacyExceptionTarget { ALLOW, DENY }
 data class PrivacyPeerId(val id: Long, val isChat: Boolean) {
     override fun toString() = "PrivacyPeerId(<redacted>)"
@@ -71,7 +73,7 @@ data class PrivacyDraft(
         for (rule in source.rules.takeWhile { it.kind !in BASE_KINDS }) {
             when {
                 rule.kind in changed -> if (inserted.add(rule.kind) && changed.getValue(rule.kind).isNotEmpty())
-                    prefix += rule.copy(ids = changed.getValue(rule.kind))
+                    prefix += rule.copy(ids = changed.getValue(rule.kind).toImmutableList())
                 rule.kind == PrivacyRuleKind.ALLOW_PREMIUM && premiumChanged -> if (allowPremium && inserted.add(rule.kind)) prefix += rule
                 else -> prefix += rule
             }

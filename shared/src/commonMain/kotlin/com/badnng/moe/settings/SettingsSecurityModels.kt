@@ -1,10 +1,17 @@
 package com.badnng.moe.settings
 
+import androidx.compose.runtime.Immutable
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+
 enum class SettingsSecuritySection { PASSWORD, WEBSITES, BLOCKED, SESSIONS, AUTO_DELETE }
+@Immutable
 data class SettingsSecurityToken(val generation: Long = 0, val owner: Long = 0)
+@Immutable
 data class SettingsEmailCodeInfo(val pattern: String, val length: Int) {
     override fun toString() = "SettingsEmailCodeInfo(<redacted>)"
 }
+@Immutable
 data class SettingsPasswordState(
     val hasPassword: Boolean, val passwordHint: String, val hasRecoveryEmail: Boolean,
     val hasPassportData: Boolean, val recoveryEmailCodeInfo: SettingsEmailCodeInfo?,
@@ -35,6 +42,7 @@ data class SettingsPasswordOutcome(
     val verified: Boolean = false, val reset: SettingsPasswordReset? = null, val issue: SettingsPasswordIssue? = null,
 ) { override fun toString() = "SettingsPasswordOutcome(<redacted>, issue=$issue)" }
 
+@Immutable
 data class SettingsWebsite(
     val id: Long, val domain: String, val botUserId: Long, val browser: String, val platform: String,
     val logInDate: Int, val lastActiveDate: Int, val ipAddress: String, val location: String,
@@ -44,12 +52,15 @@ data class SettingsBlockedPage(
     val entries: List<SettingsBlockedSender>, val nextOffset: Int, val totalCount: Int?, val end: Boolean,
 ) { override fun toString() = "SettingsBlockedPage(<redacted>)" }
 
+@Immutable
 data class SettingsBlockedPickerToken(val security: SettingsSecurityToken, val owner: Long)
 enum class SettingsBlockedPeerSource { CONTACTS, CHATS, SERVER }
+@Immutable
 data class SettingsBlockedPeerQuery(
     val source: SettingsBlockedPeerSource, val query: String = "", val offset: Int = 0,
     val limit: Int = 32, val revision: Long = 0,
 ) { override fun toString() = "SettingsBlockedPeerQuery($source, <redacted>, revision=$revision)" }
+@Immutable
 data class SettingsBlockedCandidate(val userId: Long, val title: String, val blocked: Boolean) {
     override fun toString() = "SettingsBlockedCandidate(<redacted>)"
 }
@@ -57,9 +68,10 @@ data class SettingsBlockedCandidates(
     val entries: List<SettingsBlockedCandidate>, val nextOffset: Int, val end: Boolean,
     val limitReached: Boolean = false,
 ) { override fun toString() = "SettingsBlockedCandidates(<redacted>)" }
+@Immutable
 data class SettingsBlockedPickerState(
     val token: SettingsBlockedPickerToken, val query: SettingsBlockedPeerQuery,
-    val entries: List<SettingsBlockedCandidate> = emptyList(), val nextOffset: Int = 0,
+    val entries: ImmutableList<SettingsBlockedCandidate> = persistentListOf(), val nextOffset: Int = 0,
     val loading: Boolean = false, val end: Boolean = false, val limitReached: Boolean = false,
     val error: SettingsError? = null,
 ) { override fun toString() = "SettingsBlockedPickerState(<redacted>)" }
@@ -78,15 +90,16 @@ fun sameSettingsDevices(expected: List<SettingsSession>, current: List<SettingsS
         current.map { it.id }.distinct().size == current.size && expected.all { device -> current.any(device::matchesDevice) }
 
 /** Only masked/native public state is exposed; no password, full email or verification code lives here. */
+@Immutable
 data class SettingsSecuritySnapshot(
     val token: SettingsSecurityToken = SettingsSecurityToken(), val section: SettingsSecuritySection? = null,
     val loading: Boolean = false, val busy: Boolean = false, val error: SettingsError? = null,
     val password: SettingsPasswordState? = null,
-    val websites: List<SettingsWebsite> = emptyList(), val websitesTotalCount: Int? = null,
-    val blocked: List<SettingsBlockedSender> = emptyList(), val blockedTotal: Int? = null,
+    val websites: ImmutableList<SettingsWebsite> = persistentListOf(), val websitesTotalCount: Int? = null,
+    val blocked: ImmutableList<SettingsBlockedSender> = persistentListOf(), val blockedTotal: Int? = null,
     val blockedEnd: Boolean = false, val blockedLoadingMore: Boolean = false, val blockedLimitReached: Boolean = false,
     val blockedPicker: SettingsBlockedPickerState? = null,
-    val sessions: List<SettingsSession> = emptyList(),
+    val sessions: ImmutableList<SettingsSession> = persistentListOf(),
     val inactiveSessionTtlDays: Int? = null,
     val defaultMessageAutoDeleteSeconds: Int? = null,
     val sessionsRefreshRequired: Boolean = false,

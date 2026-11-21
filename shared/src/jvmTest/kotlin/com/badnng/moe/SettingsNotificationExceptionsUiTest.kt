@@ -23,6 +23,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toPersistentList
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
@@ -39,8 +44,8 @@ class SettingsNotificationExceptionsUiTest {
         val f = Fixture()
         val targets = List(32768) { index -> f.first.copy(chatId = 100000L + index, title = "大量合成目标$index") }
         val failed = targets[30000]
-        val plan = NotificationExceptionsClearPlan(987654L, targets, completed = setOf(targets[20000].chatId),
-            failures = mapOf(failed.chatId to SettingsError.CONFLICT))
+        val plan = NotificationExceptionsClearPlan(987654L, targets.toImmutableList(), completed = persistentSetOf(targets[20000].chatId),
+            failures = persistentMapOf(failed.chatId to SettingsError.CONFLICT))
         f.scene().use { scene ->
             scene.open(f)
             f.onUi { f.snapshot = f.snapshot.copy(clearPlan = plan) }
@@ -101,7 +106,7 @@ class SettingsNotificationExceptionsUiTest {
             f.onUi {
                 f.admit = true
                 f.snapshot = f.snapshot.copy(token = NotificationExceptionsToken(7, ++f.owner), opened = true,
-                    rows = listOf(NotificationExceptionRow(41, f.first)), totalIds = 1)
+                    rows = persistentListOf(NotificationExceptionRow(41, f.first)), totalIds = 1)
             }
             scene.settledFrame()
             val first = f.snapshot.token
@@ -130,7 +135,7 @@ class SettingsNotificationExceptionsUiTest {
         val f = Fixture()
         f.scene().use { scene ->
             scene.open(f)
-            f.onUi { f.snapshot = f.snapshot.copy(loading = true, totalIds = null, rows = emptyList(), hasMore = false) }
+            f.onUi { f.snapshot = f.snapshot.copy(loading = true, totalIds = null, rows = persistentListOf(), hasMore = false) }
             scene.settledFrame()
             assertTrue(scene.hasText("正在读取通知例外…"))
             assertTrue(scene.hasText("尚未读取"))
@@ -261,9 +266,9 @@ class SettingsNotificationExceptionsUiTest {
             val frozen = assertNotNull(f.snapshot.clearPlan)
             scene.clickText("确认清除例外", f)
             assertEquals(listOf(f.snapshot.token to frozen.id), f.clears)
-            f.onUi { f.snapshot = f.snapshot.copy(clearPlan = frozen.copy(completed = setOf(41),
-                failures = mapOf(42L to SettingsError.CONFLICT)), rows = f.snapshot.rows + NotificationExceptionRow(88,
-                    f.first.copy(chatId = 88, title = "确认后新加的合成聊天"))) }
+            f.onUi { f.snapshot = f.snapshot.copy(clearPlan = frozen.copy(completed = persistentSetOf(41),
+                failures = persistentMapOf(42L to SettingsError.CONFLICT)), rows = f.snapshot.rows.toPersistentList().adding(NotificationExceptionRow(88,
+                    f.first.copy(chatId = 88, title = "确认后新加的合成聊天")))) }
             scene.settledFrame()
             scene.clickText("重试本次未完成项", f)
             assertEquals(listOf(f.snapshot.token to frozen.id, f.snapshot.token to frozen.id), f.clears)
@@ -359,13 +364,13 @@ class SettingsNotificationExceptionsUiTest {
             open = { token, scope, lease ->
                 opens += scope; leases += lease
                 if (admit && lease()) snapshot = snapshot.copy(token = NotificationExceptionsToken(token.generation, ++owner, scope),
-                    opened = true, totalIds = 4, rows = listOf(NotificationExceptionRow(41, first),
+                    opened = true, totalIds = 4, rows = persistentListOf(NotificationExceptionRow(41, first),
                         NotificationExceptionRow(42, second), NotificationExceptionRow(43, error = SettingsError.REQUEST_FAILED)), hasMore = true)
             },
             close = { closed += it },
             more = { more += it }, refresh = { refreshes += it },
             select = { snapshot = snapshot.copy(view = NotificationExceptionsView.SELECTOR,
-                candidates = listOf(NotificationExceptionRow(candidate.chatId, candidate))) },
+                candidates = persistentListOf(NotificationExceptionRow(candidate.chatId, candidate))) },
             search = { _, query, server -> searches += query to server },
             edit = { _, id ->
                 edits += id
@@ -381,8 +386,8 @@ class SettingsNotificationExceptionsUiTest {
             save = { token, revision, edit -> saves += Save(token, revision, edit) },
             prepareClear = {
                 prepares++
-                snapshot = snapshot.copy(clearPlan = NotificationExceptionsClearPlan(prepares.toLong(), listOf(first, second),
-                    unresolved = listOf(NotificationExceptionRow(43, error = SettingsError.REQUEST_FAILED),
+                snapshot = snapshot.copy(clearPlan = NotificationExceptionsClearPlan(prepares.toLong(), persistentListOf(first, second),
+                    unresolved = persistentListOf(NotificationExceptionRow(43, error = SettingsError.REQUEST_FAILED),
                         NotificationExceptionRow(44, error = SettingsError.FORBIDDEN))))
             },
             cancelClear = { snapshot = snapshot.copy(clearPlan = null) },

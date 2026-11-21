@@ -2,6 +2,8 @@ package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
 import com.badnng.moe.notifications.*
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The engine actor owns this state. Every native callback re-enters that actor before publication. */
@@ -445,14 +447,14 @@ internal class SettingsController(
         if (!accepts(token) || requests[section] != previousRevision || section in snapshot.saving ||
             pageLease?.current() == false || (pageLease != null && !proxyChecks.matches(token, pageLease))) return
         val revision = next(section)
-        snapshot = snapshot.copy(loading = snapshot.loading + section, errors = snapshot.errors - section)
+        snapshot = snapshot.copy(loading = snapshot.loading.adding(section), errors = snapshot.errors.removing(section))
         emit()
         // publish is foreign code and can synchronously close the page or start a newer load.
         if (!accepts(token) || requests[section] != revision || section !in snapshot.loading) return
         if (pageLease == null) read(section, revision)
         else if (!proxyChecks.queueAdvancedRead(token, pageLease, revision) && requests[section] == revision &&
             section in snapshot.loading) {
-            snapshot = snapshot.copy(loading = snapshot.loading - section)
+            snapshot = snapshot.copy(loading = snapshot.loading.removing(section))
             emit()
         }
     }
@@ -557,8 +559,8 @@ internal class SettingsController(
             val storage = response.value
             if (storage == null) failed(section, response.error ?: SettingsError.REQUEST_FAILED)
             else {
-                snapshot = snapshot.copy(storage = storage, saving = snapshot.saving - section, errors = snapshot.errors - section,
-                    completedSaveRevision = snapshot.completedSaveRevision + (section to revision))
+                snapshot = snapshot.copy(storage = storage, saving = snapshot.saving.removing(section), errors = snapshot.errors.removing(section),
+                    completedSaveRevision = snapshot.completedSaveRevision.putting(section, revision))
                 emit()
                 proxyChecks.refreshIfOpen()
             }
@@ -606,8 +608,8 @@ internal class SettingsController(
                     ?.let { proxyPageRequired.add(section) }
                 if (!afterAccepted()) {
                     pendingOwnership[section] = afterAccepted
-                    snapshot = snapshot.copy(saving = snapshot.saving - section,
-                        errors = snapshot.errors + (section to SettingsError.REQUEST_FAILED))
+                    snapshot = snapshot.copy(saving = snapshot.saving.removing(section),
+                        errors = snapshot.errors.putting(section, SettingsError.REQUEST_FAILED))
                     emit()
                 } else if (ordinaryAllowed()) resumePendingWrites()
             }
@@ -623,8 +625,8 @@ internal class SettingsController(
             pendingOwnership[section] = proxyAccepted
         }
         readbackAttempts.remove(section)
-        snapshot = snapshot.copy(saving = snapshot.saving - section,
-            errors = snapshot.errors + (section to SettingsError.REQUEST_FAILED))
+        snapshot = snapshot.copy(saving = snapshot.saving.removing(section),
+            errors = snapshot.errors.putting(section, SettingsError.REQUEST_FAILED))
         emit()
     }
 
@@ -640,8 +642,8 @@ internal class SettingsController(
             val markOwnership = pendingOwnership[section]
             if (markOwnership != null) {
                 if (!markOwnership()) {
-                    snapshot = snapshot.copy(saving = snapshot.saving - section,
-                        errors = snapshot.errors + (section to SettingsError.REQUEST_FAILED))
+                    snapshot = snapshot.copy(saving = snapshot.saving.removing(section),
+                        errors = snapshot.errors.putting(section, SettingsError.REQUEST_FAILED))
                     emit()
                     continue
                 }
@@ -650,12 +652,12 @@ internal class SettingsController(
             val page = if (section == SettingsSection.ADVANCED && section in proxyPageRequired)
                 proxyChecks.activePage(snapshot.token) else null
             if (section in proxyPageRequired && page == null) {
-                snapshot = snapshot.copy(saving = snapshot.saving - section,
-                    errors = snapshot.errors + (section to SettingsError.NOT_READY))
+                snapshot = snapshot.copy(saving = snapshot.saving.removing(section),
+                    errors = snapshot.errors.putting(section, SettingsError.NOT_READY))
                 emit()
                 continue
             }
-            snapshot = snapshot.copy(saving = snapshot.saving + section, errors = snapshot.errors - section)
+            snapshot = snapshot.copy(saving = snapshot.saving.adding(section), errors = snapshot.errors.removing(section))
             emit()
             if (!ordinaryAllowed() || readbackRevision() != epoch || requests[section] != revision ||
                 (acceptedWrites[section] != revision && uncertainWrites[section] != revision)) {
@@ -664,8 +666,8 @@ internal class SettingsController(
             }
             if (page != null) {
                 if (!proxyChecks.queueAdvancedRead(snapshot.token, page, revision)) {
-                    snapshot = snapshot.copy(saving = snapshot.saving - section,
-                        errors = snapshot.errors + (section to SettingsError.NOT_READY))
+                    snapshot = snapshot.copy(saving = snapshot.saving.removing(section),
+                        errors = snapshot.errors.putting(section, SettingsError.NOT_READY))
                     emit()
                 }
             } else {
@@ -679,8 +681,8 @@ internal class SettingsController(
         if (section == SettingsSection.ADVANCED) proxyChecks.invalidateAdvanced()
         if (requests[section] != previousRevision || !canMutate(token, section)) return null
         val revision = next(section)
-        snapshot = snapshot.copy(saving = snapshot.saving + section, errors = snapshot.errors - section,
-            startedSaveRevision = snapshot.startedSaveRevision + (section to revision))
+        snapshot = snapshot.copy(saving = snapshot.saving.adding(section), errors = snapshot.errors.removing(section),
+            startedSaveRevision = snapshot.startedSaveRevision.putting(section, revision))
         emit()
         return revision.takeIf { accepts(token) && requests[section] == revision && section in snapshot.saving }
     }
@@ -692,20 +694,20 @@ internal class SettingsController(
                     ?: failed(section, response.error ?: SettingsError.REQUEST_FAILED)
             }
             SettingsSection.NOTIFICATIONS -> safely(section, revision, session::notifications) { response ->
-                response.value?.let { snapshot = snapshot.copy(notifications = it); loaded(section) }
+                response.value?.let { snapshot = snapshot.copy(notifications = it.toImmutableMap()); loaded(section) }
                     ?: failed(section, response.error ?: SettingsError.REQUEST_FAILED)
             }
             SettingsSection.PRIVACY -> safely(section, revision, session::privacy) { response ->
                 response.value?.let {
-                    snapshot = snapshot.copy(privacy = it.rules, privacyErrors = it.errors,
-                        accountTtlDays = it.accountTtlDays, sessions = it.sessions, blocked = it.blocked,
+                    snapshot = snapshot.copy(privacy = it.rules.toImmutableMap(), privacyErrors = it.errors.toImmutableMap(),
+                        accountTtlDays = it.accountTtlDays, sessions = it.sessions.toImmutableList(), blocked = it.blocked.toImmutableList(),
                         blockedHasMore = it.blocked.size >= 100)
                     loaded(section, it.managementError)
                 } ?: failed(section, response.error ?: SettingsError.REQUEST_FAILED)
             }
             SettingsSection.ADVANCED -> safely(section, revision, session::advanced) { response ->
                 response.value?.let {
-                    snapshot = snapshot.copy(storage = it.storage, proxies = it.proxies)
+                    snapshot = snapshot.copy(storage = it.storage, proxies = it.proxies.toImmutableList())
                     loaded(section)
                     proxyChecks.advancedLoaded(revision)
                 } ?: failed(section, response.error ?: SettingsError.REQUEST_FAILED)
@@ -721,7 +723,7 @@ internal class SettingsController(
         val value = response.value
         if (response.error != null || value == null) failed(section, response.error ?: SettingsError.REQUEST_FAILED)
         else {
-            snapshot = snapshot.copy(storage = value.storage, proxies = value.proxies)
+            snapshot = snapshot.copy(storage = value.storage, proxies = value.proxies.toImmutableList())
             loaded(section)
             proxyChecks.advancedLoaded(revision)
         }
@@ -732,8 +734,8 @@ internal class SettingsController(
         if (!accepts(token) || requests[section] != revision) return
         if (mutationInFlight[section] == revision || acceptedWrites[section] == revision || uncertainWrites[section] == revision) {
             readbackAttempts.remove(section)
-            snapshot = snapshot.copy(loading = snapshot.loading - section, saving = snapshot.saving - section,
-                errors = snapshot.errors + (section to SettingsError.NOT_READY))
+            snapshot = snapshot.copy(loading = snapshot.loading.removing(section), saving = snapshot.saving.removing(section),
+                errors = snapshot.errors.putting(section, SettingsError.NOT_READY))
             emit()
             // Page revocation can happen under its owner lock. Reconcile later on the actor.
             enqueue { resumePendingWrites() }
@@ -741,9 +743,9 @@ internal class SettingsController(
         }
         val wasSaving = section in snapshot.saving
         val accepted = acceptedWrites.remove(section)
-        snapshot = snapshot.copy(loading = snapshot.loading - section, saving = snapshot.saving - section,
-            errors = if (wasSaving && accepted == revision) snapshot.errors + (section to SettingsError.NOT_READY) else snapshot.errors,
-            failedSaveRevision = if (wasSaving && accepted == revision) snapshot.failedSaveRevision + (section to revision)
+        snapshot = snapshot.copy(loading = snapshot.loading.removing(section), saving = snapshot.saving.removing(section),
+            errors = if (wasSaving && accepted == revision) snapshot.errors.putting(section, SettingsError.NOT_READY) else snapshot.errors,
+            failedSaveRevision = if (wasSaving && accepted == revision) snapshot.failedSaveRevision.putting(section, revision)
                 else snapshot.failedSaveRevision)
         emit()
     }
@@ -752,8 +754,8 @@ internal class SettingsController(
         val accepted = acceptedWrites[section]
         val uncertain = uncertainWrites[section]
         if (error != null && (accepted != null || uncertain != null)) {
-            snapshot = snapshot.copy(loading = snapshot.loading - section, saving = snapshot.saving - section,
-                errors = snapshot.errors + (section to error))
+            snapshot = snapshot.copy(loading = snapshot.loading.removing(section), saving = snapshot.saving.removing(section),
+                errors = snapshot.errors.putting(section, error))
             emit()
             return
         }
@@ -762,12 +764,12 @@ internal class SettingsController(
         pendingOwnership.remove(section)
         proxyPageRequired.remove(section)
         readbackAttempts.remove(section)
-        snapshot = snapshot.copy(loading = snapshot.loading - section, saving = snapshot.saving - section,
-            loaded = snapshot.loaded + section,
-            errors = if (uncertain != null) snapshot.errors + (section to SettingsError.REQUEST_FAILED)
-                else if (error == null) snapshot.errors - section else snapshot.errors + (section to error),
+        snapshot = snapshot.copy(loading = snapshot.loading.removing(section), saving = snapshot.saving.removing(section),
+            loaded = snapshot.loaded.adding(section),
+            errors = if (uncertain != null) snapshot.errors.putting(section, SettingsError.REQUEST_FAILED)
+                else if (error == null) snapshot.errors.removing(section) else snapshot.errors.putting(section, error),
             completedSaveRevision = if (error == null && accepted == requests[section])
-                snapshot.completedSaveRevision + (section to checkNotNull(accepted)) else snapshot.completedSaveRevision,
+                snapshot.completedSaveRevision.putting(section, checkNotNull(accepted)) else snapshot.completedSaveRevision,
         )
         emit()
     }
@@ -775,8 +777,8 @@ internal class SettingsController(
     private fun failed(section: SettingsSection, error: SettingsError) {
         if (acceptedWrites[section] != null || uncertainWrites[section] != null) {
             // Readback failure does not undo or disprove a prior native write.
-            snapshot = snapshot.copy(loading = snapshot.loading - section, saving = snapshot.saving - section,
-                errors = snapshot.errors + (section to error))
+            snapshot = snapshot.copy(loading = snapshot.loading.removing(section), saving = snapshot.saving.removing(section),
+                errors = snapshot.errors.putting(section, error))
             if (section == SettingsSection.ADVANCED) proxyChecks.advancedFailed()
             emit()
             return
@@ -787,9 +789,9 @@ internal class SettingsController(
         readbackAttempts.remove(section)
         acceptedWrites.remove(section)
         val failedRevision = requests[section]?.takeIf { section in snapshot.saving }
-        snapshot = snapshot.copy(loading = snapshot.loading - section, saving = snapshot.saving - section,
-            errors = snapshot.errors + (section to error),
-            failedSaveRevision = if (failedRevision != null) snapshot.failedSaveRevision + (section to failedRevision)
+        snapshot = snapshot.copy(loading = snapshot.loading.removing(section), saving = snapshot.saving.removing(section),
+            errors = snapshot.errors.putting(section, error),
+            failedSaveRevision = if (failedRevision != null) snapshot.failedSaveRevision.putting(section, failedRevision)
                 else snapshot.failedSaveRevision)
         if (section == SettingsSection.ADVANCED) proxyChecks.advancedFailed()
         emit()

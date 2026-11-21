@@ -36,6 +36,7 @@ import com.badnng.moe.media.DownloadDestinationRoots
 import com.badnng.moe.media.LocalDownloadDestinationRootsResolver
 import com.badnng.moe.settings.*
 import com.badnng.moe.status.RuntimeSnapshot
+import kotlinx.collections.immutable.persistentSetOf
 import java.awt.image.BufferedImage
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -415,7 +416,7 @@ class SettingsGlobalCacheOwnershipUiTest {
         }
         private val runtime = RuntimeSnapshot(configPath = "synthetic/settings.properties", generation = 17,
             chats = ChatSnapshot(), settings = SettingsSnapshot(token = SettingsToken(17, 3), enabled = true,
-                loaded = setOf(SettingsSection.ADVANCED)))
+                loaded = persistentSetOf(SettingsSection.ADVANCED)))
 
         fun scene() = ComposePixelScene((width * density).roundToInt(), (height * density).roundToInt()) {
             val theme = remember { ThemeController(mode) }

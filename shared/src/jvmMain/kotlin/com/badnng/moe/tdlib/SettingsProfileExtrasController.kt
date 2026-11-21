@@ -2,6 +2,8 @@ package com.badnng.moe.tdlib
 
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -170,7 +172,7 @@ internal class SettingsProfileExtrasController(
         val parentLease = pageActive
         val id = ++channelRequest
         val current = { !retired && parent.get() && parentLease() && owner.get() && selectorLease() }
-        snapshot = snapshot.copy(channelsOpened = true, channelsLoading = true, channels = emptyList(),
+        snapshot = snapshot.copy(channelsOpened = true, channelsLoading = true, channels = persistentListOf(),
             channelsTotal = null, channelsHasMore = false, channelsLimited = false, channelsUnavailable = 0, channelsError = null)
         emit()
         val once = AtomicBoolean()
@@ -196,7 +198,7 @@ internal class SettingsProfileExtrasController(
         if (!accepts(token)) return
         channelOwner.set(false); channelRequest++
         channelIds = emptyList(); channelOffset = 0
-        snapshot = snapshot.copy(channelsOpened = false, channelsLoading = false, channels = emptyList(), channelsHasMore = false,
+        snapshot = snapshot.copy(channelsOpened = false, channelsLoading = false, channels = persistentListOf(), channelsHasMore = false,
             channelsTotal = null, channelsLimited = false, channelsUnavailable = 0, channelsError = null)
         emit()
     }
@@ -241,7 +243,7 @@ internal class SettingsProfileExtrasController(
                     val valid = page.entries.filter { it.chatId in ids && it.title.isNotBlank() && it.username.isNotBlank() }
                     val entries = (snapshot.channels + valid).distinctBy { it.chatId }.take(512)
                     val missing = ids.size - valid.distinctBy { it.chatId }.size
-                    snapshot = snapshot.copy(channelsLoading = false, channels = entries,
+                    snapshot = snapshot.copy(channelsLoading = false, channels = entries.toImmutableList(),
                         channelsUnavailable = snapshot.channelsUnavailable + maxOf(missing, page.unavailableCount.coerceAtLeast(0)),
                         channelsHasMore = channelOffset < channelIds.size, channelsError = null)
                 }
@@ -411,7 +413,7 @@ internal class SettingsProfileExtrasController(
                     fun clean(file: MediaFile) = file.copy(localPath = null, downloaded = false, downloading = false,
                         downloadedSize = 0, uploading = false, uploadedSize = 0)
                     val photo = nativePhoto?.let { value -> value.copy(
-                        variants = java.util.Collections.unmodifiableList(value.variants.map { it.copy(file = clean(it.file)) }),
+                        variants = value.variants.map { it.copy(file = clean(it.file)) }.toImmutableList(),
                         animation = value.animation?.let { it.copy(file = clean(it.file)) },
                         smallAnimation = value.smallAnimation?.let { it.copy(file = clean(it.file)) }) }
                     SettingsCurrentProfilePhotoSnapshot(epoch, read.status, photo)
@@ -819,7 +821,7 @@ internal class SettingsProfileExtrasController(
                             uploading = false, uploadedSize = 0))
                         entry.copy(variants = entry.variants.map { variant ->
                             variant.copy(file = variant.file.copy(localPath = null))
-                        }, animation = publicAnimation(entry.animation), smallAnimation = publicAnimation(entry.smallAnimation))
+                        }.toImmutableList(), animation = publicAnimation(entry.animation), smallAnimation = publicAnimation(entry.smallAnimation))
                     }
                 val conflictWithOld = candidates.any { later -> historyEvidence.any { earlier -> earlier.photoId == later.photoId &&
                     !sameHistoryPhotoMetadata(earlier, later) } }
@@ -838,7 +840,7 @@ internal class SettingsProfileExtrasController(
                 if (inconsistent) closeHistoryFiles()
                 val limited = next >= 512 && (total == null || next < total)
                 snapshot = snapshot.copy(history = old.copy(identity = page.identity, loading = false,
-                    entries = entries, totalCount = total, nextOffset = next,
+                    entries = entries.toImmutableList(), totalCount = total, nextOffset = next,
                     hasMore = page.rawCount > 0 && !inconsistent && !limited && (total == null || next < total), limited = limited,
                     unavailableCount = next - entries.size,
                     error = if (inconsistent) SettingsError.CONFLICT else null, refreshRequired = inconsistent))

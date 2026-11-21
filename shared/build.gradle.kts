@@ -55,6 +55,7 @@ kotlin {
         commonMain.dependencies {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
+            api(libs.kotlinx.collections.immutable)
             implementation(libs.miuix.ui)
             implementation(libs.miuix.blur)
             implementation(libs.miuix.material)

@@ -1,6 +1,11 @@
 package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toPersistentList
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Page state lives on the Engine actor; a dispatched mutation keeps its terminal owner after close. */
@@ -29,7 +34,7 @@ internal class NotificationExceptionsController(
     private var editorId: Long? = null
     private var mutation: Mutation? = null
     private val clearReadbackPending = mutableSetOf<Long>()
-    internal var lastClearReceipts: Map<Long, NotificationSettingsWriteReceipt> = emptyMap()
+    internal var lastClearReceipts: PersistentMap<Long, NotificationSettingsWriteReceipt> = persistentMapOf()
         private set
 
     private class Mutation(val token: NotificationExceptionsToken, val active: () -> Boolean, val clearing: Boolean = false)
@@ -81,7 +86,7 @@ internal class NotificationExceptionsController(
         if (!available(token) || snapshot.view == NotificationExceptionsView.SELECTOR) return
         cancelReads(); editorId = null
         snapshot = snapshot.copy(view = NotificationExceptionsView.SELECTOR, editor = null, editorError = null,
-            clearPlan = null, query = "", candidates = emptyList())
+            clearPlan = null, query = "", candidates = persistentListOf())
         search(token, "", false)
     }
 
@@ -89,10 +94,10 @@ internal class NotificationExceptionsController(
         if (!accepts(token) || mutation != null || snapshot.preparingClear || snapshot.view != NotificationExceptionsView.SELECTOR) return
         cancelReads()
         if (query.length > 128) {
-            snapshot = snapshot.copy(query = query, searching = false, candidates = emptyList(), searchError = SettingsError.INVALID_VALUE)
+            snapshot = snapshot.copy(query = query, searching = false, candidates = persistentListOf(), searchError = SettingsError.INVALID_VALUE)
             emit(); return
         }
-        snapshot = snapshot.copy(query = query, searching = true, candidates = emptyList(), searchError = null); emit()
+        snapshot = snapshot.copy(query = query, searching = true, candidates = persistentListOf(), searchError = null); emit()
         read({ active, result -> session.search(token.scope, query, remote && query.isNotBlank(), active, result) },
             SettingsResult<List<NotificationExceptionRow>>(error = SettingsError.REQUEST_FAILED)) { result ->
             val rows = result.value?.take(128)?.filter { it.chatId != 0L }?.distinctBy { it.chatId }?.map { row ->
@@ -103,7 +108,7 @@ internal class NotificationExceptionsController(
                     else -> row
                 }
             }
-            snapshot = snapshot.copy(searching = false, candidates = rows.orEmpty(),
+            snapshot = snapshot.copy(searching = false, candidates = rows.orEmpty().toImmutableList(),
                 searchError = result.error ?: if (result.value == null) SettingsError.REQUEST_FAILED
                     else if (result.value.orEmpty().take(128).any { it.chatId == 0L }) SettingsError.INVALID_VALUE else null)
             emit()
@@ -194,7 +199,7 @@ internal class NotificationExceptionsController(
         val operation = Mutation(token, mutationAuthority(), clearing = true)
         mutation = operation
         snapshot = snapshot.copy(saving = true, error = null); emit()
-        lastClearReceipts = plan.receipts + targets.associate { it.chatId to NotificationSettingsWriteReceipt.NOT_DISPATCHED }
+        lastClearReceipts = plan.receipts.puttingAll(targets.associate { it.chatId to NotificationSettingsWriteReceipt.NOT_DISPATCHED })
         clearNext(operation, planId, targets, 0)
     }
 
@@ -202,7 +207,7 @@ internal class NotificationExceptionsController(
         cancelReads(); ids = emptyList(); cursor = 0
         val scope = snapshot.token.scope
         val observed = nativeChanges
-        snapshot = snapshot.copy(loading = true, rows = emptyList(), totalIds = null, hasMore = false,
+        snapshot = snapshot.copy(loading = true, rows = persistentListOf(), totalIds = null, hasMore = false,
             error = null, clearPlan = null, refreshRequired = false)
         emit()
         read({ active, result -> session.list(scope, active, result) },
@@ -226,8 +231,8 @@ internal class NotificationExceptionsController(
         read({ active, result -> session.resolve(scope, batch, active, result) },
             SettingsResult<List<NotificationExceptionRow>>(error = SettingsError.REQUEST_FAILED)) { result ->
             cursor += batch.size
-            val rows = verifiedRows(scope, batch, result)
-            snapshot = snapshot.copy(loading = false, rows = snapshot.rows + rows.filter { it.peer?.values?.hasNewMessageException != false },
+            val rows = verifiedRows(scope, batch, result).filter { it.peer?.values?.hasNewMessageException != false }
+            snapshot = snapshot.copy(loading = false, rows = snapshot.rows.toPersistentList().addingAll(rows),
                 hasMore = cursor < ids.size, error = result.error)
             emit()
         }
@@ -249,7 +254,7 @@ internal class NotificationExceptionsController(
     private fun prepareBatch(frozen: List<Long>, offset: Int, targets: MutableList<NotificationExceptionPeer>, unresolved: MutableList<NotificationExceptionRow>) {
         if (offset >= frozen.size) {
             snapshot = snapshot.copy(preparingClear = false,
-                clearPlan = NotificationExceptionsClearPlan(++nextPlan, targets.toList(), unresolved.toList()))
+                clearPlan = NotificationExceptionsClearPlan(++nextPlan, targets.toImmutableList(), unresolved.toImmutableList()))
             emit(); return
         }
         val scope = snapshot.token.scope
@@ -276,10 +281,10 @@ internal class NotificationExceptionsController(
         }
         val peer = targets[index]
         // This item is in flight: absence means awaiting a receipt, never a claim of non-dispatch.
-        lastClearReceipts = lastClearReceipts - peer.chatId
+        lastClearReceipts = lastClearReceipts.removing(peer.chatId)
         val edit = NotificationExceptionEdit(peer, peer.values.newMessageDefaults(), NotificationExceptionField.entries.toSet())
         write(edit, operation) { result ->
-            lastClearReceipts = lastClearReceipts + (peer.chatId to result.receipt)
+            lastClearReceipts = lastClearReceipts.putting(peer.chatId, result.receipt)
             if (result.locallyAccepted) acceptedRevision++
             if (!accepts(operation.token) || !operation.active() || snapshot.clearPlan?.id != planId) {
                 abortClear(operation, planId, targets, index, result.locallyAccepted); return@write
@@ -288,9 +293,9 @@ internal class NotificationExceptionsController(
             // A retry may discover that its earlier accepted Set already produced defaults.
             val success = actual != null && !actual.values.hasNewMessageException
             val plan = snapshot.clearPlan!!
-            val completed = if (success) plan.completed + peer.chatId else plan.completed
-            val failures = if (success) plan.failures - peer.chatId else plan.failures +
-                (peer.chatId to (result.error ?: SettingsError.REQUEST_FAILED))
+            val completed = if (success) plan.completed.adding(peer.chatId) else plan.completed
+            val failures = if (success) plan.failures.removing(peer.chatId)
+            else plan.failures.putting(peer.chatId, result.error ?: SettingsError.REQUEST_FAILED)
             if (success) clearReadbackPending.remove(peer.chatId)
             else if (result.locallyAccepted || result.receipt == NotificationSettingsWriteReceipt.INDETERMINATE) clearReadbackPending += peer.chatId
             if (actual != null) updateRow(actual)
@@ -309,7 +314,7 @@ internal class NotificationExceptionsController(
             val unfinished = targets.subList(index, targets.size).filterNot { it.chatId in plan.completed }
                 .associate { it.chatId to SettingsError.NOT_READY }
             if (accepted) clearReadbackPending += targets[index].chatId
-            snapshot = snapshot.copy(clearPlan = plan.copy(failures = plan.failures + unfinished, receipts = lastClearReceipts),
+            snapshot = snapshot.copy(clearPlan = plan.copy(failures = plan.failures.puttingAll(unfinished), receipts = lastClearReceipts),
                 readbackPending = clearReadbackPending.isNotEmpty(), error = SettingsError.NOT_READY, refreshRequired = true)
         }
         finishMutation(operation)
@@ -321,8 +326,8 @@ internal class NotificationExceptionsController(
             if (result.receipt == NotificationSettingsWriteReceipt.INDETERMINATE) {
                 if (!once.get()) terminal.enqueue {
                     if (mutation === operation) {
-                        if (operation.clearing) lastClearReceipts = lastClearReceipts +
-                            (edit.expected.chatId to NotificationSettingsWriteReceipt.INDETERMINATE)
+                        if (operation.clearing) lastClearReceipts = lastClearReceipts.putting(
+                            edit.expected.chatId, NotificationSettingsWriteReceipt.INDETERMINATE)
                         if (accepts(operation.token) && operation.active()) {
                             snapshot = snapshot.copy(readbackPending = true, refreshRequired = true,
                                 error = result.error ?: SettingsError.REQUEST_FAILED)
@@ -351,7 +356,11 @@ internal class NotificationExceptionsController(
 
     private fun updateRow(peer: NotificationExceptionPeer) {
         // Only a later list/membership read removes a row; plan completion is a separate fact.
-        snapshot = snapshot.copy(rows = snapshot.rows.map { if (it.chatId == peer.chatId) NotificationExceptionRow(peer.chatId, peer) else it })
+        val rows = snapshot.rows
+        val index = rows.indexOfFirst { it.chatId == peer.chatId }
+        if (index < 0) return
+        val row = NotificationExceptionRow(peer.chatId, peer)
+        snapshot = snapshot.copy(rows = rows.toPersistentList().replacingAt(index, row))
     }
 
     private fun verifiedRows(scope: NotificationScope, requested: List<Long>, result: SettingsResult<List<NotificationExceptionRow>>): List<NotificationExceptionRow> {

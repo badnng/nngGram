@@ -1,13 +1,16 @@
 package com.badnng.moe.settings
 
+import androidx.compose.runtime.Immutable
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.chat.MediaMiniThumbnail
+import kotlinx.collections.immutable.ImmutableList
 
 /** The current view is independent of the ordinary profile-photo history. */
+@Immutable
 data class SettingsCurrentProfilePhoto(
     val photoId: Long,
     val addedDate: Int,
-    val variants: List<SettingsProfilePhotoVariant>,
+    val variants: ImmutableList<SettingsProfilePhotoVariant>,
     val minithumbnail: MediaMiniThumbnail? = null,
     val hasAnimation: Boolean = false,
     val hasSticker: Boolean = false,
@@ -33,6 +36,7 @@ data class SettingsCurrentProfilePhotoRead(
     val photo: SettingsCurrentProfilePhoto? = null,
 ) { override fun toString() = "SettingsCurrentProfilePhotoRead(<redacted>, status=$status)" }
 
+@Immutable
 data class SettingsCurrentProfilePhotoSnapshot(
     val epoch: Long = 0,
     val status: SettingsCurrentProfilePhotoStatus = SettingsCurrentProfilePhotoStatus.CLOSED,

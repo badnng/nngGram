@@ -1,5 +1,6 @@
 package com.badnng.moe.settings
 
+import kotlinx.collections.immutable.persistentListOf
 import kotlin.test.*
 
 /** Synthetic settings rules only; no account or native engine is created. */
@@ -100,7 +101,7 @@ class PrivacyDraftContractTest {
             listOf(PrivacyPeerId(31, false), PrivacyPeerId(-49, true), PrivacyPeerId(-3, true)))
         val changed = assertNotNull(draft.replacement(PrivacyKey.CHAT_INVITES))
         assertEquals(source.rules.mapIndexed { index, rule ->
-            if (index == 5) rule.copy(ids = listOf(31)) else rule
+            if (index == 5) rule.copy(ids = persistentListOf(31)) else rule
         }, changed.rules)
         assertEquals(listOf(19L, 7L, 19L), changed.rules.first().ids)
         assertEquals(source, draft.source)

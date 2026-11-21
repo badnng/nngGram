@@ -2,6 +2,7 @@ package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
 import com.badnng.moe.security.LocalLockWitness
+import kotlinx.collections.immutable.persistentListOf
 import org.drinkless.tdlib.TdApi
 import java.nio.file.Files
 import java.security.MessageDigest
@@ -105,7 +106,7 @@ class OfficialTdSavedNotificationSoundsHotLockTest {
             TdApi.File().apply { this.id = fileId; size = 16; expectedSize = 16
                 local = TdApi.LocalFile(); remote = TdApi.RemoteFile().apply { uniqueId = "unique-$fileId" } })
         fun saved(value: TdApi.NotificationSound) = SavedNotificationSound(value.id, value.duration, value.date, value.title, value.data, mapMediaFile(value.sound))
-        fun data() = SavedNotificationSoundsData(1, emptyList(), NotificationSoundLimits(1024, 2, 10))
+        fun data() = SavedNotificationSoundsData(1, persistentListOf(), NotificationSoundLimits(1024, 2, 10))
         fun limits(bytes: Long = 1024, count: Long = 10): List<TdApi.Object> =
             listOf(TdApi.OptionValueInteger(bytes), TdApi.OptionValueInteger(2), TdApi.OptionValueInteger(count))
         fun upload(body: (PreparedNotificationSoundUpload) -> Unit) {

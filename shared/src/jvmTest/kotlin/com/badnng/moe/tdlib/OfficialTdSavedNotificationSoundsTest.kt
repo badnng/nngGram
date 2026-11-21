@@ -1,6 +1,7 @@
 package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
 import org.drinkless.tdlib.TdApi
 import java.nio.file.Files
 import java.nio.file.Path
@@ -279,7 +280,7 @@ class OfficialTdSavedNotificationSoundsTest {
         assertFalse(f.api.isCurrent(first.copy(nativeRevision = 0)))
         assertFalse(f.api.isCurrent(first.copy(nativeRevision = first.nativeRevision + 1)))
         assertFalse(f.api.isCurrent(first.copy(accountUserId = 2)))
-        assertFalse(f.api.isCurrent(first.copy(sounds = emptyList())))
+        assertFalse(f.api.isCurrent(first.copy(sounds = persistentListOf())))
         val before = f.requests.size
         f.api.accept(TdApi.UpdateSavedNotificationSounds(longArrayOf(Long.MIN_VALUE)))
         assertFalse(f.api.isCurrent(first)); assertEquals(before, f.requests.size)
@@ -333,7 +334,7 @@ class OfficialTdSavedNotificationSoundsTest {
             TdApi.File().apply { this.id = fileId; size = 16; expectedSize = 16
                 local = TdApi.LocalFile(); remote = TdApi.RemoteFile().apply { uniqueId = "unique-$fileId" } })
         fun saved(value: TdApi.NotificationSound) = SavedNotificationSound(value.id, value.duration, value.date, value.title, value.data, mapMediaFile(value.sound))
-        fun data() = SavedNotificationSoundsData(1, emptyList(), NotificationSoundLimits(1024, 2, 10))
+        fun data() = SavedNotificationSoundsData(1, persistentListOf(), NotificationSoundLimits(1024, 2, 10))
         fun limits(bytes: Long = 1024, count: Long = 10): List<TdApi.Object> =
             listOf(TdApi.OptionValueInteger(bytes), TdApi.OptionValueInteger(2), TdApi.OptionValueInteger(count))
         fun upload(body: (PreparedNotificationSoundUpload) -> Unit) {

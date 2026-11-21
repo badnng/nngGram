@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.chat.ChatSnapshot
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
 import java.awt.event.KeyEvent
 import java.awt.image.BufferedImage
 import java.io.File
@@ -190,8 +192,8 @@ class SettingsUsernameAvailabilityUiTest {
             scene.settledFrame()
             assertEquals(1, f.saves.size); assertEquals("target_name", f.probe!!.value.text)
             check.result(SettingsResult(error = SettingsError.REQUEST_FAILED)); scene.settledFrame()
-            onUi { f.snapshot = f.snapshot.copy(saving = emptySet(), failedSaveRevision = mapOf(SettingsSection.PROFILE to 1),
-                errors = mapOf(SettingsSection.PROFILE to SettingsError.CONFLICT)) }
+            onUi { f.snapshot = f.snapshot.copy(saving = persistentSetOf(), failedSaveRevision = persistentMapOf(SettingsSection.PROFILE to 1),
+                errors = persistentMapOf(SettingsSection.PROFILE to SettingsError.CONFLICT)) }
             scene.settledFrame(); assertEquals("target_name", f.probe!!.value.text)
             scene.clickText("重新检查用户名", f)
             val retry = scene.dispatch(f)
@@ -200,14 +202,14 @@ class SettingsUsernameAvailabilityUiTest {
             scene.clickText("保存", f)
             val rawAtSubmit = f.probe!!.value.text
             val revisionAtSubmit = f.probe!!.contentRevision
-            onUi { f.snapshot = f.snapshot.copy(saving = emptySet()) }; scene.settledFrame()
+            onUi { f.snapshot = f.snapshot.copy(saving = persistentSetOf()) }; scene.settledFrame()
             assertFalse(scene.enabledButton("取消"), "Unknown native readback retains batch ownership.")
             onUi { submitted.onCancel() }; scene.settledFrame()
             assertTrue(scene.inputBounds().isNotEmpty(), "An old cancel callback cannot drop a pending form.")
             scene.replace("", f); scene.replace(rawAtSubmit, f)
             scene.replace(" @target_name ", f); scene.replace(rawAtSubmit, f)
             assertTrue(f.probe!!.contentRevision > revisionAtSubmit)
-            onUi { f.snapshot = f.snapshot.copy(completedSaveRevision = mapOf(SettingsSection.PROFILE to 2),
+            onUi { f.snapshot = f.snapshot.copy(completedSaveRevision = persistentMapOf(SettingsSection.PROFILE to 2),
                 profile = f.snapshot.profile!!.copy(username = "target_name")) }
             scene.settledFrame()
             assertTrue(scene.inputBounds().isNotEmpty(), "The old successful save cannot consume an identical new raw revision.")
@@ -292,12 +294,12 @@ class SettingsUsernameAvailabilityUiTest {
         var probe: SettingsUsernameEditorUiProbe? = null
         var autoBusy = false
         var snapshot by mutableStateOf(SettingsSnapshot(token = SettingsToken(7, 3), enabled = true,
-            loaded = setOf(SettingsSection.PROFILE), profile = SettingsProfile(43, "Example", "Account", BASE, "", "", bioLengthMax = 70)))
+            loaded = persistentSetOf(SettingsSection.PROFILE), profile = SettingsProfile(43, "Example", "Account", BASE, "", "", bioLengthMax = 70)))
         private val actions = SettingsActions(checkUsername = { _, user, candidate, current, result -> calls += Call(user, candidate, current, result) },
             saveProfile = { _, edit ->
                 saves += edit
-                if (autoBusy) snapshot = snapshot.copy(saving = setOf(SettingsSection.PROFILE),
-                    startedSaveRevision = mapOf(SettingsSection.PROFILE to ((snapshot.startedSaveRevision[SettingsSection.PROFILE] ?: 0) + 1)))
+                if (autoBusy) snapshot = snapshot.copy(saving = persistentSetOf(SettingsSection.PROFILE),
+                    startedSaveRevision = persistentMapOf(SettingsSection.PROFILE to ((snapshot.startedSaveRevision[SettingsSection.PROFILE] ?: 0) + 1)))
             })
         fun respond(call: Call, status: SettingsUsernameAvailabilityStatus) {
             Thread { call.result(SettingsResult(SettingsUsernameAvailability(call.userId, call.candidate, status))) }.apply { start(); join() }

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
 import java.awt.image.BufferedImage
 import java.io.File
 import java.io.IOException
@@ -147,7 +148,7 @@ class SettingsLocalDeviceNameUiTest {
         var preferences by mutableStateOf(SettingsPreferences(wallpaper = SettingsWallpaper.NIGHT, customDeviceModel = "Old Local"))
         var active by mutableStateOf(true)
         var security by mutableStateOf(SettingsSecuritySnapshot(token = SettingsSecurityToken(22, 1),
-            section = SettingsSecuritySection.SESSIONS, sessions = listOf(SettingsSession(0, true, "Native name",
+            section = SettingsSecuritySection.SESSIONS, sessions = persistentListOf(SettingsSession(0, true, "Native name",
                 "App", "1", "OS", "1", 123, "192.0.2.1", "Example", 123))))
         var callbacks: SettingsDeviceNameUiCallbacks? = null
         var fail = false

@@ -52,6 +52,9 @@ import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.math.roundToInt
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableMap
+import kotlinx.collections.immutable.toPersistentSet
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -177,11 +180,11 @@ class SettingsWorkspaceRenderTest {
         val fixture = Fixture(settings = SettingsSnapshot(token = SettingsToken(17), enabled = true))
         fixture.actions = SettingsActions(load = { token, section ->
             fixture.loads += token to section
-            fixture.updateSettings { it.copy(loading = it.loading + section) }
+            fixture.updateSettings { it.copy(loading = it.loading.adding(section)) }
         }, proxyChecks = SettingsProxyChecksActions(open = { token, current, opened ->
             if (current()) {
                 fixture.loads += token to SettingsSection.ADVANCED
-                fixture.updateSettings { it.copy(loading = it.loading + SettingsSection.ADVANCED) }
+                fixture.updateSettings { it.copy(loading = it.loading.adding(SettingsSection.ADVANCED)) }
                 opened(SettingsProxyChecksToken(token, 1))
             }
             SettingsProxyChecksLoad { }
@@ -226,7 +229,7 @@ class SettingsWorkspaceRenderTest {
             settings = SettingsSnapshot(token = SettingsToken(17), enabled = true))
         fixture.actions = SettingsActions(load = { token, section ->
             fixture.loads += token to section
-            fixture.updateSettings { it.copy(loading = it.loading + section) }
+            fixture.updateSettings { it.copy(loading = it.loading.adding(section)) }
         })
         fixture.scene().use { scene ->
             scene.settledFrame()
@@ -363,7 +366,7 @@ class SettingsWorkspaceRenderTest {
         }
 
         fun complete(section: SettingsSection) = updateSettings {
-            syntheticSettings().copy(token = it.token, loaded = it.loaded + section, loading = it.loading - section)
+            syntheticSettings().copy(token = it.token, loaded = it.loaded.adding(section), loading = it.loading.removing(section))
         }
 
         fun scene(maxWidth: Int = width, height: Int = this.height) =
@@ -485,14 +488,14 @@ class SettingsWorkspaceRenderTest {
         private val syntheticUsername = "synthetic_layout_account_123456"
 
         private fun syntheticSettings() = SettingsSnapshot(token = SettingsToken(17), enabled = true,
-            loaded = SettingsSection.entries.toSet(),
+            loaded = SettingsSection.entries.toSet().toPersistentSet(),
             profile = SettingsProfile(700001, syntheticFirstName, syntheticLastName, syntheticUsername,
                 "合成简介用于验证较长文字在设置内容中的自然换行。".repeat(5), "15550001111"),
-            notifications = NotificationScope.entries.associateWith { NotificationPreferences() },
+            notifications = NotificationScope.entries.associateWith { NotificationPreferences() }.toImmutableMap(),
             privacy = PrivacyKey.entries.associateWith { PrivacyRules(PrivacyBase.CONTACTS,
-                listOf(PrivacyRule(PrivacyRuleKind.ALLOW_CONTACTS), PrivacyRule(PrivacyRuleKind.RESTRICT_ALL))) },
+                listOf(PrivacyRule(PrivacyRuleKind.ALLOW_CONTACTS), PrivacyRule(PrivacyRuleKind.RESTRICT_ALL))) }.toImmutableMap(),
             accountTtlDays = 365, storage = SettingsStorage(4_830_000_000L, 12345),
-            proxies = listOf(SettingsProxy(3, "synthetic-proxy-with-a-long-native-server-name.".repeat(4) + "example.invalid",
+            proxies = persistentListOf(SettingsProxy(3, "synthetic-proxy-with-a-long-native-server-name.".repeat(4) + "example.invalid",
                 1080, SettingsProxyType.SOCKS5, true)))
     }
 }

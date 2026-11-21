@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.chat.*
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import java.awt.image.BufferedImage
 import java.nio.file.Files
 import java.nio.file.Path
@@ -141,17 +143,17 @@ class PeerAppearanceConsumerRenderTest {
     }
 
     private fun snapshot(): ChatSnapshot {
-        val profileLight = SettingsProfileAccentPalette(listOf(0xabcdef), PROFILE_LIGHT, listOf(0x123456, 0x654321))
-        val profileDark = SettingsProfileAccentPalette(listOf(0xfedcba), PROFILE_DARK, listOf(0x654321, 0x123456))
+        val profileLight = SettingsProfileAccentPalette(persistentListOf(0xabcdef), PROFILE_LIGHT.toImmutableList(), persistentListOf(0x123456, 0x654321))
+        val profileDark = SettingsProfileAccentPalette(persistentListOf(0xfedcba), PROFILE_DARK.toImmutableList(), persistentListOf(0x654321, 0x123456))
         return ChatSnapshot(enabled = true, token = ChatToken(7, 1, 100),
             account = AccountProfile(77, "Synthetic account", "synthetic_name", appearance =
                 SettingsProfileColorsValues(SettingsProfileColorValue(10), SettingsProfileColorValue(40))),
             senderNames = mapOf(7L to "Actual sender"), senderAppearances = mapOf(7L to values(10)),
             knownChats = listOf(ChatItem(7, "Original channel", appearance = values(11))),
-            appearanceCatalog = SettingsProfileColorsCatalog(nameColors = listOf(
-                SettingsNameAccentColor(10, 0, listOf(USER_LIGHT), listOf(USER_DARK)),
-                SettingsNameAccentColor(11, 1, CHAT_LIGHT, CHAT_DARK)), availableNameColorIds = emptyList(),
-                profileColors = listOf(SettingsProfileAccentColor(40, profileLight, profileDark))))
+            appearanceCatalog = SettingsProfileColorsCatalog(nameColors = persistentListOf(
+                SettingsNameAccentColor(10, 0, persistentListOf(USER_LIGHT), persistentListOf(USER_DARK)),
+                SettingsNameAccentColor(11, 1, CHAT_LIGHT.toImmutableList(), CHAT_DARK.toImmutableList())), availableNameColorIds = persistentListOf(),
+                profileColors = persistentListOf(SettingsProfileAccentColor(40, profileLight, profileDark))))
     }
     private fun values(id: Int) = SettingsProfileColorsValues(SettingsProfileColorValue(id), SettingsProfileColorValue(-1))
 

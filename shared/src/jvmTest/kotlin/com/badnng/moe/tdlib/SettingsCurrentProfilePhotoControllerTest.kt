@@ -2,6 +2,7 @@ package com.badnng.moe.tdlib
 
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.*
 
@@ -18,7 +19,7 @@ class SettingsCurrentProfilePhotoControllerTest {
         assertNotNull(epoch); assertEquals(SettingsCurrentProfilePhotoStatus.LOADING, snapshot.currentPhoto.status)
         assertEquals(1, session.reads.size)
         session.reads.last().result(SettingsResult(SettingsCurrentProfilePhotoRead(SettingsCurrentProfilePhotoStatus.READY,
-            SettingsCurrentProfilePhoto(90, 0, emptyList(), authorization = 71))))
+            SettingsCurrentProfilePhoto(90, 0, persistentListOf(), authorization = 71))))
         while (queue.isNotEmpty()) queue.removeFirst()()
         session.loads.single()(SettingsResult(SettingsProfileExtrasData(43, 11, null, SettingsCalendarDate(27, 10, 2026))))
         while (queue.isNotEmpty()) queue.removeFirst()()
@@ -97,7 +98,7 @@ class SettingsCurrentProfilePhotoControllerTest {
         val f = Fixture(); val epoch = f.ready()
         f.controller.openHistory(f.token) { true }
         f.session.pages.last()(SettingsResult(SettingsProfilePhotoHistoryPage(SettingsProfilePhotoIdentity(43, 11),
-            listOf(SettingsProfilePhotoHistoryEntry(12, 0, 0, emptyList(), authorization = 77)), 1, 1, 0)))
+            listOf(SettingsProfilePhotoHistoryEntry(12, 0, 0, persistentListOf(), authorization = 77)), 1, 1, 0)))
         f.drain(); assertTrue(f.snapshot.history.opened)
         f.acquire(f.request(epoch))
         val file = f.session.files.single(); file.result(SettingsResult(error = SettingsError.CONFLICT)); f.drain()
@@ -111,7 +112,7 @@ class SettingsCurrentProfilePhotoControllerTest {
         val f = Fixture(); val epoch = f.ready()
         f.controller.openHistory(f.token) { true }
         f.session.pages.last()(SettingsResult(SettingsProfilePhotoHistoryPage(SettingsProfilePhotoIdentity(43, 11),
-            listOf(SettingsProfilePhotoHistoryEntry(12, 0, 0, emptyList(), authorization = 77)), 1, 1, 0))); f.drain()
+            listOf(SettingsProfilePhotoHistoryEntry(12, 0, 0, persistentListOf(), authorization = 77)), 1, 1, 0))); f.drain()
         val readyLease = f.acquire(f.request(epoch)); f.session.files[0].result(SettingsResult(staticReady)); f.drain()
         f.acquire(f.request(epoch)); val pending = f.session.files[1]
         f.controller.removePhoto(f.token, 11)
@@ -240,7 +241,7 @@ class SettingsCurrentProfilePhotoControllerTest {
         init { controller.open(43); drain() }
         fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
         fun photo() = SettingsCurrentProfilePhoto(90, 123,
-            listOf(SettingsProfilePhotoVariant(staticReady, 160, 160)), hasAnimation = true,
+            persistentListOf(SettingsProfilePhotoVariant(staticReady, 160, 160)), hasAnimation = true,
             animation = SettingsProfilePhotoAnimation(animationReady, 640, 1.25), authorization = 71)
         fun ready(active: () -> Boolean = { true }): Long {
             val epoch = assertNotNull(controller.openCurrentPhoto(token, active))

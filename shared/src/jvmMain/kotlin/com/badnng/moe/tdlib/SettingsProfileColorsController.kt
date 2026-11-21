@@ -1,6 +1,8 @@
 package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableList
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Actor-owned state. Native workers only inspect captured atomics and the caller's thread-safe page lease. */
@@ -84,8 +86,8 @@ internal class SettingsProfileColorsController(
         val data = snapshot.data ?: return
         val attempt = SettingsProfileColorAttempt(++nextAttempt, edit)
         fun reject(error: SettingsError) {
-            snapshot = snapshot.copy(error = error, outcomes = snapshot.outcomes +
-                (edit.part to SettingsProfileColorOutcome(attempt, error = error)))
+            snapshot = snapshot.copy(error = error, outcomes = snapshot.outcomes.putting(
+                edit.part, SettingsProfileColorOutcome(attempt, error = error)))
             emit()
         }
         if (data.values.value(edit.part) != edit.base) { reject(SettingsError.CONFLICT); return }
@@ -128,8 +130,8 @@ internal class SettingsProfileColorsController(
                     lastWriteReceipt = receipt
                     if (!accepts(token) || !current() || !authority()) return@enqueue
                     snapshot = snapshot.copy(error = SettingsError.REQUEST_FAILED, refreshRequired = true,
-                        readbackPending = snapshot.readbackPending + edit.part,
-                        outcomes = snapshot.outcomes + (edit.part to SettingsProfileColorOutcome(attempt,
+                        readbackPending = snapshot.readbackPending.adding(edit.part),
+                        outcomes = snapshot.outcomes.putting(edit.part, SettingsProfileColorOutcome(attempt,
                             locallyAccepted = false, error = SettingsError.REQUEST_FAILED)))
                     emit()
                 }
@@ -157,8 +159,8 @@ internal class SettingsProfileColorsController(
                 val error = result.error ?: if (mismatch) SettingsError.CONFLICT else if (pending) SettingsError.REQUEST_FAILED else null
                 snapshot = snapshot.copy(busy = false, activeSave = null, data = actual ?: snapshot.data,
                     error = error, refreshRequired = pending || mismatch,
-                    readbackPending = if (pending) snapshot.readbackPending + edit.part else snapshot.readbackPending - edit.part,
-                    outcomes = snapshot.outcomes + (edit.part to SettingsProfileColorOutcome(attempt, result.locallyAccepted, error)))
+                    readbackPending = if (pending) snapshot.readbackPending.adding(edit.part) else snapshot.readbackPending.removing(edit.part),
+                    outcomes = snapshot.outcomes.putting(edit.part, SettingsProfileColorOutcome(attempt, result.locallyAccepted, error)))
                 emit()
                 if (reloadAfterMutation) {
                     reloadAfterMutation = false
@@ -221,7 +223,7 @@ internal class SettingsProfileColorsController(
                         backgroundsError = if (invalid) SettingsError.INVALID_VALUE else response.error ?: SettingsError.REQUEST_FAILED)
                 } else {
                     entries.forEach { pageEmojis[it.customEmojiId] = it }
-                    snapshot = snapshot.copy(backgroundsLoading = false, backgrounds = pageEmojis.values.toList(), backgroundsError = response.error)
+                    snapshot = snapshot.copy(backgroundsLoading = false, backgrounds = pageEmojis.values.toImmutableList(), backgroundsError = response.error)
                 }
                 emit()
             }
@@ -253,10 +255,10 @@ internal class SettingsProfileColorsController(
                         outcomes[part]?.let { outcome ->
                             val mismatch = data.values.value(part) != outcome.attempt.edit.desired ||
                                 part == SettingsProfileColorPart.NAME && data.values.gift != null
-                            outcomes = outcomes + (part to outcome.copy(error = if (mismatch) SettingsError.CONFLICT else null))
+                            outcomes = outcomes.putting(part, outcome.copy(error = if (mismatch) SettingsError.CONFLICT else null))
                         }
                     }
-                    pending = emptySet()
+                    pending = persistentSetOf()
                 }
                 val changed = snapshot.data?.let { old -> data != null && old != data } ?: false
                 snapshot = snapshot.copy(loading = false, data = data ?: snapshot.data,

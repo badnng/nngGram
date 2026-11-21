@@ -1,9 +1,15 @@
 package com.badnng.moe.settings
 
+import androidx.compose.runtime.Immutable
 import com.badnng.moe.chat.AttachmentLease
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
+@Immutable
 data class SettingsProfileExtrasToken(val generation: Long = 0, val owner: Long = 0, val userId: Long = 0)
+@Immutable
 data class SettingsCalendarDate(val day: Int, val month: Int, val year: Int)
+@Immutable
 data class SettingsBirthdate(val day: Int, val month: Int, val year: Int = 0) {
     override fun toString() = "SettingsBirthdate(<redacted>)"
 }
@@ -29,11 +35,13 @@ data class SettingsPreparedProfilePhoto(
     val path: String, val size: Long, val dimension: Int, val sha256: String, val lease: AttachmentLease,
 ) { override fun toString() = "SettingsPreparedProfilePhoto(<redacted>)" }
 
+@Immutable
 data class SettingsProfileExtrasData(
     val userId: Long, val photoId: Long?, val birthdate: SettingsBirthdate?, val today: SettingsCalendarDate,
     val personalChatId: Long = 0, val personalChannel: SettingsPersonalChannel? = null,
     val personalChannelError: SettingsError? = null,
 ) { override fun toString() = "SettingsProfileExtrasData(<redacted>)" }
+@Immutable
 data class SettingsPersonalChannel(val chatId: Long, val title: String, val username: String) {
     override fun toString() = "SettingsPersonalChannel(<redacted>)"
 }
@@ -44,6 +52,7 @@ data class SettingsPersonalChannelsPage(val entries: List<SettingsPersonalChanne
     override fun toString() = "SettingsPersonalChannelsPage(<redacted>)"
 }
 enum class SettingsProfileExtrasOperation { UPLOAD_PHOTO, REMOVE_PHOTO, BIRTHDATE, PERSONAL_CHANNEL, REUSE_PHOTO, REMOVE_HISTORY_PHOTO, UPLOAD_ANIMATION, UPLOAD_STICKER_AVATAR }
+@Immutable
 data class SettingsProfileExtrasSnapshot(
     val token: SettingsProfileExtrasToken = SettingsProfileExtrasToken(),
     val data: SettingsProfileExtrasData? = null, val loading: Boolean = false, val busy: Boolean = false,
@@ -51,7 +60,7 @@ data class SettingsProfileExtrasSnapshot(
     val startedRevision: Long = 0, val acceptedRevision: Long = 0,
     val completedRevision: Long = 0, val failedRevision: Long = 0,
     val channelsOpened: Boolean = false, val channelsLoading: Boolean = false,
-    val channels: List<SettingsPersonalChannel> = emptyList(), val channelsTotal: Int? = null,
+    val channels: ImmutableList<SettingsPersonalChannel> = persistentListOf(), val channelsTotal: Int? = null,
     val channelsHasMore: Boolean = false, val channelsLimited: Boolean = false,
     val channelsUnavailable: Int = 0, val channelsError: SettingsError? = null,
     val history: SettingsProfilePhotoHistorySnapshot = SettingsProfilePhotoHistorySnapshot(),

@@ -60,7 +60,7 @@ class OfficialTdCurrentProfilePhotoTest {
         file.id = 99; file.remote.uniqueId = "changed"; size.width = 999; big.length = 1; bytes[0] = 9
         assertEquals(7, captured.variants.single().file.id); assertEquals("first", captured.variants.single().file.uniqueId)
         assertEquals(640, captured.animation?.length); assertContentEquals(byteArrayOf(1, 2, 3), captured.minithumbnail?.encodedCopy())
-        assertFailsWith<UnsupportedOperationException> { (captured.variants as MutableList<*>).clear() }
+        assertFailsWith<ClassCastException> { (captured.variants as MutableList<*>).clear() }
     }
 
     @Test fun onlyTheCurrentTypedTicketAndUseCanResolveActualFile() {

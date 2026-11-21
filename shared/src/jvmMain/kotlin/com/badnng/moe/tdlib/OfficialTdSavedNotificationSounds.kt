@@ -1,6 +1,7 @@
 package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.toImmutableList
 import org.drinkless.tdlib.TdApi
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -88,7 +89,7 @@ internal class OfficialTdSavedNotificationSounds(
                             if (knownIds != ids) { result(SettingsResult(error = SettingsError.CONFLICT)); return }
                             val changed = revision != snapshotVersion
                             val actual = if (changed) NotificationSoundLimits() else NotificationSoundLimits(limits[0], limits[1]?.toInt(), limits[2]?.toInt())
-                            result(SettingsResult(SavedNotificationSoundsData(id, values, actual,
+                            result(SettingsResult(SavedNotificationSoundsData(id, values.toImmutableList(), actual,
                                 if (changed) SettingsError.CONFLICT else limitError, nativeRevision = revision)))
                         }
                         return

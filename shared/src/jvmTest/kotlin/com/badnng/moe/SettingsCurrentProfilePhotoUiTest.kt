@@ -30,6 +30,9 @@ import com.badnng.moe.media.LocalWindowActivity
 import com.badnng.moe.media.MediaOutputGate
 import com.badnng.moe.settings.*
 import com.badnng.moe.status.RuntimeSnapshot
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toPersistentSet
 import java.awt.image.BufferedImage
 import java.io.File
 import java.nio.file.Files
@@ -664,7 +667,7 @@ class SettingsCurrentProfilePhotoUiTest {
         val image = SettingsProfilePhotoVariant(MediaFile(111, uniqueId = "current-cover"), 160, 160)
         val animation = SettingsProfilePhotoAnimation(MediaFile(101, size = 128, uniqueId = "current-large"), 640, 1.25)
         val small = SettingsProfilePhotoAnimation(MediaFile(102, size = 64, uniqueId = "current-small"), 160, .4)
-        val photo = SettingsCurrentProfilePhoto(901, 1_700_000_000, listOf(image), hasAnimation = true,
+        val photo = SettingsCurrentProfilePhoto(901, 1_700_000_000, persistentListOf(image), hasAnimation = true,
             animation = animation, smallAnimation = small, authorization = 13)
         val savedPhoto = photo.copy(hasAnimation = false, animation = null, smallAnimation = null, hasSticker = true,
             sticker = SettingsProfilePhotoSticker(SettingsProfilePhotoSticker.Type.RegularOrMask(11, 22),
@@ -711,8 +714,8 @@ class SettingsCurrentProfilePhotoUiTest {
             } }
             val preferences = remember(mode) { SettingsPreferences(theme = mode) }
             val theme = remember(mode) { ThemeController(mode) }
-            val settings = SettingsSnapshot(token = SettingsToken(7, 1), enabled = true, loaded = setOf(SettingsSection.PROFILE),
-                saving = savingSections, profile = SettingsProfile(43, "Synthetic", "Profile", "fixture", "", ""), profileExtras = extras)
+            val settings = SettingsSnapshot(token = SettingsToken(7, 1), enabled = true, loaded = persistentSetOf(SettingsSection.PROFILE),
+                saving = savingSections.toPersistentSet(), profile = SettingsProfile(43, "Synthetic", "Profile", "fixture", "", ""), profileExtras = extras)
             val runtime = RuntimeSnapshot(configPath = "synthetic/config", generation = 7, settings = settings, chats = ChatSnapshot())
             CompositionLocalProvider(LocalDensity provides Density(density), LocalWindowInfo provides window,
                 LocalWindowActivity provides activity, LocalSettingsSecurityConfirmationHost provides InlineHost,

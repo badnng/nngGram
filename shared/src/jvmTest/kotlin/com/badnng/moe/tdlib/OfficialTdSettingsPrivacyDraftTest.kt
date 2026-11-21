@@ -2,6 +2,7 @@ package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
 import org.drinkless.tdlib.TdApi
+import kotlinx.collections.immutable.toImmutableList
 import kotlin.test.*
 
 class OfficialTdSettingsPrivacyDraftTest {
@@ -105,9 +106,11 @@ class OfficialTdSettingsPrivacyDraftTest {
         val original = source(PrivacyRule(PrivacyRuleKind.ALLOW_USERS, listOf(11, 12)),
             PrivacyRule(PrivacyRuleKind.ALLOW_BOTS), PrivacyRule(PrivacyRuleKind.RESTRICT_BOTS))
         val changedSources = listOf(
-            original.copy(rules = original.rules.map { if (it.kind == PrivacyRuleKind.ALLOW_USERS) it.copy(ids = listOf(12, 11)) else it }),
-            original.copy(rules = original.rules.filterNot { it.kind == PrivacyRuleKind.RESTRICT_BOTS }),
-            original.copy(rules = listOf(original.rules[1], original.rules[0]) + original.rules.drop(2)),
+            original.copy(rules = original.rules.map {
+                if (it.kind == PrivacyRuleKind.ALLOW_USERS) PrivacyRule(it.kind, listOf(12, 11)) else it
+            }.toImmutableList()),
+            original.copy(rules = original.rules.filterNot { it.kind == PrivacyRuleKind.RESTRICT_BOTS }.toImmutableList()),
+            original.copy(rules = (listOf(original.rules[1], original.rules[0]) + original.rules.drop(2)).toImmutableList()),
         )
         for (changed in changedSources) {
             val fixture = Fixture()

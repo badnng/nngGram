@@ -2,6 +2,7 @@ package com.badnng.moe
 
 import androidx.compose.runtime.saveable.SaverScope
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentMapOf
 import kotlin.test.*
 
 class SettingsProfileFormSaveStateTest {
@@ -12,9 +13,9 @@ class SettingsProfileFormSaveStateTest {
         SettingsProfileEdit(ProfileField.USERNAME, "username"),
     )
     private fun snapshot(started: Long = 0, completed: Long = 0, failed: Long = 0) = SettingsSnapshot(
-        token = token, startedSaveRevision = mapOf(SettingsSection.PROFILE to started),
-        completedSaveRevision = mapOf(SettingsSection.PROFILE to completed),
-        failedSaveRevision = mapOf(SettingsSection.PROFILE to failed),
+        token = token, startedSaveRevision = persistentMapOf(SettingsSection.PROFILE to started),
+        completedSaveRevision = persistentMapOf(SettingsSection.PROFILE to completed),
+        failedSaveRevision = persistentMapOf(SettingsSection.PROFILE to failed),
     )
 
     @Test fun serialFrozenBatchWaitsForEachMatchingReadback() {
@@ -39,7 +40,7 @@ class SettingsProfileFormSaveStateTest {
     @Test fun acceptedWriteWithFailedReadbackDoesNotResendOrAdvance() {
         val state = SettingsProfileFormSaveState()
         state.begin(token, edits, 7); state.next(snapshot())
-        val unknown = snapshot(started = 1).copy(errors = mapOf(SettingsSection.PROFILE to SettingsError.REQUEST_FAILED))
+        val unknown = snapshot(started = 1).copy(errors = persistentMapOf(SettingsSection.PROFILE to SettingsError.REQUEST_FAILED))
         repeat(3) {
             assertFalse(state.reconcile(unknown, 7))
             assertTrue(state.awaiting)

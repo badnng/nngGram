@@ -42,6 +42,10 @@ import com.badnng.moe.status.ConnectionPhase
 import com.badnng.moe.status.EnginePhase
 import com.badnng.moe.status.ProxyStatus
 import com.badnng.moe.status.RuntimeSnapshot
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toPersistentList
 import java.awt.event.KeyEvent
 import java.awt.image.BufferedImage
 import java.io.File
@@ -110,9 +114,7 @@ class SettingsProxyChecksUiTest {
             scene.settledFrame()
             assertTrue(scene.hasText("正在检测…… · 当前连接：已连接"))
             // Same id and same list position are insufficient when the complete row changes.
-            onUi { f.update { it.copy(proxies = it.proxies.toMutableList().also { rows ->
-                rows[0] = rows[0].copy(port = 1081)
-            }) } }
+            onUi { f.update { it.copy(proxies = it.proxies.toPersistentList().replacingAt(0, it.proxies[0].copy(port = 1081))) } }
             scene.settledFrame()
             scene.reveal("alpha.invalid:1081", f)
             assertTrue(scene.hasText("未检测 · 当前连接：已连接"))
@@ -262,7 +264,7 @@ class SettingsProxyChecksUiTest {
             assertEquals(listOf(old), f.refreshes)
             assertEquals(1, old.refreshAttempts.get())
             assertTrue(f.normalLoads.isEmpty())
-            onUi { f.update { it.copy(errors = mapOf(SettingsSection.ADVANCED to SettingsError.REQUEST_FAILED)) } }
+            onUi { f.update { it.copy(errors = persistentMapOf(SettingsSection.ADVANCED to SettingsError.REQUEST_FAILED)) } }
             scene.settledFrame()
             scene.click(scene.reveal("重新读取", f)); scene.settledFrame()
             assertEquals(listOf(old, old), f.refreshes)
@@ -383,9 +385,7 @@ class SettingsProxyChecksUiTest {
             scene.settledFrame(); f.publish(f.calls.single(), 31); scene.settledFrame()
             scene.click(scene.reveal("删除 beta.invalid:443", f)); scene.settledFrame()
             scene.reveal("删除选中的代理配置？", f)
-            onUi { f.update { it.copy(proxies = it.proxies.toMutableList().also { rows ->
-                rows[1] = rows[1].copy(server = "replacement.invalid")
-            }) } }
+            onUi { f.update { it.copy(proxies = it.proxies.toPersistentList().replacingAt(1, it.proxies[1].copy(server = "replacement.invalid"))) } }
             scene.settledFrame()
             scene.click(scene.reveal("删除", f)); scene.settledFrame()
             assertTrue(f.removedIds.isEmpty(), "Replacing a same-id proxy invalidates the captured confirmation.")
@@ -418,7 +418,7 @@ class SettingsProxyChecksUiTest {
         var runtime by mutableStateOf(RuntimeSnapshot(configPath = "synthetic/settings.properties", generation = 17,
             status = ClientStatus(connection = ConnectionPhase.READY), chats = ChatSnapshot(),
             settings = SettingsSnapshot(token = SettingsToken(17, 3), enabled = true,
-                loaded = setOf(SettingsSection.ADVANCED), proxies = proxies)))
+                loaded = persistentSetOf(SettingsSection.ADVANCED), proxies = proxies.toImmutableList())))
         val actions = SettingsActions(
             proxyChecks = SettingsProxyChecksActions(open = { parent, current, opened ->
                 val call = Call(parent, current, opened).also(calls::add)
@@ -466,7 +466,7 @@ class SettingsProxyChecksUiTest {
         fun writeChecks(token: SettingsProxyChecksToken, states: List<SettingsProxyCheckStatus>) {
             val write = { update { snapshot -> snapshot.copy(proxyChecks = SettingsProxyChecksSnapshot(token, 1,
                 snapshot.proxies.mapIndexed { index, proxy -> SettingsProxyCheckRow(index, proxy, states[index],
-                    if (index == 4) SettingsError.REQUEST_FAILED else null) })) } }
+                    if (index == 4) SettingsError.REQUEST_FAILED else null) }.toImmutableList())) } }
             if (SwingUtilities.isEventDispatchThread()) write() else SwingUtilities.invokeAndWait(write)
         }
 

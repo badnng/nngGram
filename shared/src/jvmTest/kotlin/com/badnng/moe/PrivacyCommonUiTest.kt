@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toPersistentSet
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
@@ -122,7 +124,7 @@ class PrivacyCommonUiTest {
             scene.click(scene.text("保存"))
             scene.settledFrame()
             f.onUi { f.snapshot = f.snapshot.copy(data = f.snapshot.data.copy(accountTtlDays = 720),
-                refreshRequired = setOf(PrivacyCommonField.ACCOUNT_TTL)) }
+                refreshRequired = persistentSetOf(PrivacyCommonField.ACCOUNT_TTL)) }
             scene.settledFrame()
             scene.reveal("确认", f)
             scene.click(scene.text("确认"))
@@ -142,7 +144,7 @@ class PrivacyCommonUiTest {
     private class Fixture(val width: Int = 640, val height: Int = 800, val density: Float = 1f, data: PrivacyCommonData = data()) {
         var active by mutableStateOf(true)
         var snapshot by mutableStateOf(PrivacyCommonSnapshot(PrivacyCommonToken(31, 4), opened = true,
-            data = data, loaded = PrivacyCommonField.entries.toSet()))
+            data = data, loaded = PrivacyCommonField.entries.toSet().toPersistentSet()))
         val ui = PrivacyCommonUiState()
         val writes = mutableListOf<Write>()
         val opens = mutableListOf<() -> Boolean>()

@@ -9,6 +9,8 @@ import com.badnng.moe.settings.SettingsUpgradedGiftColors
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 
 class PeerAccentPaletteTest {
     @Test
@@ -35,12 +37,12 @@ class PeerAccentPaletteTest {
         for (id in 0..6) {
             assertEquals(light[id], OfficialPeerAccentThemePalette.builtIn(id, dark = false))
             assertEquals(night[id], OfficialPeerAccentThemePalette.builtIn(id, dark = true))
-            assertEquals(
+            assertEquals<List<Int>?>(
                 listOf(light[id].nameRgb),
                 resolvePeerNamePalette(SettingsProfileColorValue(id), SettingsProfileColorsCatalog(), dark = false)
                     ?.replyColors,
             )
-            assertEquals(
+            assertEquals<List<Int>?>(
                 listOf(night[id].nameRgb),
                 resolvePeerNamePalette(SettingsProfileColorValue(id), SettingsProfileColorsCatalog(), dark = true)
                     ?.replyColors,
@@ -60,7 +62,7 @@ class PeerAccentPaletteTest {
 
         assertEquals(0xc03d33, palette?.nameRgb)
         assertEquals(0xc03d33, palette?.selectedNameRgb)
-        assertEquals(listOf(0xc03d33), palette?.replyColors)
+        assertEquals<List<Int>?>(listOf(0xc03d33), palette?.replyColors)
         assertNull(resolvePeerNamePalette(SettingsProfileColorValue(-1), SettingsProfileColorsCatalog(), dark = false))
     }
 
@@ -72,9 +74,9 @@ class PeerAccentPaletteTest {
             modelCustomEmojiId = Long.MIN_VALUE,
             symbolCustomEmojiId = -19,
             lightAccentColor = 0x123456,
-            lightColors = listOf(0x234567),
+            lightColors = persistentListOf(0x234567),
             darkAccentColor = 0x345678,
-            darkColors = listOf(0x456789),
+            darkColors = persistentListOf(0x456789),
         )
         val catalog = SettingsProfileColorsCatalog()
 
@@ -113,8 +115,8 @@ class PeerAccentPaletteTest {
     fun hiddenCustomNameColorKeepsEveryReplyColorAndCopiesItsSourceList() {
         val lightColors = mutableListOf(0x112233, 0x445566, 0x778899)
         val catalog = SettingsProfileColorsCatalog(
-            nameColors = listOf(SettingsNameAccentColor(12, 3, lightColors, listOf(0xaabbcc))),
-            availableNameColorIds = emptyList(),
+            nameColors = persistentListOf(SettingsNameAccentColor(12, 3, lightColors.toImmutableList(), persistentListOf(0xaabbcc))),
+            availableNameColorIds = persistentListOf(),
         )
 
         val palette = resolvePeerNamePalette(
@@ -131,26 +133,26 @@ class PeerAccentPaletteTest {
 
         assertEquals(0x112233, palette?.nameRgb)
         assertNull(palette?.selectedNameRgb)
-        assertEquals(listOf(0x112233, 0x445566, 0x778899), palette?.replyColors)
+        assertEquals<List<Int>?>(listOf(0x112233, 0x445566, 0x778899), palette?.replyColors)
         assertEquals(84L, palette?.backgroundCustomEmojiId)
         assertEquals(0xaabbcc, nightPalette?.nameRgb)
-        assertEquals(listOf(0xaabbcc), nightPalette?.replyColors)
+        assertEquals<List<Int>?>(listOf(0xaabbcc), nightPalette?.replyColors)
     }
 
     @Test
     fun giftOverridesNamePaletteAndKeepsSymbolAndModelRolesSeparate() {
         val catalog = SettingsProfileColorsCatalog(
-            nameColors = listOf(SettingsNameAccentColor(12, 0, listOf(0x010101), listOf(0x020202))),
-            availableNameColorIds = emptyList(),
+            nameColors = persistentListOf(SettingsNameAccentColor(12, 0, persistentListOf(0x010101), persistentListOf(0x020202))),
+            availableNameColorIds = persistentListOf(),
         )
         val gift = SettingsUpgradedGiftColors(
             id = 500,
             modelCustomEmojiId = 700,
             symbolCustomEmojiId = 800,
             lightAccentColor = 0x111111,
-            lightColors = listOf(0x121212, 0x131313),
+            lightColors = persistentListOf(0x121212, 0x131313),
             darkAccentColor = 0xeeeeee,
-            darkColors = listOf(0xdddddd, 0xcccccc, 0xbbbbbb),
+            darkColors = persistentListOf(0xdddddd, 0xcccccc, 0xbbbbbb),
         )
 
         val palette = resolvePeerNamePalette(
@@ -162,7 +164,7 @@ class PeerAccentPaletteTest {
 
         assertEquals(0xeeeeee, palette?.nameRgb)
         assertNull(palette?.selectedNameRgb)
-        assertEquals(listOf(0xdddddd, 0xcccccc, 0xbbbbbb), palette?.replyColors)
+        assertEquals<List<Int>?>(listOf(0xdddddd, 0xcccccc, 0xbbbbbb), palette?.replyColors)
         assertEquals(800L, palette?.backgroundCustomEmojiId)
         assertEquals(700L, palette?.giftModelCustomEmojiId)
         assertEquals(
@@ -182,14 +184,14 @@ class PeerAccentPaletteTest {
         val backgroundColors = mutableListOf(0x333333, 0x444444)
         val storyColors = mutableListOf(0x555555, 0x666666)
         val profileColors = SettingsProfileAccentPalette(
-            paletteColors = paletteColors,
-            backgroundColors = backgroundColors,
-            storyColors = storyColors,
+            paletteColors = paletteColors.toImmutableList(),
+            backgroundColors = backgroundColors.toImmutableList(),
+            storyColors = storyColors.toImmutableList(),
         )
         val catalog = SettingsProfileColorsCatalog(
-            nameColors = listOf(SettingsNameAccentColor(17, 2, listOf(0xaaaaaa), listOf(0xbbbbbb))),
-            profileColors = listOf(SettingsProfileAccentColor(6, profileColors, profileColors)),
-            availableProfileColorIds = emptyList(),
+            nameColors = persistentListOf(SettingsNameAccentColor(17, 2, persistentListOf(0xaaaaaa), persistentListOf(0xbbbbbb))),
+            profileColors = persistentListOf(SettingsProfileAccentColor(6, profileColors, profileColors)),
+            availableProfileColorIds = persistentListOf(),
         )
 
         val palette = resolvePeerProfilePalette(6, catalog, dark = false)
@@ -197,47 +199,47 @@ class PeerAccentPaletteTest {
         backgroundColors[0] = 0
         storyColors[0] = 0
 
-        assertEquals(listOf(0x111111, 0x222222), palette?.paletteColors)
-        assertEquals(listOf(0x333333, 0x444444), palette?.backgroundColors)
-        assertEquals(listOf(0x555555, 0x666666), palette?.storyColors)
+        assertEquals<List<Int>?>(listOf(0x111111, 0x222222), palette?.paletteColors)
+        assertEquals<List<Int>?>(listOf(0x333333, 0x444444), palette?.backgroundColors)
+        assertEquals<List<Int>?>(listOf(0x555555, 0x666666), palette?.storyColors)
     }
 
     @Test
     fun unknownAndMinusOneProfileIdsDoNotBorrowNameColors() {
         val catalog = SettingsProfileColorsCatalog(
-            nameColors = listOf(SettingsNameAccentColor(4, 2, listOf(0x123456), listOf(0x654321))),
+            nameColors = persistentListOf(SettingsNameAccentColor(4, 2, persistentListOf(0x123456), persistentListOf(0x654321))),
             profileColors = listOf(
                 SettingsProfileAccentColor(
                     4,
-                    SettingsProfileAccentPalette(listOf(0x111111), listOf(0x222222), listOf(0x333333, 0x444444)),
-                    SettingsProfileAccentPalette(listOf(0xaaaaaa), listOf(0xbbbbbb), listOf(0xcccccc, 0xdddddd)),
+                    SettingsProfileAccentPalette(persistentListOf(0x111111), persistentListOf(0x222222), persistentListOf(0x333333, 0x444444)),
+                    SettingsProfileAccentPalette(persistentListOf(0xaaaaaa), persistentListOf(0xbbbbbb), persistentListOf(0xcccccc, 0xdddddd)),
                 ),
-            ),
+            ).toImmutableList(),
         )
 
         assertNull(resolvePeerProfilePalette(-1, catalog, dark = false))
         assertNull(resolvePeerProfilePalette(5, catalog, dark = true))
         assertNull(resolvePeerNamePalette(SettingsProfileColorValue(99), catalog, dark = false))
         assertEquals(
-            SettingsProfileAccentPalette(listOf(0xaaaaaa), listOf(0xbbbbbb), listOf(0xcccccc, 0xdddddd)),
+            SettingsProfileAccentPalette(persistentListOf(0xaaaaaa), persistentListOf(0xbbbbbb), persistentListOf(0xcccccc, 0xdddddd)),
             resolvePeerProfilePalette(4, catalog, dark = true),
         )
     }
 
     @Test
     fun malformedRgbValuesOrColorArrayLengthsAreRejected() {
-        val validName = SettingsNameAccentColor(9, 1, listOf(0x123456), listOf(0x654321))
+        val validName = SettingsNameAccentColor(9, 1, persistentListOf(0x123456), persistentListOf(0x654321))
         assertNull(
             resolvePeerNamePalette(
                 SettingsProfileColorValue(9),
-                SettingsProfileColorsCatalog(nameColors = listOf(validName.copy(lightColors = listOf(-1)))),
+                SettingsProfileColorsCatalog(nameColors = persistentListOf(validName.copy(lightColors = persistentListOf(-1)))),
                 dark = false,
             ),
         )
         assertNull(
             resolvePeerNamePalette(
                 SettingsProfileColorValue(9),
-                SettingsProfileColorsCatalog(nameColors = listOf(validName.copy(darkColors = emptyList()))),
+                SettingsProfileColorsCatalog(nameColors = persistentListOf(validName.copy(darkColors = persistentListOf()))),
                 dark = true,
             ),
         )
@@ -246,7 +248,7 @@ class PeerAccentPaletteTest {
                 SettingsProfileColorValue(0),
                 SettingsProfileColorsCatalog(),
                 dark = false,
-                gift = SettingsUpgradedGiftColors(1, 0, 0, 0x1000000, listOf(0x123456), 0, listOf(0x123456)),
+                gift = SettingsUpgradedGiftColors(1, 0, 0, 0x1000000, persistentListOf(0x123456), 0, persistentListOf(0x123456)),
             ),
         )
         assertNull(
@@ -256,10 +258,10 @@ class PeerAccentPaletteTest {
                     profileColors = listOf(
                         SettingsProfileAccentColor(
                             3,
-                            SettingsProfileAccentPalette(listOf(0x111111), listOf(0x222222), listOf(0x333333)),
-                            SettingsProfileAccentPalette(listOf(0x111111), listOf(0x222222), listOf(0x333333, 0x444444)),
+                            SettingsProfileAccentPalette(persistentListOf(0x111111), persistentListOf(0x222222), persistentListOf(0x333333)),
+                            SettingsProfileAccentPalette(persistentListOf(0x111111), persistentListOf(0x222222), persistentListOf(0x333333, 0x444444)),
                         ),
-                    ),
+                    ).toImmutableList(),
                 ),
                 dark = false,
             ),

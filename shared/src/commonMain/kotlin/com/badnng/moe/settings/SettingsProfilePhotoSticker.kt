@@ -1,8 +1,10 @@
 package com.badnng.moe.settings
 
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Immutable metadata from the selected native ChatPhoto; it grants no media authority. */
+@Immutable
 data class SettingsProfilePhotoSticker(val type: Type, val background: Background) {
     sealed interface Type {
         data class RegularOrMask(val stickerSetId: Long, val stickerId: Long) : Type {

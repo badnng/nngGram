@@ -19,6 +19,11 @@ import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.chat.MessageMedia
 import com.badnng.moe.chat.StickerItem
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toPersistentMap
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
@@ -508,8 +513,8 @@ class SettingsProfileColorsUiTest {
             open = { account, user, lease ->
                 opens += account; leases += lease
                 if (admitOpen && lease()) snapshot = snapshot.copy(token = SettingsProfileColorsToken(account.generation, ++owner, user),
-                    opened = true, busy = false, activeSave = null, outcomes = emptyMap(), readbackPending = emptySet(),
-                    backgroundsOpened = false, backgrounds = emptyList(), refreshRequired = false)
+                    opened = true, busy = false, activeSave = null, outcomes = persistentMapOf(), readbackPending = persistentSetOf(),
+                    backgroundsOpened = false, backgrounds = persistentListOf(), refreshRequired = false)
             },
             close = { token -> closes += token; if (snapshot.token == token) snapshot = snapshot.copy(opened = false) },
             refresh = { refreshes += it },
@@ -518,7 +523,7 @@ class SettingsProfileColorsUiTest {
                 snapshot = snapshot.copy(busy = true, activeSave = SettingsProfileColorAttempt(++attempt, edit), error = null)
             },
             openBackgrounds = { token -> backgroundOpens += token
-                snapshot = snapshot.copy(backgroundsOpened = true, backgrounds = backgroundMetadata, backgroundsLoading = false) },
+                snapshot = snapshot.copy(backgroundsOpened = true, backgrounds = backgroundMetadata.toImmutableList(), backgroundsLoading = false) },
             resolveBackgrounds = { _, ids -> resolves += ids },
             closeBackgrounds = { snapshot = snapshot.copy(backgroundsOpened = false) },
         )
@@ -530,15 +535,15 @@ class SettingsProfileColorsUiTest {
                 old.values.copy(name = write.edit.desired, gift = null) else old.values.copy(profile = write.edit.desired)
             snapshot = snapshot.copy(busy = false, activeSave = null, data = old.copy(values = values),
                 error = error ?: if (readbackUnknown) SettingsError.REQUEST_FAILED else null,
-                readbackPending = if (readbackUnknown) setOf(write.edit.part) else emptySet(), refreshRequired = readbackUnknown,
-                outcomes = snapshot.outcomes + (write.edit.part to SettingsProfileColorOutcome(write, accepted,
+                readbackPending = if (readbackUnknown) persistentSetOf(write.edit.part) else persistentSetOf(), refreshRequired = readbackUnknown,
+                outcomes = snapshot.outcomes.putting(write.edit.part, SettingsProfileColorOutcome(write, accepted,
                     error ?: if (readbackUnknown) SettingsError.REQUEST_FAILED else null)))
         }
         fun freshRead(name: SettingsProfileColorValue? = null) = onUi {
             val data = assertNotNull(snapshot.data)
             snapshot = snapshot.copy(data = if (name == null) data else data.copy(values = data.values.copy(name = name)),
-                readbackPending = emptySet(), refreshRequired = false, error = null,
-                outcomes = snapshot.outcomes.mapValues { (_, outcome) -> outcome.copy(error = null) })
+                readbackPending = persistentSetOf(), refreshRequired = false, error = null,
+                outcomes = snapshot.outcomes.mapValues { (_, outcome) -> outcome.copy(error = null) }.toPersistentMap())
         }
         fun scene() = ComposePixelScene(width, height) {
             val theme = remember { ThemeController(mode) }
@@ -549,7 +554,7 @@ class SettingsProfileColorsUiTest {
                     if (mounted) Column(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)
                         .verticalScroll(rememberScrollState()).padding(12.dp)) {
                         if (profileContext) SettingsProfilePage(SettingsSnapshot(token = accountToken, enabled = true,
-                            profile = profile, loaded = setOf(SettingsSection.PROFILE), profileColors = snapshot),
+                            profile = profile, loaded = persistentSetOf(SettingsSection.PROFILE), profileColors = snapshot),
                             SettingsActions(profileColors = actions, saveProfile = { _, edit -> profileSaves += edit }),
                             ChatSnapshot(), ChatFeatureActions())
                         else SettingsProfileColorsControls(accountToken, profile, snapshot, actions, active)
@@ -600,18 +605,18 @@ class SettingsProfileColorsUiTest {
 
     companion object {
         private const val SELF = 70001L
-        private fun palette(seed: Int) = SettingsProfileAccentPalette(listOf(seed, 0xb09070),
-            listOf(0x103050, 0xe0b080), listOf(0x708090, 0xb0c0d0))
-        private fun catalog() = SettingsProfileColorsCatalog(nameColors = emptyList(), availableNameColorIds = (0..6).toList(),
-            profileColors = (11..13).map { SettingsProfileAccentColor(it, palette(0x506070 + it), palette(0x90a0b0 + it)) },
-            availableProfileColorIds = listOf(11, 12, 13), revision = 1)
+        private fun palette(seed: Int) = SettingsProfileAccentPalette(persistentListOf(seed, 0xb09070),
+            persistentListOf(0x103050, 0xe0b080), persistentListOf(0x708090, 0xb0c0d0))
+        private fun catalog() = SettingsProfileColorsCatalog(nameColors = persistentListOf(), availableNameColorIds = (0..6).toList().toImmutableList(),
+            profileColors = (11..13).map { SettingsProfileAccentColor(it, palette(0x506070 + it), palette(0x90a0b0 + it)) }.toImmutableList(),
+            availableProfileColorIds = persistentListOf(11, 12, 13), revision = 1)
         private fun snapshot(name: SettingsProfileColorValue = SettingsProfileColorValue(0),
             profile: SettingsProfileColorValue = SettingsProfileColorValue(11), premium: Boolean = true,
             catalog: SettingsProfileColorsCatalog = catalog(), gift: SettingsUpgradedGiftColors? = null) =
             SettingsProfileColorsSnapshot(token = SettingsProfileColorsToken(7, 0, SELF),
                 data = SettingsProfileColorsData(SELF, premium, SettingsProfileColorsValues(name, profile, gift), catalog, 1))
-        private fun gift() = SettingsUpgradedGiftColors(88, -101, 102, 0x123456, listOf(0x123456, 0x876543),
-            0xabcdef, listOf(0xabcdef, 0x987654))
+        private fun gift() = SettingsUpgradedGiftColors(88, -101, 102, 0x123456, persistentListOf(0x123456, 0x876543),
+            0xabcdef, persistentListOf(0xabcdef, 0x987654))
         private fun emoji(id: Long) = SettingsBackgroundEmoji(id, StickerItem(333, 4, "metadata only",
             MessageMedia(MediaFile(33), width = 100, height = 100)))
     }

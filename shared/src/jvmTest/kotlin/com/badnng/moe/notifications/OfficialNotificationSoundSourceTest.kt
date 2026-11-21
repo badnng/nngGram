@@ -3,6 +3,8 @@ package com.badnng.moe.notifications
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.settings.*
 import com.badnng.moe.tdlib.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.*
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
@@ -546,7 +548,7 @@ class OfficialNotificationSoundSourceTest {
             copy.forEach { it.second(data()); it.second(data()) }
         }
         private fun data(): SettingsResult<SavedNotificationSoundsData> = if (loadError != null) SettingsResult(error = loadError)
-            else SettingsResult(SavedNotificationSoundsData(account, sounds ?: listOf(sound)))
+            else SettingsResult(SavedNotificationSoundsData(account, sounds?.toImmutableList() ?: persistentListOf(sound)))
         override fun read(accountUserId: Long, soundId: Long, active: () -> Boolean, result: (SettingsResult<SavedNotificationSound>) -> Unit) {
             reads++
             readAccounts.add(accountUserId)

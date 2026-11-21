@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toPersistentList
 import java.awt.event.KeyEvent
 import java.awt.image.BufferedImage
 import java.io.File
@@ -46,7 +48,7 @@ class SettingsPrivacyCommonOptionsUiTest {
             assertTrue(f.batch.isEmpty())
             scene.reveal("终止其他会话", f)
             assertTrue(scene.texts("其他设备").any { it.height > 0 })
-            f.onUi { f.security = f.security.copy(sessions = f.security.sessions + device(-88, "新设备")) }
+            f.onUi { f.security = f.security.copy(sessions = f.security.sessions.toPersistentList().adding(device(-88, "新设备"))) }
             scene.settledFrame()
             scene.reveal("终止其他会话", f)
             scene.click(scene.text("终止其他会话"))
@@ -153,7 +155,7 @@ class SettingsPrivacyCommonOptionsUiTest {
     ) {
         var active by mutableStateOf(true)
         var security by mutableStateOf(SettingsSecuritySnapshot(SettingsSecurityToken(19, 4), section,
-            sessions = listOf(device(1, "当前设备", true), device(-77, "其他设备")), inactiveSessionTtlDays = 366,
+            sessions = persistentListOf(device(1, "当前设备", true), device(-77, "其他设备")), inactiveSessionTtlDays = 366,
             defaultMessageAutoDeleteSeconds = 0))
         val batch = mutableListOf<List<SettingsSession>>()
         val ttlWrites = mutableListOf<Pair<Int, Int>>()

@@ -289,7 +289,7 @@ class OfficialTdSessionAuthorizationGateTest {
         val colors = assertNotNull(f.settings.profileColors)
         val officialSettings = f.settings as OfficialTdSettingsSession
         officialSettings.accept(profileColorsAccentUpdate(7))
-        assertEquals(listOf(7), colors.catalog().availableNameColorIds)
+        assertEquals<List<Int>?>(listOf(7), colors.catalog().availableNameColorIds)
 
         val metadata = mutableListOf<SettingsResult<List<SettingsBackgroundEmoji>>>()
         colors.backgroundEmojis({ true }, metadata::add)

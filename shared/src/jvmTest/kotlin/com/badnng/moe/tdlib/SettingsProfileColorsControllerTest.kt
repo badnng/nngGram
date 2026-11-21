@@ -4,6 +4,7 @@ import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.chat.MessageMedia
 import com.badnng.moe.chat.StickerItem
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.test.*
@@ -479,9 +480,9 @@ class SettingsProfileColorsControllerTest {
     companion object {
         private fun fixtureData() = SettingsProfileColorsData(43, true,
             SettingsProfileColorsValues(SettingsProfileColorValue(1), SettingsProfileColorValue(-1)),
-            SettingsProfileColorsCatalog(availableNameColorIds = listOf(0, 1, 2, 3), availableProfileColorIds = listOf(9)))
+            SettingsProfileColorsCatalog(availableNameColorIds = persistentListOf(0, 1, 2, 3), availableProfileColorIds = persistentListOf(9)))
         private fun emoji(id: Long) = SettingsBackgroundEmoji(id,
             StickerItem(id + 1000, 0, "", MessageMedia(MediaFile(1))))
-        private fun gift() = SettingsUpgradedGiftColors(12, 7, 8, 0, emptyList(), 0, emptyList())
+        private fun gift() = SettingsUpgradedGiftColors(12, 7, 8, 0, persistentListOf(), 0, persistentListOf())
     }
 }

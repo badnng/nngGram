@@ -20,6 +20,9 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableMap
 import java.awt.image.BufferedImage
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
@@ -244,7 +247,7 @@ class SettingsPrivacyExceptionsUiTest {
         var key by mutableStateOf(PrivacyKey.LAST_SEEN)
         var draft by mutableStateOf(assertNotNull(PrivacyDraft.from(initialRules)))
         var settings by mutableStateOf(SettingsSnapshot(token = SettingsToken(17, 1), enabled = true,
-            loaded = setOf(SettingsSection.PRIVACY), privacy = PrivacyKey.entries.associateWith { initialRules }))
+            loaded = persistentSetOf(SettingsSection.PRIVACY), privacy = PrivacyKey.entries.associateWith { initialRules }.toImmutableMap()))
         var active by mutableStateOf(true)
         var mounted by mutableStateOf(true)
         var changes = 0
@@ -275,14 +278,14 @@ class SettingsPrivacyExceptionsUiTest {
             savePrivacy = { _, privacyKey, base -> oldBaseWrites += privacyKey to base },
             savePrivacyDraft = { settingsToken, editor, value ->
                 saves += Save(settingsToken, editor, value)
-                settings = settings.copy(saving = setOf(SettingsSection.PRIVACY), startedSaveRevision =
-                    mapOf(SettingsSection.PRIVACY to ((settings.startedSaveRevision[SettingsSection.PRIVACY] ?: 0L) + 1)))
+                settings = settings.copy(saving = persistentSetOf(SettingsSection.PRIVACY), startedSaveRevision =
+                    persistentMapOf(SettingsSection.PRIVACY to ((settings.startedSaveRevision[SettingsSection.PRIVACY] ?: 0L) + 1)))
             })
 
         fun reply(request: PeerRequest, peers: SettingsPrivacyPeers) = onUi { request.result(SettingsResult(peers)) }
         fun failSave(error: SettingsError = SettingsError.REQUEST_FAILED) = onUi {
-            settings = settings.copy(saving = emptySet(), failedSaveRevision = settings.startedSaveRevision,
-                errors = mapOf(SettingsSection.PRIVACY to error))
+            settings = settings.copy(saving = persistentSetOf(), failedSaveRevision = settings.startedSaveRevision,
+                errors = persistentMapOf(SettingsSection.PRIVACY to error))
         }
         fun onUi(action: () -> Unit) {
             if (SwingUtilities.isEventDispatchThread()) action() else SwingUtilities.invokeAndWait(action)

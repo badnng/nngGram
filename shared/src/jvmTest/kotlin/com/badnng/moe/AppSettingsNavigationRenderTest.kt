@@ -45,6 +45,7 @@ import com.badnng.moe.settings.LoginEmailSnapshot
 import com.badnng.moe.settings.LoginEmailSuggestions
 import com.badnng.moe.settings.LoginEmailActions
 import com.badnng.moe.notifications.DeviceNotificationsSnapshot
+import kotlinx.collections.immutable.persistentSetOf
 import java.awt.event.KeyEvent
 import java.awt.image.BufferedImage
 import java.io.File
@@ -386,7 +387,7 @@ class AppSettingsNavigationRenderTest {
         var runtime by mutableStateOf(RuntimeSnapshot(configPath = "synthetic/settings.properties", generation = 17,
             clientActive = true, status = ClientStatus(EnginePhase.INITIALIZED, AuthorizationPhase.READY, ConnectionPhase.READY),
             proxy = ProxyStatus.DIRECT,
-            settings = SettingsSnapshot(token = SettingsToken(17), enabled = true, loaded = setOf(SettingsSection.PROFILE),
+            settings = SettingsSnapshot(token = SettingsToken(17), enabled = true, loaded = persistentSetOf(SettingsSection.PROFILE),
                 profile = SettingsProfile(SELF_ID, FIRST_NAME, "Profile", "synthetic_profile", "Synthetic biography", "15550001111")),
             chats = ChatSnapshot(enabled = true, token = ChatToken(17, 1, selected.id), selected = selected,
                 account = AccountProfile(SELF_ID, "$FIRST_NAME Profile"), items = chats,

@@ -39,6 +39,8 @@ import com.badnng.moe.tdlib.OfficialTdProfilePhotoHistoryFiles
 import com.badnng.moe.tdlib.ProfilePhotoHistoryCatalog
 import com.badnng.moe.tdlib.SettingsProfilePhotoHistoryAuthorizedFileRequest
 import com.badnng.moe.tdlib.TdDownloadBroker
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import org.drinkless.tdlib.TdApi
 import java.awt.image.BufferedImage
 import java.io.File
@@ -723,15 +725,15 @@ class SettingsProfileHistoryAnimationUiTest {
         val large = SettingsProfilePhotoAnimation(MediaFile(101,size=128,uniqueId="history-large"),640,1.25)
         val small = SettingsProfilePhotoAnimation(MediaFile(202,size=96,uniqueId=""),160,.375)
         val cover = SettingsProfilePhotoVariant(MediaFile(111, uniqueId = "history-cover"), 160, 160)
-        val entries = listOf(
-            SettingsProfilePhotoHistoryEntry(1000, 1_700_000_000,0, emptyList(), authorization=1),
-            SettingsProfilePhotoHistoryEntry(1001, 1_700_000_000,1, if (includeCover) listOf(cover) else emptyList(),
+        val entries = persistentListOf(
+            SettingsProfilePhotoHistoryEntry(1000, 1_700_000_000,0, persistentListOf(), authorization=1),
+            SettingsProfilePhotoHistoryEntry(1001, 1_700_000_000,1, if (includeCover) persistentListOf(cover) else persistentListOf(),
                 hasAnimation=true, authorization=2, animation=large, smallAnimation=small),
-            SettingsProfilePhotoHistoryEntry(1002, 1_700_000_000,2, emptyList(), hasSticker=true, authorization=3,
+            SettingsProfilePhotoHistoryEntry(1002, 1_700_000_000,2, persistentListOf(), hasSticker=true, authorization=3,
                 sticker = if (savedSticker) SettingsProfilePhotoSticker(SettingsProfilePhotoSticker.Type.CustomEmoji(555),
                     savedBackground) else null),
-            SettingsProfilePhotoHistoryEntry(1003, 1_700_000_000,3, emptyList(), hasAnimation=true, authorization=4, smallAnimation=small),
-            SettingsProfilePhotoHistoryEntry(1004, 1_700_000_000,4, emptyList(), hasAnimation=true, authorization=5))
+            SettingsProfilePhotoHistoryEntry(1003, 1_700_000_000,3, persistentListOf(), hasAnimation=true, authorization=4, smallAnimation=small),
+            SettingsProfilePhotoHistoryEntry(1004, 1_700_000_000,4, persistentListOf(), hasAnimation=true, authorization=5))
         val largeReady = MediaFile(101,size=128,uniqueId="history-large",downloaded=true,localPath="synthetic://large")
         val smallReady = MediaFile(202,size=96,uniqueId="verified-small",downloaded=true,localPath="synthetic://small")
         var extras by mutableStateOf(SettingsProfileExtrasSnapshot(SettingsProfileExtrasToken(7,3,43),
@@ -755,7 +757,7 @@ class SettingsProfileHistoryAnimationUiTest {
         fun replaceAnimation(animation: SettingsProfilePhotoAnimation) {
             extras = extras.copy(history = extras.history.copy(entries = extras.history.entries.map {
                 if (it.photoId == 1001L) it.copy(animation=animation) else it
-            }))
+            }.toImmutableList()))
         }
         fun scene() = ComposePixelScene((width*density).roundToInt(), pixelHeight) {
             val theme = remember { ThemeController(mode) }; val native = LocalWindowInfo.current

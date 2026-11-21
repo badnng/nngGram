@@ -1,8 +1,14 @@
 package com.badnng.moe.settings
 
+import androidx.compose.runtime.Immutable
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+
 /** One actor-issued owner for a single interactive visit to the ADVANCED page. */
+@Immutable
 data class SettingsProxyChecksToken(val parent: SettingsToken, val owner: Long)
 
+@Immutable
 sealed interface SettingsProxyCheckStatus {
     /** Includes rows queued behind the bounded native work. */
     data object Checking : SettingsProxyCheckStatus
@@ -12,6 +18,7 @@ sealed interface SettingsProxyCheckStatus {
 }
 
 /** Index and the complete redacted row together identify the published source. */
+@Immutable
 data class SettingsProxyCheckRow(
     val index: Int,
     val proxy: SettingsProxy,
@@ -19,10 +26,11 @@ data class SettingsProxyCheckRow(
     val error: SettingsError? = null,
 )
 
+@Immutable
 data class SettingsProxyChecksSnapshot(
     val token: SettingsProxyChecksToken? = null,
     val listEpoch: Long = 0,
-    val rows: List<SettingsProxyCheckRow> = emptyList(),
+    val rows: ImmutableList<SettingsProxyCheckRow> = persistentListOf(),
 )
 
 /** Closing synchronously revokes this page before scheduling actor cleanup. */

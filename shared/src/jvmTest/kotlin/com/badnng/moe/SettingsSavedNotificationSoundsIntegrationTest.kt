@@ -25,6 +25,9 @@ import androidx.compose.ui.unit.dp
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.settings.*
 import javax.swing.SwingUtilities
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableMap
 import kotlin.test.*
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -165,9 +168,9 @@ class SettingsSavedNotificationSoundsIntegrationTest {
             useDefaultMuteStories = false, muteStories = true, storySoundId = -333,
             showStoryPoster = false, disablePinnedMessageNotifications = true, disableMentionNotifications = true)
         var snapshot by mutableStateOf(SettingsSnapshot(token = SettingsToken(7, 1), enabled = true,
-            loaded = setOf(SettingsSection.NOTIFICATIONS), notifications = NotificationScope.entries.associateWith { preferences },
+            loaded = persistentSetOf(SettingsSection.NOTIFICATIONS), notifications = NotificationScope.entries.associateWith { preferences }.toImmutableMap(),
             savedNotificationSounds = SavedNotificationSoundsSnapshot(token = SavedNotificationSoundsToken(7), revision = 10,
-                data = SavedNotificationSoundsData(70001, listOf(sound), NotificationSoundLimits(1048576, 30, 100)))))
+                data = SavedNotificationSoundsData(70001, persistentListOf(sound), NotificationSoundLimits(1048576, 30, 100)))))
         var soundOwner = 0L
         var exceptionOwner = 0L
         val soundLeases = mutableListOf<() -> Boolean>()
@@ -200,7 +203,7 @@ class SettingsSavedNotificationSoundsIntegrationTest {
         private val exceptionActions = NotificationExceptionsActions(
             open = { token, scope, lease -> if (lease()) snapshot = snapshot.copy(notificationExceptions = NotificationExceptionsSnapshot(
                 token = NotificationExceptionsToken(token.generation, ++exceptionOwner, scope), opened = true, totalIds = 1,
-                rows = listOf(NotificationExceptionRow(peer.chatId, peer)))) },
+                rows = persistentListOf(NotificationExceptionRow(peer.chatId, peer)))) },
             edit = { _, id -> if (id == peer.chatId) snapshot = snapshot.copy(notificationExceptions = snapshot.notificationExceptions.copy(
                 view = NotificationExceptionsView.EDITOR, editor = peer, editorRevision = 5)) },
             save = { token, revision, edit -> exceptionSaves += ExceptionSave(token, revision, edit) },

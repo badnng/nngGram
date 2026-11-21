@@ -23,6 +23,8 @@ import com.badnng.moe.chat.ChatSnapshot
 import com.badnng.moe.chat.ChatToken
 import com.badnng.moe.settings.*
 import com.badnng.moe.status.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 import java.nio.file.Files
 import javax.swing.SwingUtilities
 import kotlin.test.*
@@ -43,11 +45,11 @@ class SettingsLocalDeviceNameAppUiTest {
             }
             val chat = ChatItem(700, "Synthetic chat")
             val security = SettingsSecuritySnapshot(token = SettingsSecurityToken(17, 4), section = SettingsSecuritySection.SESSIONS,
-                sessions = listOf(SettingsSession(0, true, "Native Name", "App", "1", "OS", "1", 1, "", "", 1)))
+                sessions = persistentListOf(SettingsSession(0, true, "Native Name", "App", "1", "OS", "1", 1, "", "", 1)))
             val runtime = RuntimeSnapshot(configPath = "synthetic", generation = 17, clientActive = true,
                 status = ClientStatus(EnginePhase.INITIALIZED, AuthorizationPhase.READY, ConnectionPhase.READY),
                 proxy = ProxyStatus.DIRECT, settings = SettingsSnapshot(token = SettingsToken(17), enabled = true,
-                    loaded = setOf(SettingsSection.PRIVACY), security = security),
+                    loaded = persistentSetOf(SettingsSection.PRIVACY), security = security),
                 chats = ChatSnapshot(enabled = true, token = ChatToken(17, 1, chat.id), selected = chat,
                     account = AccountProfile(123, "Synthetic"), knownChats = listOf(chat), items = listOf(chat),
                     messages = emptyList(), historyEnd = true, listEnd = true))

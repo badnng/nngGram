@@ -1,15 +1,19 @@
 package com.badnng.moe.settings
 
-import com.badnng.moe.chat.MediaFile
+import androidx.compose.runtime.Immutable
 import com.badnng.moe.chat.AttachmentLease
+import com.badnng.moe.chat.MediaFile
+import kotlinx.collections.immutable.ImmutableList
 
 /** Server sound identity and TDLib download identity are independent. */
+@Immutable
 data class SavedNotificationSound(
     val id: Long, val durationSeconds: Int, val date: Int,
     val title: String, val data: String, val file: MediaFile,
 ) { override fun toString() = "SavedNotificationSound(<redacted>)" }
 
 /** Missing or malformed native options stay unknown; they are never replaced with guessed limits. */
+@Immutable
 data class NotificationSoundLimits(
     val maximumBytes: Long? = null, val maximumDurationSeconds: Int? = null, val maximumCount: Int? = null,
 ) {
@@ -17,8 +21,9 @@ data class NotificationSoundLimits(
         maximumDurationSeconds != null && maximumDurationSeconds > 0 && maximumCount != null && maximumCount > 0
 }
 
+@Immutable
 data class SavedNotificationSoundsData(
-    val accountUserId: Long, val sounds: List<SavedNotificationSound>,
+    val accountUserId: Long, val sounds: ImmutableList<SavedNotificationSound>,
     val limits: NotificationSoundLimits = NotificationSoundLimits(), val limitsError: SettingsError? = null,
     val nativeRevision: Long = 0,
 ) { override fun toString() = "SavedNotificationSoundsData(<redacted>)" }
@@ -40,8 +45,10 @@ data class SettingsPreparedNotificationSound(val upload: PreparedNotificationSou
     override fun toString() = "SettingsPreparedNotificationSound(<redacted>)"
 }
 
+@Immutable
 data class SavedNotificationSoundsToken(val generation: Long = 0, val owner: Long = 0)
 
+@Immutable
 data class SavedNotificationSoundsSnapshot(
     val token: SavedNotificationSoundsToken = SavedNotificationSoundsToken(), val opened: Boolean = false,
     val loading: Boolean = false, val saving: Boolean = false, val choosing: Boolean = false,

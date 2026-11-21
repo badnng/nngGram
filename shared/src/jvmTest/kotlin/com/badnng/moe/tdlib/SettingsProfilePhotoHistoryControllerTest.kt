@@ -2,6 +2,7 @@ package com.badnng.moe.tdlib
 
 import com.badnng.moe.chat.ownedAttachmentLease
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
 import kotlin.test.*
 
 /** Actor/fake-session evidence only: no real-account write or thumbnail/UI acceptance. */
@@ -355,7 +356,7 @@ class SettingsProfilePhotoHistoryControllerTest {
         val history get() = snapshot.history
         fun loaded() { controller.open(43); session.reads.last().done(SettingsResult(data)) }
         fun openHistory() { controller.openHistory(token) { true } }
-        fun entry(id: Long, offset: Int) = SettingsProfilePhotoHistoryEntry(id, 0, offset, emptyList())
+        fun entry(id: Long, offset: Int) = SettingsProfilePhotoHistoryEntry(id, 0, offset, persistentListOf())
         fun candidate(id: Long = 11) { openHistory(); page(1, listOf(entry(id, 0))) }
         fun target() = history.entries.first().let { SettingsProfilePhotoHistoryTarget(assertNotNull(history.identity), it.photoId, it.rawOffset) }
         fun pageValue(rawCount: Int, entries: List<SettingsProfilePhotoHistoryEntry> = emptyList(), total: Int? = null,

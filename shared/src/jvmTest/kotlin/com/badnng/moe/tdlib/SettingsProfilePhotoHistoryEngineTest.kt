@@ -3,6 +3,7 @@ package com.badnng.moe.tdlib
 import com.badnng.moe.chat.ChatEvent
 import com.badnng.moe.settings.*
 import com.badnng.moe.status.*
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -347,7 +348,7 @@ class SettingsProfilePhotoHistoryEngineTest {
     private companion object {
         val identity = SettingsProfilePhotoIdentity(43, currentPhotoId = 91, personalPhotoId = 92, publicPhotoId = 93)
         fun page(call: Extras.Page) = SettingsProfilePhotoHistoryPage(identity,
-            listOf(SettingsProfilePhotoHistoryEntry(-71, 1, call.offset, emptyList())), 1, 40, call.offset)
+            listOf(SettingsProfilePhotoHistoryEntry(-71, 1, call.offset, persistentListOf())), 1, 40, call.offset)
         fun target(history: SettingsProfilePhotoHistorySnapshot) = history.entries.first().let {
             SettingsProfilePhotoHistoryTarget(assertNotNull(history.identity), it.photoId, it.rawOffset)
         }

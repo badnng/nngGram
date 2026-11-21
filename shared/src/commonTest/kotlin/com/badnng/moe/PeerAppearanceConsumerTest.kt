@@ -2,6 +2,8 @@ package com.badnng.moe
 
 import com.badnng.moe.chat.*
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -40,8 +42,8 @@ class PeerAppearanceConsumerTest {
     }
 
     @Test fun nameConsumerUsesGiftSymbolAndModelWhileProfilePairRemainsIndependent() {
-        val gift = SettingsUpgradedGiftColors(5, -500, -501, 0x123456, listOf(0x234567, 0x345678),
-            0x654321, listOf(0x765432, 0x876543, 0x987654))
+        val gift = SettingsUpgradedGiftColors(5, -500, -501, 0x123456, persistentListOf(0x234567, 0x345678),
+            0x654321, persistentListOf(0x765432, 0x876543, 0x987654))
         val base = snapshot()
         val value = assertNotNull(base.senderAppearances[7])
         val gifted = base.copy(senderAppearances = mapOf(7L to value.copy(gift = gift)))
@@ -122,9 +124,9 @@ class PeerAppearanceConsumerTest {
         senderAppearances = mapOf(7L to values(10)),
         knownChats = listOf(ChatItem(7, "Chat seven", appearance = values(11))),
         appearanceCatalog = SettingsProfileColorsCatalog(nameColors = listOf(
-            SettingsNameAccentColor(10, 0, listOf(0xe00000, 0x00a000, 0x0000e0), listOf(0xe0d000, 0xd000e0)),
-            SettingsNameAccentColor(11, 1, listOf(0x0040e0), listOf(0x00d0e0)),
-        ), availableNameColorIds = emptyList()),
+            SettingsNameAccentColor(10, 0, persistentListOf(0xe00000, 0x00a000, 0x0000e0), persistentListOf(0xe0d000, 0xd000e0)),
+            SettingsNameAccentColor(11, 1, persistentListOf(0x0040e0), persistentListOf(0x00d0e0)),
+        ).toImmutableList(), availableNameColorIds = persistentListOf()),
     )
     private fun values(nameId: Int) = SettingsProfileColorsValues(SettingsProfileColorValue(nameId, -91),
         SettingsProfileColorValue(80, -92))

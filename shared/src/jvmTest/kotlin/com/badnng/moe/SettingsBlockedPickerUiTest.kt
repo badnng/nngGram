@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
@@ -87,7 +89,7 @@ class SettingsBlockedPickerUiTest {
         val token = SettingsSecurityToken(17, 9)
         val pickerToken = SettingsBlockedPickerToken(token, 1)
         var settings by mutableStateOf(SettingsSnapshot(token = SettingsToken(17, 1), enabled = true,
-            loaded = setOf(SettingsSection.PRIVACY), security = SettingsSecuritySnapshot(
+            loaded = persistentSetOf(SettingsSection.PRIVACY), security = SettingsSecuritySnapshot(
                 token = token, section = SettingsSecuritySection.BLOCKED, blockedEnd = true)))
         val opens = mutableListOf<SettingsSecurityToken>()
         val closes = mutableListOf<SettingsBlockedPickerToken>()
@@ -97,7 +99,7 @@ class SettingsBlockedPickerUiTest {
                 opens += owner
                 settings = settings.copy(security = settings.security.copy(blockedPicker = SettingsBlockedPickerState(
                     pickerToken, SettingsBlockedPeerQuery(SettingsBlockedPeerSource.CONTACTS),
-                    entries = listOf(SettingsBlockedCandidate(51, "Native available user", false),
+                    entries = persistentListOf(SettingsBlockedCandidate(51, "Native available user", false),
                         SettingsBlockedCandidate(52, "Native blocked user", true)), end = true)))
             },
             closeBlockedPicker = { closes += it },

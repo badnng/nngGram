@@ -4,6 +4,7 @@ import com.badnng.moe.chat.ChatEvent
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.settings.*
 import com.badnng.moe.status.*
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -277,6 +278,6 @@ class SettingsCurrentProfilePhotoEngineTest {
 
     private companion object {
         val file = MediaFile(8, size = 100, uniqueId = "native-8")
-        val photo = SettingsCurrentProfilePhoto(90, 0, listOf(SettingsProfilePhotoVariant(file, 160, 160)), authorization = 71)
+        val photo = SettingsCurrentProfilePhoto(90, 0, persistentListOf(SettingsProfilePhotoVariant(file, 160, 160)), authorization = 71)
     }
 }

@@ -154,13 +154,17 @@ class SettingsControllerTest {
         fixture.controller.load(fixture.state.token, SettingsSection.PROFILE)
         fixture.controller.load(fixture.state.token, SettingsSection.NOTIFICATIONS)
         val notification = NotificationPreferences(muteFor = 120, soundId = 17)
-        fixture.session.notificationReads.single()(SettingsResult(mapOf(NotificationScope.PRIVATE_CHATS to notification)))
+        val nativeNotifications = mutableMapOf(NotificationScope.PRIVATE_CHATS to notification)
+        fixture.session.notificationReads.single()(SettingsResult(nativeNotifications))
         fixture.flush()
+        val notificationsLoaded = fixture.state.notifications
+        nativeNotifications.clear()
         assertTrue(SettingsSection.PROFILE in fixture.state.loading)
         assertFalse(SettingsSection.NOTIFICATIONS in fixture.state.loading)
         assertEquals(notification, fixture.state.notifications[NotificationScope.PRIVATE_CHATS])
         fixture.session.profiles.single()(SettingsResult(profile("Original")))
         fixture.flush()
+        assertSame(notificationsLoaded, fixture.state.notifications)
         fixture.controller.saveProfile(fixture.state.token, SettingsProfileEdit(ProfileField.NAME, "Retired write"))
         fixture.controller.deactivate()
         val retired = fixture.state

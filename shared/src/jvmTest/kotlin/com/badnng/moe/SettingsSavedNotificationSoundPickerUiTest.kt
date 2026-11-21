@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import com.badnng.moe.chat.AttachmentLease
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import java.awt.image.BufferedImage
 import java.awt.event.KeyEvent
 import java.io.File
@@ -300,7 +302,7 @@ class SettingsSavedNotificationSoundPickerUiTest {
             assertTrue(f.selected.isEmpty())
             scene.clickText("保存声音选择", f)
             assertTrue(f.choices.isEmpty(), "An accepted addition with an unknown list readback is not a complete selection.")
-            f.onUi { f.snapshot = f.snapshot.copy(data = f.snapshot.data!!.copy(sounds = listOf(f.sound, added)),
+            f.onUi { f.snapshot = f.snapshot.copy(data = f.snapshot.data!!.copy(sounds = persistentListOf(f.sound, added)),
                 readbackPending = false, error = null, refreshRequired = false, revision = 13) }
             scene.settledFrame()
             assertTrue(scene.rowSelected(added.title), "The real accepted upload ID survives its pending readback as the local selection.")
@@ -320,14 +322,14 @@ class SettingsSavedNotificationSoundPickerUiTest {
         f.scene().use { scene ->
             scene.settledFrame()
             scene.clickText(f.sound.title, f)
-            f.onUi { f.snapshot = f.snapshot.copy(data = f.snapshot.data!!.copy(sounds = emptyList()), readbackPending = true) }
+            f.onUi { f.snapshot = f.snapshot.copy(data = f.snapshot.data!!.copy(sounds = persistentListOf()), readbackPending = true) }
             scene.settledFrame()
             assertFalse(scene.rowSelected("默认声音"), "An incomplete read cannot invent a missing selected item.")
-            f.onUi { f.snapshot = f.snapshot.copy(data = f.snapshot.data!!.copy(sounds = listOf(f.sound)),
+            f.onUi { f.snapshot = f.snapshot.copy(data = f.snapshot.data!!.copy(sounds = persistentListOf(f.sound)),
                 readbackPending = false, revision = 12) }
             scene.settledFrame()
             assertTrue(scene.rowSelected(f.sound.title))
-            f.onUi { f.snapshot = f.snapshot.copy(data = f.snapshot.data!!.copy(sounds = emptyList()), revision = 13) }
+            f.onUi { f.snapshot = f.snapshot.copy(data = f.snapshot.data!!.copy(sounds = persistentListOf()), revision = 13) }
             scene.settledFrame()
             assertTrue(scene.rowSelected("默认声音"))
             assertTrue(f.choices.isEmpty())
@@ -568,7 +570,7 @@ class SettingsSavedNotificationSoundPickerUiTest {
             assertTrue(scene.hasText("添加限制尚未读取，暂不能添加声音。"))
             scene.clickText("添加声音", f)
             assertEquals(0, f.preparer.openings)
-            f.onUi { f.snapshot = f.snapshot.copy(data = f.snapshot.data!!.copy(sounds = List(4097) { f.sound.copy(id = it.toLong() + 10) })) }
+            f.onUi { f.snapshot = f.snapshot.copy(data = f.snapshot.data!!.copy(sounds = List(4097) { f.sound.copy(id = it.toLong() + 10) }.toImmutableList())) }
             scene.settledFrame()
             assertTrue(scene.hasText("保存的声音列表过大，暂无法显示。请重新读取后重试。"))
             scene.clickText("默认声音", f)
@@ -627,7 +629,7 @@ class SettingsSavedNotificationSoundPickerUiTest {
         val sound = SavedNotificationSound(-952L, 2, 1000, "合成声音0", "", MediaFile(981, uniqueId = "synthetic-sound-file"))
         private val data = SavedNotificationSoundsData(70001, List(soundCount) { index ->
             if (index == 0) sound else sound.copy(id = -952L - index, title = "合成声音$index", file = MediaFile(981 + index, uniqueId = "synthetic-$index"))
-        }, if (knownLimits) NotificationSoundLimits(1048576, 30, 4096) else NotificationSoundLimits())
+        }.toImmutableList(), if (knownLimits) NotificationSoundLimits(1048576, 30, 4096) else NotificationSoundLimits())
         var snapshot by mutableStateOf(SavedNotificationSoundsSnapshot(token = SavedNotificationSoundsToken(7), data = data, revision = 10))
         var owner = 0L
         var admit = true

@@ -1,7 +1,11 @@
 package com.badnng.moe.settings
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class ContactSignupToken(val generation: Long = 0, val owner: Long = 0)
 enum class ContactSignupValueSource { DEFAULT, EXPLICIT }
+@Immutable
 data class ContactSignupValue(val enabled: Boolean, val source: ContactSignupValueSource)
 
 /** Actual GetOption result and local write acceptance are deliberately separate. */
@@ -12,6 +16,7 @@ data class ContactSignupSaveResult(
     val error: SettingsError? = null,
 )
 
+@Immutable
 data class ContactSignupSnapshot(
     val token: ContactSignupToken = ContactSignupToken(),
     val opened: Boolean = false,

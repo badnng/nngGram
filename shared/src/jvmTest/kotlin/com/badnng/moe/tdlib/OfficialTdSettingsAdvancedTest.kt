@@ -1,6 +1,7 @@
 package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.toImmutableList
 import org.drinkless.tdlib.TdApi
 import kotlin.test.*
 
@@ -56,7 +57,7 @@ class OfficialTdSettingsAdvancedTest {
         val proxies = assertNotNull(listResults.single().value)
         assertEquals(listOf(9, 10), proxies.map { it.id })
         assertEquals(listOf(true, false), proxies.map { it.enabled })
-        val presentation = listOf(proxies.toString(), listResults.toString(), SettingsSnapshot(proxies = proxies).toString())
+        val presentation = listOf(proxies.toString(), listResults.toString(), SettingsSnapshot(proxies = proxies.toImmutableList()).toString())
         for (text in presentation) {
             assertFalse(text.contains("private-user"))
             assertFalse(text.contains("private-password"))

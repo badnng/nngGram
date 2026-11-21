@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import java.awt.image.BufferedImage
 import java.io.File
 import java.time.Instant
@@ -181,7 +183,7 @@ class SettingsProfilePhotoHistoryUiTest {
             val staleConfirm = f.captureAppConfirm()
             val requests = f.files.toList()
             onUi { f.extras = f.extras.copy(history = f.extras.history.copy(epoch = f.extras.history.epoch + 1,
-                entries = f.extras.history.entries.map { it.copy(authorization = it.authorization + 1000) })) }
+                entries = f.extras.history.entries.map { it.copy(authorization = it.authorization + 1000) }.toImmutableList())) }
             scene.settledFrame()
             sameFrame(staleConfirm)
             assertTrue(f.removes.isEmpty())
@@ -416,7 +418,7 @@ class SettingsProfilePhotoHistoryUiTest {
         var autoReady = autoReady
         val state = SettingsProfilePhotoHistoryUiState()
         private val entries = (0 until count).map { index -> SettingsProfilePhotoHistoryEntry(1000L + index,
-            1_700_000_000 - index * 86400, index, listOf(SettingsProfilePhotoVariant(MediaFile(7, uniqueId = "same-native-file"), 160, 160)),
+            1_700_000_000 - index * 86400, index, persistentListOf(SettingsProfilePhotoVariant(MediaFile(7, uniqueId = "same-native-file"), 160, 160)),
             hasAnimation = index == 2, hasSticker = index == 3, authorization = index + 1L) }
         var extras by mutableStateOf(SettingsProfileExtrasSnapshot(SettingsProfileExtrasToken(7, 3, 43),
             SettingsProfileExtrasData(43, 1000, null, SettingsCalendarDate(27, 10, 2026))))
@@ -433,7 +435,7 @@ class SettingsProfilePhotoHistoryUiTest {
             open = { _, lease ->
                 opens++; selector = lease
                 extras = extras.copy(history = SettingsProfilePhotoHistorySnapshot(opened = true, epoch = extras.history.epoch + 1,
-                    identity = identity, entries = entries, nextOffset = entries.size, hasMore = entries.isNotEmpty()))
+                    identity = identity, entries = entries.toImmutableList(), nextOffset = entries.size, hasMore = entries.isNotEmpty()))
             },
             close = { closes++; extras = extras.copy(history = extras.history.copy(opened = false)) },
             more = { more++ },

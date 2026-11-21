@@ -6,6 +6,7 @@ import com.badnng.moe.notifications.NotificationSoundLoad
 import com.badnng.moe.notifications.NotificationSoundPreview
 import com.badnng.moe.notifications.NotificationSoundVolumeStore
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.toImmutableList
 import kotlin.test.*
 
 class SavedNotificationSoundsControllerTest {
@@ -18,7 +19,7 @@ class SavedNotificationSoundsControllerTest {
         assertFalse(old.current()); assertNotEquals(first, f.snapshot.token)
         old.reply(SettingsResult(data(sound(-55)))); f.drain()
         assertNull(f.snapshot.data)
-        f.loaded(data()); assertEquals(listOf(sound()), f.snapshot.data?.sounds)
+        f.loaded(data()); assertEquals<List<SavedNotificationSound>?>(listOf(sound()), f.snapshot.data?.sounds)
     }
 
     @Test fun updatesInvalidateTheGenerationSourceEvenWhenClosedAndNeverSilentlyReloadOrClearErrors() {
@@ -732,6 +733,6 @@ class SavedNotificationSoundsControllerTest {
         fun sound(id: Long = 12) = SavedNotificationSound(id, 1, 1, "synthetic", "",
             MediaFile(id = 7, uniqueId = "fixture-file-$id"))
         fun data(vararg sounds: SavedNotificationSound = arrayOf(sound())) = SavedNotificationSoundsData(
-            100, sounds.toList(), NotificationSoundLimits(1024, 3, 10))
+            100, sounds.toList().toImmutableList(), NotificationSoundLimits(1024, 3, 10))
     }
 }

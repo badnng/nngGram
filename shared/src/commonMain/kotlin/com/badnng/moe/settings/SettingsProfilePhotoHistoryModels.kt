@@ -1,8 +1,13 @@
 package com.badnng.moe.settings
 
+import androidx.compose.runtime.Immutable
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.chat.MediaMiniThumbnail
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 
+@Immutable
 data class SettingsProfilePhotoIdentity(
     val userId: Long,
     val currentPhotoId: Long? = null,
@@ -13,8 +18,10 @@ data class SettingsProfilePhotoIdentity(
     fun isProtected(photoId: Long) = photoId == currentPhotoId || photoId == personalPhotoId || photoId == publicPhotoId
     override fun toString() = "SettingsProfilePhotoIdentity(<redacted>)"
 }
+@Immutable
 data class SettingsProfilePhotoVariant(val file: MediaFile, val width: Int, val height: Int)
 /** One real native MPEG4 variant; this metadata never grants file access on its own. */
+@Immutable
 data class SettingsProfilePhotoAnimation(
     val file: MediaFile,
     val length: Int,
@@ -26,11 +33,12 @@ data class SettingsProfilePhotoAnimation(
             ?.let { (it * 1_000.0).coerceAtMost(Int.MAX_VALUE.toDouble()).toLong() }
     override fun toString() = "SettingsProfilePhotoAnimation(<redacted>)"
 }
+@Immutable
 data class SettingsProfilePhotoHistoryEntry(
     val photoId: Long,
     val addedDate: Int,
     val rawOffset: Int,
-    val variants: List<SettingsProfilePhotoVariant>,
+    val variants: ImmutableList<SettingsProfilePhotoVariant>,
     val minithumbnail: MediaMiniThumbnail? = null,
     val hasAnimation: Boolean = false,
     val hasSticker: Boolean = false,
@@ -67,7 +75,7 @@ internal fun historyPhotoWithObservedFile(entry: SettingsProfilePhotoHistoryEntr
         return file.copy(uniqueId = file.uniqueId.ifBlank { observed.uniqueId },
             size = if (file.size == 0L) observed.size else file.size)
     }
-    return entry.copy(variants = entry.variants.map { it.copy(file = merge(it.file)) },
+    return entry.copy(variants = entry.variants.map { it.copy(file = merge(it.file)) }.toImmutableList(),
         animation = entry.animation?.let { it.copy(file = merge(it.file)) },
         smallAnimation = entry.smallAnimation?.let { it.copy(file = merge(it.file)) })
 }
@@ -115,12 +123,13 @@ data class SettingsProfilePhotoHistoryTarget(
     val photoId: Long,
     val rawOffset: Int,
 ) { override fun toString() = "SettingsProfilePhotoHistoryTarget(<redacted>)" }
+@Immutable
 data class SettingsProfilePhotoHistorySnapshot(
     val opened: Boolean = false,
     val epoch: Long = 0,
     val identity: SettingsProfilePhotoIdentity? = null,
     val loading: Boolean = false,
-    val entries: List<SettingsProfilePhotoHistoryEntry> = emptyList(),
+    val entries: ImmutableList<SettingsProfilePhotoHistoryEntry> = persistentListOf(),
     val totalCount: Int? = null,
     val nextOffset: Int = 0,
     val hasMore: Boolean = false,

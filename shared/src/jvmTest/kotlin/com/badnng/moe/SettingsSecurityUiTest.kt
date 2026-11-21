@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableList
 import java.awt.event.KeyEvent
 import java.awt.image.BufferedImage
 import java.io.File
@@ -57,7 +60,7 @@ class SettingsSecurityUiTest {
         val fixture = Fixture(section = SettingsSecuritySection.WEBSITES)
         fixture.onUi {
             fixture.settings = fixture.settings.copy(security = fixture.settings.security.copy(
-                error = SettingsError.RESULT_UNKNOWN, websites = listOf(website), websitesTotalCount = 1))
+                error = SettingsError.RESULT_UNKNOWN, websites = persistentListOf(website), websitesTotalCount = 1))
         }
         fixture.scene().use { scene ->
             scene.settledFrame()
@@ -206,7 +209,7 @@ class SettingsSecurityUiTest {
         val blocked = Fixture(width = 390, height = 360, section = SettingsSecuritySection.BLOCKED)
         blocked.onUi {
             blocked.settings = blocked.settings.copy(security = blocked.settings.security.copy(
-                blocked = List(3) { SettingsBlockedSender(100L + it, false, "Synthetic sender $it") },
+                blocked = List(3) { SettingsBlockedSender(100L + it, false, "Synthetic sender $it") }.toImmutableList(),
                 blockedTotal = 6, blockedEnd = false))
         }
         blocked.scene().use { scene ->
@@ -225,7 +228,7 @@ class SettingsSecurityUiTest {
             1_700_000_000, 1_700_000_100, "192.0.2.9", "Synthetic location")
         val fixture = Fixture(section = SettingsSecuritySection.WEBSITES)
         fixture.onUi { fixture.settings = fixture.settings.copy(security = fixture.settings.security.copy(
-            websites = listOf(website), websitesTotalCount = 1)) }
+            websites = persistentListOf(website), websitesTotalCount = 1)) }
         fixture.scene().use { scene ->
             scene.settledFrame()
             scene.click(scene.text("断开 ${website.domain}"))
@@ -239,7 +242,7 @@ class SettingsSecurityUiTest {
             assertEquals(1, fixture.websiteRequests.size)
             assertTrue(fixture.websiteRequests.single().second)
             fixture.onUi {
-                fixture.settings = fixture.settings.copy(security = fixture.settings.security.copy(websites = emptyList(), websitesTotalCount = 0))
+                fixture.settings = fixture.settings.copy(security = fixture.settings.security.copy(websites = persistentListOf(), websitesTotalCount = 0))
                 fixture.websiteRequests.single().third(SettingsResult(SettingsWebsiteDisconnectOutcome(true, false), SettingsError.REQUEST_FAILED))
             }
             scene.settledFrame()
@@ -247,7 +250,7 @@ class SettingsSecurityUiTest {
             assertTrue(scene.texts("网站授权未能断开，请重试。").isEmpty())
         }
         val all = Fixture(section = SettingsSecuritySection.WEBSITES)
-        all.onUi { all.settings = all.settings.copy(security = all.settings.security.copy(websites = listOf(website), websitesTotalCount = 1)) }
+        all.onUi { all.settings = all.settings.copy(security = all.settings.security.copy(websites = persistentListOf(website), websitesTotalCount = 1)) }
         all.scene().use { scene ->
             scene.settledFrame()
             scene.click(scene.text("断开所有网站"))
@@ -296,7 +299,7 @@ class SettingsSecurityUiTest {
         var active by mutableStateOf(true)
         var mounted by mutableStateOf(true)
         var settings by mutableStateOf(SettingsSnapshot(token = SettingsToken(17, 1), enabled = true,
-            loaded = setOf(SettingsSection.PRIVACY), security = SettingsSecuritySnapshot(
+            loaded = persistentSetOf(SettingsSection.PRIVACY), security = SettingsSecuritySnapshot(
                 token = SettingsSecurityToken(17, 9), section = section, password = password)))
         val requests = mutableListOf<PasswordRequest>()
         val closed = mutableListOf<SettingsSecurityToken>()

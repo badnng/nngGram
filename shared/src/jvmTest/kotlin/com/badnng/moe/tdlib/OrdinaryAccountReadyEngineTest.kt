@@ -4,6 +4,8 @@ import com.badnng.moe.chat.*
 import com.badnng.moe.notifications.FileNotificationSoundVolumeStore
 import com.badnng.moe.settings.*
 import com.badnng.moe.status.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -1384,8 +1386,8 @@ class OrdinaryAccountReadyEngineTest {
         val profileColorsData = SettingsProfileColorsData(
             userId = 43, premium = true,
             values = SettingsProfileColorsValues(SettingsProfileColorValue(1, -71), SettingsProfileColorValue(-1)),
-            catalog = SettingsProfileColorsCatalog(availableNameColorIds = listOf(1, 2),
-                availableProfileColorIds = listOf(-1, 8), revision = 7),
+            catalog = SettingsProfileColorsCatalog(availableNameColorIds = persistentListOf(1, 2),
+                availableProfileColorIds = persistentListOf(-1, 8), revision = 7),
             nativeRevision = 11,
         )
         fun profileColorEdit(revision: Long) = SettingsProfileColorEdit(SettingsProfileColorPart.NAME,
@@ -1402,7 +1404,7 @@ class OrdinaryAccountReadyEngineTest {
             file = MediaFile(id = 71, uniqueId = "fixture-sound-file-$id"),
         )
         fun savedSoundCatalogData(vararg sounds: SavedNotificationSound = arrayOf(savedSoundFixture())) =
-            SavedNotificationSoundsData(43, sounds.toList(), NotificationSoundLimits(16_384, 30, 8))
+            SavedNotificationSoundsData(43, sounds.toList().toImmutableList(), NotificationSoundLimits(16_384, 30, 8))
     }
 
     private fun photo(cleaned: () -> Unit) = SettingsPreparedProfilePhoto("synthetic.jpg", 512, 32, "00".repeat(32), ownedAttachmentLease(cleaned))

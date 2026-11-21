@@ -1,6 +1,7 @@
 package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
 import org.drinkless.tdlib.TdApi
 import kotlin.test.*
 
@@ -22,20 +23,20 @@ class OfficialTdSettingsProfileColorsTest {
         update.availableAccentColorIds[0] = 999
         nativePalette.storyColors[0] = 999
         val catalog = f.api.catalog()
-        assertEquals(listOf(8, 0, 9), catalog.availableNameColorIds)
+        assertEquals<List<Int>?>(listOf(8, 0, 9), catalog.availableNameColorIds)
         assertEquals(listOf(9, 8), catalog.nameColors?.map { it.id })
-        assertEquals(listOf(1, 2), catalog.nameColors?.first()?.lightColors)
-        assertEquals(listOf(4, 5), catalog.profileColors?.single()?.light?.storyColors)
+        assertEquals<List<Int>?>(listOf(1, 2), catalog.nameColors?.first()?.lightColors)
+        assertEquals<List<Int>?>(listOf(4, 5), catalog.profileColors?.single()?.light?.storyColors)
         assertEquals(2L, catalog.revision)
-        assertFailsWith<UnsupportedOperationException> { (catalog.availableNameColorIds as MutableList<Int>).clear() }
+        assertFailsWith<ClassCastException> { (assertNotNull(catalog.availableNameColorIds) as MutableList<*>).clear() }
     }
 
     @Test fun actualEmptyCatalogIsKnownAndNullArraysAreErrors() {
         val f = Fixture()
         f.api.accept(TdApi.UpdateAccentColors(emptyArray(), intArrayOf()))
-        assertEquals(emptyList(), f.api.catalog().availableNameColorIds)
+        assertEquals<List<Int>?>(emptyList(), f.api.catalog().availableNameColorIds)
         f.api.accept(TdApi.UpdateAccentColors())
-        assertEquals(emptyList(), f.api.catalog().nameColors)
+        assertEquals<List<SettingsNameAccentColor>?>(emptyList(), f.api.catalog().nameColors)
         assertEquals(SettingsError.INVALID_VALUE, f.api.catalog().nameError)
         assertNull(f.api.catalog().profileColors)
         assertEquals(2L, f.api.catalog().revision)
@@ -84,7 +85,7 @@ class OfficialTdSettingsProfileColorsTest {
         assertTrue(data.premium)
         assertEquals(SettingsProfileColorValue(0, -7), data.values.name)
         assertEquals(SettingsProfileColorValue(17, -8), data.values.profile)
-        assertEquals(SettingsUpgradedGiftColors(-11, -12, -13, 1, listOf(2, 3), 4, listOf(5, 6)), data.values.gift)
+        assertEquals(SettingsUpgradedGiftColors(-11, -12, -13, 1, persistentListOf(2, 3), 4, persistentListOf(5, 6)), data.values.gift)
         assertFalse(data.toString().contains("-13"))
     }
 

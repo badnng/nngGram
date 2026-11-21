@@ -2,6 +2,8 @@ package com.badnng.moe.tdlib
 
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.test.*
@@ -82,7 +84,7 @@ class SettingsProfilePhotoHistoryMediaControllerTest {
                 3 -> duplicate.copy(animation = big.copy(length = 800))
                 4 -> duplicate.copy(animation = big.copy(file = big.file.copy(size = 101)))
                 5 -> duplicate.copy(smallAnimation = small.copy(mainFrameTimestampSeconds = 0.5))
-                else -> duplicate.copy(variants = duplicate.variants.map { it.copy(width = it.width + 1) })
+                else -> duplicate.copy(variants = duplicate.variants.map { it.copy(width = it.width + 1) }.toImmutableList())
             }
             f.page(entries = listOf(changed), offset = 1, total = 2)
             assertTrue(f.snapshot.history.refreshRequired, "Stable metadata $change")
@@ -456,7 +458,7 @@ class SettingsProfilePhotoHistoryMediaControllerTest {
         }
         fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
         fun entry(id: Long = 11, ticket: Long = 71) = SettingsProfilePhotoHistoryEntry(id, 0, 0,
-            listOf(SettingsProfilePhotoVariant(ready, 130, 130)), authorization = ticket)
+            persistentListOf(SettingsProfilePhotoVariant(ready, 130, 130)), authorization = ticket)
         fun page(entries: List<SettingsProfilePhotoHistoryEntry> = listOf(entry()),
             identity: SettingsProfilePhotoIdentity = this.identity, offset: Int = 0, total: Int? = null, rawCount: Int = 1,
         ) {

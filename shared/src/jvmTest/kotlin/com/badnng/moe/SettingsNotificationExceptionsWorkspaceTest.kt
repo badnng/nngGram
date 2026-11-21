@@ -22,6 +22,9 @@ import com.badnng.moe.chat.ChatSnapshot
 import com.badnng.moe.chat.ChatToken
 import com.badnng.moe.settings.*
 import com.badnng.moe.status.RuntimeSnapshot
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableMap
+import kotlinx.collections.immutable.toPersistentSet
 import java.awt.event.KeyEvent
 import javax.swing.SwingUtilities
 import kotlin.test.*
@@ -141,8 +144,8 @@ class SettingsNotificationExceptionsWorkspaceTest {
     private class Fixture(val width: Int, val height: Int = 844) {
         var runtime by mutableStateOf(RuntimeSnapshot(configPath = "synthetic/settings.properties", generation = 17,
             settings = SettingsSnapshot(token = SettingsToken(17), enabled = true,
-                loaded = SettingsSection.entries.toSet(),
-                notifications = NotificationScope.entries.associateWith { NotificationPreferences() }),
+                loaded = SettingsSection.entries.toSet().toPersistentSet(),
+                notifications = NotificationScope.entries.associateWith { NotificationPreferences() }.toImmutableMap()),
             chats = ChatSnapshot(enabled = true, token = ChatToken(17, 0, null),
                 account = AccountProfile(700001, "Synthetic Notification Account"), listEnd = true)))
         val state = SettingsWorkspaceState().apply { destination = SettingsDestination.NOTIFICATIONS; detailOpen = true }
@@ -166,7 +169,7 @@ class SettingsNotificationExceptionsWorkspaceTest {
             open = { token, scope, lease ->
                 leases += lease
                 if (lease()) update(NotificationExceptionsSnapshot(token = NotificationExceptionsToken(token.generation, ++owner, scope),
-                    opened = true, totalIds = 1, rows = listOf(NotificationExceptionRow(peer.chatId, peer))))
+                    opened = true, totalIds = 1, rows = persistentListOf(NotificationExceptionRow(peer.chatId, peer))))
             },
             close = { token -> if (admit(token)) {
                 closed += token

@@ -1,6 +1,8 @@
 package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.toPersistentMap
+import kotlinx.collections.immutable.toPersistentSet
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** One lazy visible privacy-page owner. Native option updates are independent of blocked-list invalidation. */
@@ -71,17 +73,17 @@ internal class PrivacyCommonController(
     private fun canSave(token: PrivacyCommonToken, field: PrivacyCommonField) = accepts(token) && !snapshot.loading &&
         !snapshot.busy && !mutationInFlight && field in snapshot.loaded && field !in snapshot.refreshRequired
     private fun conflict(field: PrivacyCommonField) {
-        snapshot = snapshot.copy(operation = field, errors = snapshot.errors + (field to SettingsError.CONFLICT),
-            refreshRequired = snapshot.refreshRequired + field, failedRevision = ++revision); emit()
+        snapshot = snapshot.copy(operation = field, errors = snapshot.errors.putting(field, SettingsError.CONFLICT),
+            refreshRequired = snapshot.refreshRequired.adding(field), failedRevision = ++revision); emit()
     }
     private fun fail(field: PrivacyCommonField, error: SettingsError) {
-        snapshot = snapshot.copy(operation = field, errors = snapshot.errors + (field to error), failedRevision = ++revision); emit()
+        snapshot = snapshot.copy(operation = field, errors = snapshot.errors.putting(field, error), failedRevision = ++revision); emit()
     }
     private fun mutate(field: PrivacyCommonField,
         submit: (() -> Boolean, (SettingsResult<Unit>) -> Unit) -> Unit,
     ) {
         mutationInFlight = true
-        snapshot = snapshot.copy(busy = true, operation = field, errors = snapshot.errors - field); emit()
+        snapshot = snapshot.copy(busy = true, operation = field, errors = snapshot.errors.removing(field)); emit()
         val token = snapshot.token
         val active = owner
         val visible = pageLease
@@ -104,12 +106,12 @@ internal class PrivacyCommonController(
                     return@settle
                 }
                 if (response.value == null) {
-                    snapshot = snapshot.copy(busy = false, errors = snapshot.errors + (field to (response.error ?: SettingsError.REQUEST_FAILED)),
-                        refreshRequired = if (response.error == SettingsError.CONFLICT) snapshot.refreshRequired + field else snapshot.refreshRequired,
+                    snapshot = snapshot.copy(busy = false, errors = snapshot.errors.putting(field, response.error ?: SettingsError.REQUEST_FAILED),
+                        refreshRequired = if (response.error == SettingsError.CONFLICT) snapshot.refreshRequired.adding(field) else snapshot.refreshRequired,
                         failedRevision = ++revision); emit()
                 } else {
                     snapshot = snapshot.copy(busy = false, loading = true, acceptedRevision = acceptedWriteRevision,
-                        refreshRequired = snapshot.refreshRequired + field)
+                        refreshRequired = snapshot.refreshRequired.adding(field))
                     emit(); read()
                 }
             }
@@ -130,7 +132,7 @@ internal class PrivacyCommonController(
                 val read = response.value
                 if (read == null) {
                     snapshot = snapshot.copy(loading = false, errors = PrivacyCommonField.entries.associateWith {
-                        response.error ?: SettingsError.REQUEST_FAILED }, refreshRequired = PrivacyCommonField.entries.toSet())
+                        response.error ?: SettingsError.REQUEST_FAILED }.toPersistentMap(), refreshRequired = PrivacyCommonField.entries.toPersistentSet())
                 } else {
                     val loaded = PrivacyCommonField.entries.toSet() - read.errors.keys
                     val previous = snapshot.data
@@ -139,7 +141,8 @@ internal class PrivacyCommonController(
                         read.data.archive.takeIf { PrivacyCommonField.ARCHIVE in loaded } ?: previous.archive,
                         if (PrivacyCommonField.ARCHIVE_CAPABILITY in loaded) read.data.archiveCapability else previous.archiveCapability,
                         read.data.accountTtlDays.takeIf { PrivacyCommonField.ACCOUNT_TTL in loaded } ?: previous.accountTtlDays),
-                        loaded = snapshot.loaded + loaded, errors = read.errors, refreshRequired = read.errors.keys)
+                        loaded = snapshot.loaded.addingAll(loaded), errors = read.errors.toPersistentMap(),
+                        refreshRequired = read.errors.keys.toPersistentSet())
                 }
                 emit()
             }
@@ -158,9 +161,9 @@ internal class PrivacyCommonController(
             else -> return
         }
         snapshot = snapshot.copy(data = data,
-            loaded = if (update.booleanValue == null) snapshot.loaded - update.field else snapshot.loaded + update.field,
-            refreshRequired = if (update.booleanValue == null) snapshot.refreshRequired + update.field else snapshot.refreshRequired,
-            errors = if (update.booleanValue == null) snapshot.errors + (update.field to SettingsError.NOT_READY) else snapshot.errors - update.field)
+            loaded = if (update.booleanValue == null) snapshot.loaded.removing(update.field) else snapshot.loaded.adding(update.field),
+            refreshRequired = if (update.booleanValue == null) snapshot.refreshRequired.adding(update.field) else snapshot.refreshRequired,
+            errors = if (update.booleanValue == null) snapshot.errors.putting(update.field, SettingsError.NOT_READY) else snapshot.errors.removing(update.field))
         emit()
         // A result assembled before this native update must not replace the new value.
         if (snapshot.loading && !mutationInFlight) read()

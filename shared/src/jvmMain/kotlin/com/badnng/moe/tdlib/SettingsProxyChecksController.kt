@@ -1,6 +1,7 @@
 package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.toPersistentList
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -231,7 +232,7 @@ internal class SettingsProxyChecksController(
         current.startedRevision = revision
         val next = Epoch(current, ++nextEpoch, revision, rows, queue, alive, owner)
         epoch = next
-        snapshot = SettingsProxyChecksSnapshot(current.token, next.number, states)
+        snapshot = SettingsProxyChecksSnapshot(current.token, next.number, states.toPersistentList())
         emit()
         pump()
     }
@@ -417,9 +418,8 @@ internal class SettingsProxyChecksController(
             value == SettingsProxyProbe.Unavailable -> SettingsProxyCheckStatus.Unavailable to null
             else -> SettingsProxyCheckStatus.NotTested to SettingsError.REQUEST_FAILED
         }
-        val changed = snapshot.rows.toMutableList()
-        changed[index] = changed[index].copy(status = status, error = error)
-        snapshot = snapshot.copy(rows = changed)
+        val updated = snapshot.rows[index].copy(status = status, error = error)
+        snapshot = snapshot.copy(rows = snapshot.rows.toPersistentList().replacingAt(index, updated))
         emit()
     }
 

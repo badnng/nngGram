@@ -35,6 +35,7 @@ import com.badnng.moe.status.ClientStatus
 import com.badnng.moe.status.ConnectionPhase
 import com.badnng.moe.status.EnginePhase
 import com.badnng.moe.status.RuntimeSnapshot
+import kotlinx.collections.immutable.persistentSetOf
 import java.awt.event.KeyEvent
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.swing.SwingUtilities
@@ -145,7 +146,7 @@ class SettingsInterfaceScaleRenderTest {
             status = ClientStatus(EnginePhase.INITIALIZED, AuthorizationPhase.READY, ConnectionPhase.READY),
             chats = ChatSnapshot(enabled = true, token = ChatToken(19, 0, null), listEnd = true,
                 account = AccountProfile(800001, "Synthetic Scale")),
-            settings = SettingsSnapshot(token = SettingsToken(19), enabled = true, loaded = setOf(SettingsSection.PROFILE),
+            settings = SettingsSnapshot(token = SettingsToken(19), enabled = true, loaded = persistentSetOf(SettingsSection.PROFILE),
                 profile = SettingsProfile(800001, "Synthetic", "Scale", "synthetic_scale", "Synthetic biography", "15550002222")))
         ComposePixelScene(1_800, 1_250) {
             CompositionLocalProvider(LocalDensity provides system) {

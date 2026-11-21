@@ -19,6 +19,8 @@ import com.badnng.moe.chat.ChatSnapshot
 import com.badnng.moe.media.LocalNativeDialogOwner
 import com.badnng.moe.media.LocalNativeFilePicker
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
 import java.awt.event.KeyEvent
 import java.awt.image.BufferedImage
 import java.io.File
@@ -113,8 +115,8 @@ class SettingsProfileOverviewUiTest {
             scene.replace(scene.editor("简介编辑框"), "UnsentBio")
             scene.click(scene.action("保存")); scene.settledFrame()
             assertEquals(1L, f.snapshot.startedSaveRevision[SettingsSection.PROFILE])
-            f.snapshot = f.snapshot.copy(saving = emptySet(),
-                completedSaveRevision = mapOf(SettingsSection.PROFILE to 9L))
+            f.snapshot = f.snapshot.copy(saving = persistentSetOf(),
+                completedSaveRevision = persistentMapOf(SettingsSection.PROFILE to 9L))
             scene.settledFrame()
             assertEquals(1, f.saves.size, "A newer unrelated receipt cannot advance the queued bio.")
             assertEquals(4, scene.editors().size)
@@ -233,15 +235,15 @@ class SettingsProfileOverviewUiTest {
         val pickers = mutableListOf<Pair<Set<String>?, Long?>>()
         var uploads = 0
         var snapshot by mutableStateOf(SettingsSnapshot(token = SettingsToken(7, 1), enabled = true,
-            loaded = setOf(SettingsSection.PROFILE), profile = SettingsProfile(1145141919L, "nngGram", "用户", "username",
+            loaded = persistentSetOf(SettingsSection.PROFILE), profile = SettingsProfile(1145141919L, "nngGram", "用户", "username",
                 "", "8613800000000", bioLengthMax = 70),
             profileExtras = SettingsProfileExtrasSnapshot(SettingsProfileExtrasToken(7, 3, 1145141919L),
                 SettingsProfileExtrasData(1145141919L, null, null, SettingsCalendarDate(30, 10, 2026)))))
         fun accept() {
             val edit = saves.last()
             val profile = snapshot.profile!!
-            snapshot = snapshot.copy(saving = emptySet(), errors = emptyMap(),
-                completedSaveRevision = mapOf(SettingsSection.PROFILE to snapshot.startedSaveRevision.getValue(SettingsSection.PROFILE)),
+            snapshot = snapshot.copy(saving = persistentSetOf(), errors = persistentMapOf(),
+                completedSaveRevision = persistentMapOf(SettingsSection.PROFILE to snapshot.startedSaveRevision.getValue(SettingsSection.PROFILE)),
                 profile = when (edit.field) {
                     ProfileField.NAME -> profile.copy(firstName = edit.value, lastName = edit.secondary)
                     ProfileField.BIO -> profile.copy(bio = edit.value)
@@ -249,13 +251,13 @@ class SettingsProfileOverviewUiTest {
                 })
         }
         fun reject() {
-            snapshot = snapshot.copy(saving = emptySet(), errors = mapOf(SettingsSection.PROFILE to SettingsError.REQUEST_FAILED),
-                failedSaveRevision = mapOf(SettingsSection.PROFILE to snapshot.startedSaveRevision.getValue(SettingsSection.PROFILE)))
+            snapshot = snapshot.copy(saving = persistentSetOf(), errors = persistentMapOf(SettingsSection.PROFILE to SettingsError.REQUEST_FAILED),
+                failedSaveRevision = persistentMapOf(SettingsSection.PROFILE to snapshot.startedSaveRevision.getValue(SettingsSection.PROFILE)))
         }
         private val actions = SettingsActions(saveProfile = { _, edit ->
             saves += edit
-            snapshot = snapshot.copy(saving = setOf(SettingsSection.PROFILE),
-                startedSaveRevision = mapOf(SettingsSection.PROFILE to ((snapshot.startedSaveRevision[SettingsSection.PROFILE] ?: 0L) + 1L)))
+            snapshot = snapshot.copy(saving = persistentSetOf(SettingsSection.PROFILE),
+                startedSaveRevision = persistentMapOf(SettingsSection.PROFILE to ((snapshot.startedSaveRevision[SettingsSection.PROFILE] ?: 0L) + 1L)))
         },
             profileExtras = SettingsProfileExtrasActions(uploadPhoto = { _, _, _ -> uploads++ }))
         fun scene() = ComposePixelScene((width * density).roundToInt(), (height * density).roundToInt()) {

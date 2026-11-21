@@ -4,7 +4,11 @@ import com.badnng.moe.settings.SettingsProfileAccentPalette
 import com.badnng.moe.settings.SettingsProfileColorValue
 import com.badnng.moe.settings.SettingsProfileColorsCatalog
 import com.badnng.moe.settings.SettingsUpgradedGiftColors
+import androidx.compose.runtime.Immutable
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
+@Immutable
 data class PeerBuiltInAccentPalette(
     val nameRgb: Int,
     val selectedNameRgb: Int,
@@ -36,10 +40,11 @@ object OfficialPeerAccentThemePalette {
     }
 }
 
+@Immutable
 data class PeerNameAccentPalette(
     val nameRgb: Int,
     val selectedNameRgb: Int?,
-    val replyColors: List<Int>,
+    val replyColors: ImmutableList<Int>,
     val backgroundCustomEmojiId: Long,
     val giftModelCustomEmojiId: Long = 0,
 )
@@ -70,7 +75,7 @@ fun resolvePeerNamePalette(
         return PeerNameAccentPalette(
             nameRgb = builtIn.nameRgb,
             selectedNameRgb = builtIn.selectedNameRgb,
-            replyColors = listOf(builtIn.nameRgb),
+            replyColors = persistentListOf(builtIn.nameRgb),
             backgroundCustomEmojiId = value.backgroundCustomEmojiId,
         )
     }
@@ -95,18 +100,16 @@ fun resolvePeerProfilePalette(
     if (id < 0) return null
     val profile = catalog.profileColors?.singleOrNull { it.id == id } ?: return null
     val source = if (dark) profile.dark else profile.light
-    val palette = source.paletteColors.rgbList(1..2) ?: return null
-    val background = source.backgroundColors.rgbList(1..2) ?: return null
-    val story = source.storyColors.rgbList(2..2) ?: return null
-    return SettingsProfileAccentPalette(palette, background, story)
+    if (!source.paletteColors.validRgb(1..2) || !source.backgroundColors.validRgb(1..2) ||
+        !source.storyColors.validRgb(2..2)) return null
+    return source
 }
 
-private fun SettingsUpgradedGiftColors.colors(dark: Boolean): List<Int> =
+private fun SettingsUpgradedGiftColors.colors(dark: Boolean): ImmutableList<Int> =
     if (dark) darkColors else lightColors
 
-private fun List<Int>.rgbList(length: IntRange): List<Int>? {
-    if (size !in length || any { !it.isRgb() }) return null
-    return toList()
-}
+private fun ImmutableList<Int>.rgbList(length: IntRange): ImmutableList<Int>? = takeIf { validRgb(length) }
+
+private fun List<Int>.validRgb(length: IntRange): Boolean = size in length && all { it.isRgb() }
 
 private fun Int.isRgb(): Boolean = this in 0..0xffffff

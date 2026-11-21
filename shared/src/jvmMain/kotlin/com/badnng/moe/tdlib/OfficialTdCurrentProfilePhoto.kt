@@ -2,8 +2,8 @@ package com.badnng.moe.tdlib
 
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.toImmutableList
 import org.drinkless.tdlib.TdApi
-import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -82,9 +82,8 @@ internal class OfficialTdCurrentProfilePhoto(
                     currentId == null || currentId != mainId -> SettingsCurrentProfilePhotoStatus.CONFLICT
                     else -> SettingsCurrentProfilePhotoStatus.CONFLICT
                 }
-                val captured = if (status == SettingsCurrentProfilePhotoStatus.READY)
+                val canonical = if (status == SettingsCurrentProfilePhotoStatus.READY)
                     mapPhoto(checkNotNull(main)).copy(authorization = nextTicket.incrementAndGet()) else null
-                val canonical = captured?.copy(variants = Collections.unmodifiableList(captured.variants.toList()))
                 val installed = synchronized(lock) {
                     val inFlight = pending?.takeIf { it.revision == revision }
                     if (retired || sequence.get() != revision || inFlight == null) null else {
@@ -312,7 +311,7 @@ internal class OfficialTdCurrentProfilePhoto(
                 val file = size?.photo
                 if (file == null || file.id <= 0 || size.width !in 1..8192 || size.height !in 1..8192) null
                 else SettingsProfilePhotoVariant(mapMediaFile(file), size.width, size.height)
-            }.toList(), mapMiniThumbnail(photo.minithumbnail),
+            }.toImmutableList(), mapMiniThumbnail(photo.minithumbnail),
             hasAnimation = photo.animation != null || photo.smallAnimation != null, hasSticker = photo.sticker != null,
             animation = big, smallAnimation = small,
             invalidAnimation = photo.animation != null && big == null, invalidSmallAnimation = photo.smallAnimation != null && small == null,
@@ -332,7 +331,7 @@ internal class OfficialTdCurrentProfilePhoto(
     private fun publicPhoto(photo: SettingsCurrentProfilePhoto): SettingsCurrentProfilePhoto {
         fun clean(file: MediaFile) = file.copy(localPath = null, downloaded = false, downloading = false,
             downloadedSize = 0, uploading = false, uploadedSize = 0)
-        return photo.copy(variants = Collections.unmodifiableList(photo.variants.map { it.copy(file = clean(it.file)) }),
+        return photo.copy(variants = photo.variants.map { it.copy(file = clean(it.file)) }.toImmutableList(),
             animation = photo.animation?.let { it.copy(file = clean(it.file)) },
             smallAnimation = photo.smallAnimation?.let { it.copy(file = clean(it.file)) })
     }

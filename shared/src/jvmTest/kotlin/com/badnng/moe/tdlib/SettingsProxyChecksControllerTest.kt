@@ -1,6 +1,8 @@
 package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -428,8 +430,8 @@ class SettingsProxyChecksControllerTest {
         var sourceReads = 0
         val session = FakeSession()
         val token = SettingsToken(9, 1)
-        var state = SettingsSnapshot(token = token, enabled = true, loaded = setOf(SettingsSection.ADVANCED),
-            proxies = listOf(proxy(1)))
+        var state = SettingsSnapshot(token = token, enabled = true, loaded = persistentSetOf(SettingsSection.ADVANCED),
+            proxies = persistentListOf(proxy(1)))
         val work = ArrayDeque<() -> Unit>()
         val controller = SettingsProxyChecksController(
             source = {

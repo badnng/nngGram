@@ -1,6 +1,8 @@
 package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -201,7 +203,7 @@ class SettingsProxyShareControllerTest {
         val shares = mutableListOf<Share>()
         val queued = ArrayDeque<() -> Unit>()
         var source = SettingsSnapshot(token = parent, enabled = true,
-            loaded = setOf(SettingsSection.ADVANCED), proxies = rows)
+            loaded = persistentSetOf(SettingsSection.ADVANCED), proxies = rows.toImmutableList())
         var snapshot = SettingsProxyChecksSnapshot()
         var token: SettingsProxyChecksToken? = null
         val controller = SettingsProxyChecksController(

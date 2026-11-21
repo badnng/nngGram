@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
@@ -89,11 +91,11 @@ class SettingsSessionDetailsUiTest {
                 scene.clickDialog("终止此会话", f); scene.settledFrame()
                 val oldConfirm = f.confirmCallback()
                 when (change) {
-                    "identity" -> f.update { it.copy(sessions = listOf(it.sessions.single().copy(deviceModel = "Changed device"))) }
-                    "deleted" -> f.update { it.copy(sessions = emptyList()) }
-                    "current" -> f.update { it.copy(sessions = listOf(it.sessions.single().copy(isCurrent = true))) }
-                    "login" -> f.update { it.copy(sessions = listOf(it.sessions.single().copy(logInDate = 123))) }
-                    "authorization" -> f.update { it.copy(sessions = listOf(it.sessions.single().copy(isUnconfirmed = true))) }
+                    "identity" -> f.update { it.copy(sessions = persistentListOf(it.sessions.single().copy(deviceModel = "Changed device"))) }
+                    "deleted" -> f.update { it.copy(sessions = persistentListOf()) }
+                    "current" -> f.update { it.copy(sessions = persistentListOf(it.sessions.single().copy(isCurrent = true))) }
+                    "login" -> f.update { it.copy(sessions = persistentListOf(it.sessions.single().copy(logInDate = 123))) }
+                    "authorization" -> f.update { it.copy(sessions = persistentListOf(it.sessions.single().copy(isUnconfirmed = true))) }
                     "loading" -> f.update { it.copy(loading = true) }
                     else -> f.update { it.copy(token = it.token.copy(owner = it.token.owner + 1)) }
                 }
@@ -121,7 +123,7 @@ class SettingsSessionDetailsUiTest {
             scene.clickDialog("终止会话", f); scene.settledFrame()
             assertEquals(listOf(-7L), f.requests.map { it.id })
             assertFalse(scene.hasText("会话已终止。"), "A submitted request is not yet a server success")
-            f.update { it.copy(sessions = listOf(self), busy = false) }; scene.settledFrame()
+            f.update { it.copy(sessions = persistentListOf(self), busy = false) }; scene.settledFrame()
             assertFalse(scene.hasText("会话已终止。"), "A refreshed snapshot is not itself an operation result")
             respondOffUi(f.requests.single().reply, SettingsResult(Unit)); scene.settledFrame()
             assertTrue(scene.hasText("会话已终止。"))
@@ -142,7 +144,7 @@ class SettingsSessionDetailsUiTest {
                 f.update { snapshot ->
                     if (refreshFailed) snapshot.copy(busy = false, sessionsRefreshRequired = true,
                         error = SettingsError.REQUEST_FAILED)
-                    else snapshot.copy(busy = false, sessions = listOf(self))
+                    else snapshot.copy(busy = false, sessions = persistentListOf(self))
                 }
                 scene.settledFrame()
                 assertTrue(scene.hasText("Current synthetic"))
@@ -168,7 +170,7 @@ class SettingsSessionDetailsUiTest {
             scene.clickDialog("终止此会话", f); scene.settledFrame()
             scene.clickDialog("终止会话", f); scene.settledFrame()
             f.update { it.copy(busy = true) }; scene.settledFrame()
-            f.update { it.copy(busy = false, sessions = listOf(self, third)) }; scene.settledFrame()
+            f.update { it.copy(busy = false, sessions = persistentListOf(self, third)) }; scene.settledFrame()
             scene.clickPage("Current synthetic", f); scene.settledFrame()
             assertTrue(scene.hasText("当前设备"))
             respondOffUi(f.requests.single().reply, SettingsResult(Unit)); scene.settledFrame()
@@ -190,7 +192,7 @@ class SettingsSessionDetailsUiTest {
             scene.clickDialog("终止此会话", f); scene.settledFrame()
             scene.clickDialog("终止会话", f); scene.settledFrame()
             f.update { it.copy(busy = true) }; scene.settledFrame()
-            f.update { it.copy(busy = false, sessions = listOf(self)) }; scene.settledFrame()
+            f.update { it.copy(busy = false, sessions = persistentListOf(self)) }; scene.settledFrame()
             f.update { it.copy(loading = true) }; scene.settledFrame()
             respondOffUi(f.requests.single().reply, SettingsResult(Unit)); scene.settledFrame()
             assertTrue(scene.hasText("会话已终止。"), "Refreshing the same page does not retire the accepted request")
@@ -268,11 +270,11 @@ class SettingsSessionDetailsUiTest {
         val f = Fixture(sessions = listOf(remote(-7, "Other synthetic")))
         f.scene().use { scene ->
             scene.settledFrame(); scene.clickPage("Other synthetic", f); scene.settledFrame()
-            f.update { it.copy(sessions = listOf(it.sessions.single().copy(lastActiveDate = 1_700_000_100))) }
+            f.update { it.copy(sessions = persistentListOf(it.sessions.single().copy(lastActiveDate = 1_700_000_100))) }
             scene.settledFrame()
             assertTrue(scene.hasText("会话详情"))
             assertTrue(scene.hasText("2023-11-14 22:15 UTC"))
-            f.update { it.copy(sessions = listOf(it.sessions.single().copy(location = "Changed location"))) }
+            f.update { it.copy(sessions = persistentListOf(it.sessions.single().copy(location = "Changed location"))) }
             scene.settledFrame()
             assertFalse(scene.hasText("会话详情"))
         }
@@ -284,16 +286,16 @@ class SettingsSessionDetailsUiTest {
             scene.settledFrame()
             val oldRow = f.rowCallback(-7L)
             val original = f.security.sessions.single()
-            f.update { it.copy(sessions = listOf(original.copy(location = "Changed location"))) }; scene.settledFrame()
-            f.update { it.copy(sessions = listOf(original)) }; scene.settledFrame()
+            f.update { it.copy(sessions = persistentListOf(original.copy(location = "Changed location"))) }; scene.settledFrame()
+            f.update { it.copy(sessions = persistentListOf(original)) }; scene.settledFrame()
             f.onUi { oldRow() }; scene.settledFrame()
             assertFalse(scene.hasText("会话详情"), "A stale row cannot act after a stable target ABA")
             scene.clickPage("Other synthetic", f); scene.settledFrame()
             scene.clickDialog("终止此会话", f); scene.settledFrame()
             scene.clickDialog("终止会话", f); scene.settledFrame()
             assertEquals(1, f.requests.size)
-            f.update { it.copy(sessions = listOf(original.copy(location = "Changed location"))) }; scene.settledFrame()
-            f.update { it.copy(sessions = listOf(original)) }; scene.settledFrame()
+            f.update { it.copy(sessions = persistentListOf(original.copy(location = "Changed location"))) }; scene.settledFrame()
+            f.update { it.copy(sessions = persistentListOf(original)) }; scene.settledFrame()
             respondOffUi(f.requests.single().reply, SettingsResult(Unit)); scene.settledFrame()
             assertFalse(scene.hasText("会话已终止。"), "A result for the replaced target is not attributed to its successor")
         }
@@ -339,7 +341,7 @@ class SettingsSessionDetailsUiTest {
         var active by mutableStateOf(true)
         var mounted by mutableStateOf(true)
         var security by mutableStateOf(SettingsSecuritySnapshot(token = SettingsSecurityToken(17, 9),
-            section = SettingsSecuritySection.SESSIONS, sessions = sessions))
+            section = SettingsSecuritySection.SESSIONS, sessions = sessions.toImmutableList()))
         val requests = mutableListOf<Request>()
         var callbacks: SettingsSessionUiCallbacks? = null
         val actions = SettingsActions(terminateSecuritySession = { token, id, reply -> requests += Request(token, id, reply) })

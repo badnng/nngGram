@@ -2,6 +2,7 @@ package com.badnng.moe.tdlib
 
 import com.badnng.moe.chat.*
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
 import org.drinkless.tdlib.TdApi
 import kotlin.test.*
 
@@ -14,7 +15,7 @@ class PeerAppearanceControllerTest {
         f.message(2, sender = 17, isChat = true)
         f.controller.event(ChatEvent.NewChat(ChatItem(17, "chat peer", appearance = values(12, 52))))
         f.profile(17, values(8, 41))
-        val catalog = SettingsProfileColorsCatalog(availableNameColorIds = listOf(8, 12), revision = 2)
+        val catalog = SettingsProfileColorsCatalog(availableNameColorIds = persistentListOf(8, 12), revision = 2)
         f.controller.event(ChatEvent.AppearanceCatalog(catalog))
         assertEquals(values(8, 41), f.state.peerAppearance(17, false))
         assertEquals(values(12, 52), f.state.peerAppearance(17, true))
@@ -193,7 +194,7 @@ class PeerAppearanceControllerTest {
     fun giftAndSignedBackgroundIdsSurviveRegistryWithoutGrantingFiles() {
         val f = Fixture()
         f.message(1, sender = 17)
-        val gift = SettingsUpgradedGiftColors(-100, -101, -102, 0x112233, listOf(1, 2, 3), 0x445566, listOf(4, 5))
+        val gift = SettingsUpgradedGiftColors(-100, -101, -102, 0x112233, persistentListOf(1, 2, 3), 0x445566, persistentListOf(4, 5))
         val appearance = SettingsProfileColorsValues(SettingsProfileColorValue(0, -200), SettingsProfileColorValue(-1, -201), gift)
         f.profile(17, appearance)
         assertEquals(appearance, f.state.senderAppearances[17])

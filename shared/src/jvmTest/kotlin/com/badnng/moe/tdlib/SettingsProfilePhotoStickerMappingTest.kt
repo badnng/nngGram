@@ -1,6 +1,7 @@
 package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
 import org.drinkless.tdlib.TdApi
 import kotlin.test.*
 
@@ -44,7 +45,7 @@ class SettingsProfilePhotoStickerMappingTest {
 
     @Test fun stableHistoryComparisonNoticesStickerAndBackgroundChangesButNotOffset() {
         val sticker = assertNotNull(mapProfilePhotoSticker(native(1)))
-        val entry = SettingsProfilePhotoHistoryEntry(91, 0, 0, emptyList(), hasSticker = true, sticker = sticker)
+        val entry = SettingsProfilePhotoHistoryEntry(91, 0, 0, persistentListOf(), hasSticker = true, sticker = sticker)
         assertTrue(sameHistoryPhotoMetadata(entry, entry.copy(rawOffset = 5)))
         assertFalse(sameHistoryPhotoMetadata(entry, entry.copy(sticker = assertNotNull(mapProfilePhotoSticker(native(2))))))
         assertFalse(sameHistoryPhotoMetadata(entry, entry.copy(invalidSticker = true)))

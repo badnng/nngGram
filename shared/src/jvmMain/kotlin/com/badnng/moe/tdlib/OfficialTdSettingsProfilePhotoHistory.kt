@@ -2,6 +2,7 @@ package com.badnng.moe.tdlib
 
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.toImmutableList
 import org.drinkless.tdlib.TdApi
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -201,7 +202,7 @@ internal class OfficialTdSettingsProfilePhotoHistory(
         if (!current(source)) return null
         val ticket = nextTicket.incrementAndGet()
         val canonical = Collections.unmodifiableList(page.entries.map { entry -> entry.copy(
-            authorization = ticket, variants = Collections.unmodifiableList(entry.variants.toList())) })
+            authorization = ticket) })
         pruneInactivePages()
         var metadataConflict = false
         synchronized(cacheLock) {
@@ -244,9 +245,9 @@ internal class OfficialTdSettingsProfilePhotoHistory(
             localPath = null, downloaded = false, downloading = false, downloadedSize = 0,
             uploading = false, uploadedSize = 0))
         return page.copy(entries = Collections.unmodifiableList(canonical.map { entry -> entry.copy(
-            variants = Collections.unmodifiableList(entry.variants.map { variant -> variant.copy(file = variant.file.copy(
+            variants = entry.variants.map { variant -> variant.copy(file = variant.file.copy(
                 localPath = null, downloaded = false, downloading = false, downloadedSize = 0,
-                uploading = false, uploadedSize = 0)) }), animation = sanitized(entry.animation),
+                uploading = false, uploadedSize = 0)) }.toImmutableList(), animation = sanitized(entry.animation),
             smallAnimation = sanitized(entry.smallAnimation)) }), metadataConflict = metadataConflict)
     }
     fun page(userId: Long, offset: Int, limit: Int, isCurrent: () -> Boolean,
@@ -356,7 +357,7 @@ internal class OfficialTdSettingsProfilePhotoHistory(
                 val file = size?.photo
                 if (file == null || file.id <= 0 || size.width !in 1..MAX_DIMENSION || size.height !in 1..MAX_DIMENSION) null
                 else SettingsProfilePhotoVariant(mapMediaFile(file), size.width, size.height)
-            }.toList(),
+            }.toImmutableList(),
             minithumbnail = mapMiniThumbnail(photo.minithumbnail),
             hasAnimation = photo.animation != null || photo.smallAnimation != null,
             hasSticker = photo.sticker != null,

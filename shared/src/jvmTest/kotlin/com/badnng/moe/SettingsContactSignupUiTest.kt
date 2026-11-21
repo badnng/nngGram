@@ -31,6 +31,8 @@ import com.badnng.moe.settings.SettingsActions
 import com.badnng.moe.settings.SettingsSection
 import com.badnng.moe.settings.SettingsSnapshot
 import com.badnng.moe.settings.SettingsToken
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableMap
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
@@ -248,8 +250,8 @@ class SettingsContactSignupUiTest {
                             SettingsNotificationsPage(SettingsSnapshot(
                                 token = accountToken,
                                 enabled = true,
-                                loaded = setOf(SettingsSection.NOTIFICATIONS),
-                                notifications = NotificationScope.entries.associateWith { NotificationPreferences() },
+                                loaded = persistentSetOf(SettingsSection.NOTIFICATIONS),
+                                notifications = NotificationScope.entries.associateWith { NotificationPreferences() }.toImmutableMap(),
                                 contactSignup = snapshot,
                             ), SettingsActions(contactSignup = actions))
                         } else {

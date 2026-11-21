@@ -1,6 +1,8 @@
 package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -137,7 +139,7 @@ internal class SettingsSecurityController(
         val lease = captureOwner()
         safely({ session.websites(lease, it) }) { refreshed ->
             snapshot = snapshot.copy(busy = false, error = original.error ?: refreshed.error,
-                websites = refreshed.value?.entries ?: snapshot.websites,
+                websites = refreshed.value?.entries?.toImmutableList() ?: snapshot.websites,
                 websitesTotalCount = refreshed.value?.totalCount ?: snapshot.websitesTotalCount)
             emit()
             completed(SettingsResult(original.value, original.error ?: refreshed.error))
@@ -187,7 +189,7 @@ internal class SettingsSecurityController(
         val request = ++pickerRequestId
         val admitted = query.copy(revision = current.query.revision + 1)
         snapshot = snapshot.copy(blockedPicker = current.copy(query = admitted,
-            entries = emptyList(), loading = true, end = false,
+            entries = persistentListOf(), loading = true, end = false,
             nextOffset = if (reset) 0 else current.nextOffset, limitReached = false, error = null))
         emit()
         val completed = AtomicBoolean()
@@ -202,7 +204,7 @@ internal class SettingsSecurityController(
                     page.nextOffset >= query.offset && (page.end || page.limitReached || page.nextOffset > query.offset)
                 snapshot = snapshot.copy(blockedPicker = if (!valid) state.copy(loading = false,
                     error = response.error ?: SettingsError.REQUEST_FAILED)
-                else state.copy(loading = false, entries = page!!.entries.distinctBy { it.userId },
+                else state.copy(loading = false, entries = page!!.entries.distinctBy { it.userId }.toImmutableList(),
                     nextOffset = page.nextOffset, end = page.end, limitReached = page.limitReached, error = null))
                 emit()
             }
@@ -272,7 +274,7 @@ internal class SettingsSecurityController(
             if (response.value == null) {
                 snapshot = snapshot.copy(busy = false, error = response.error); emit(); completed(response)
             } else safely({ session.securitySessionsData(lease, it) }) { refreshed ->
-                snapshot = snapshot.copy(busy = false, sessions = refreshed.value?.entries ?: snapshot.sessions,
+                snapshot = snapshot.copy(busy = false, sessions = refreshed.value?.entries?.toImmutableList() ?: snapshot.sessions,
                     inactiveSessionTtlDays = refreshed.value?.inactiveTtlDays ?: snapshot.inactiveSessionTtlDays,
                     sessionsRefreshRequired = refreshed.value == null, error = refreshed.error)
                 emit(); completed(SettingsResult(response.value, refreshed.error))
@@ -312,7 +314,7 @@ internal class SettingsSecurityController(
                 snapshot = snapshot.copy(busy = false, error = response.error,
                     sessionsRefreshRequired = response.error == SettingsError.CONFLICT); emit(); completed(response)
             } else safely({ session.securitySessionsData(lease, it) }) { refreshed ->
-                snapshot = snapshot.copy(busy = false, sessions = refreshed.value?.entries ?: snapshot.sessions,
+                snapshot = snapshot.copy(busy = false, sessions = refreshed.value?.entries?.toImmutableList() ?: snapshot.sessions,
                     inactiveSessionTtlDays = refreshed.value?.inactiveTtlDays ?: snapshot.inactiveSessionTtlDays,
                     sessionsRefreshRequired = refreshed.value == null, error = refreshed.error)
                 emit(); completed(SettingsResult(Unit, refreshed.error))
@@ -356,7 +358,7 @@ internal class SettingsSecurityController(
                 emit()
             }
             SettingsSecuritySection.WEBSITES -> safely({ session.websites(lease, it) }) { response ->
-                snapshot = snapshot.copy(loading = false, websites = response.value?.entries ?: snapshot.websites,
+                snapshot = snapshot.copy(loading = false, websites = response.value?.entries?.toImmutableList() ?: snapshot.websites,
                     websitesTotalCount = response.value?.totalCount ?: snapshot.websitesTotalCount, error = response.error)
                 emit()
             }
@@ -366,7 +368,7 @@ internal class SettingsSecurityController(
                 safely({ session.blockedPage(offset, lease, it) }) { response -> applyBlocked(response, reset) }
             }
             SettingsSecuritySection.SESSIONS -> safely({ session.securitySessionsData(lease, it) }) { response ->
-                snapshot = snapshot.copy(loading = false, sessions = response.value?.entries ?: snapshot.sessions,
+                snapshot = snapshot.copy(loading = false, sessions = response.value?.entries?.toImmutableList() ?: snapshot.sessions,
                     inactiveSessionTtlDays = response.value?.inactiveTtlDays ?: snapshot.inactiveSessionTtlDays,
                     sessionsRefreshRequired = response.value == null, error = response.error)
                 emit()
@@ -388,7 +390,7 @@ internal class SettingsSecurityController(
             if (reset) blockedCursorInvalid = false
             val joined = (if (reset) page.entries else snapshot.blocked + page.entries).distinctBy { it.isChat to it.id }
             snapshot = snapshot.copy(loading = false, busy = false, blockedLoadingMore = false, error = null,
-                blocked = joined.take(MAX_BLOCKED_ENTRIES), blockedTotal = page.totalCount,
+                blocked = joined.take(MAX_BLOCKED_ENTRIES).toImmutableList(), blockedTotal = page.totalCount,
                 blockedEnd = page.end, blockedLimitReached = !page.end && joined.size >= MAX_BLOCKED_ENTRIES)
         }
         if (blockedDirty && snapshot.section == SettingsSecuritySection.BLOCKED && ownerActive.get()) {

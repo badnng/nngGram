@@ -1,8 +1,9 @@
 package com.badnng.moe.tdlib
 
 import com.badnng.moe.settings.*
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 import org.drinkless.tdlib.TdApi
-import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Session metadata only. GetMe is a TDLib cache read, never a server-side compare-and-swap. */
@@ -126,7 +127,7 @@ internal class OfficialTdSettingsProfileColors(
         if (ids.size > 200 || ids.any { it == 0L }) {
             runCatching { result(SettingsResult(error = SettingsError.INVALID_VALUE)) }; return
         }
-        emojis(immutable(ids.distinct()), active, result)
+        emojis(ids.distinct().toImmutableList(), active, result)
     }
 
     private fun emojis(ids: List<Long>?, active: () -> Boolean,
@@ -157,7 +158,7 @@ internal class OfficialTdSettingsProfileColors(
                     true
                 }
             }
-            op.finish(if (live) SettingsResult(immutable(mapped)) else SettingsResult(error = SettingsError.NOT_READY))
+            op.finish(if (live) SettingsResult(mapped.toImmutableList()) else SettingsResult(error = SettingsError.NOT_READY))
         }
     }
 
@@ -224,8 +225,8 @@ internal class OfficialTdSettingsProfileColors(
             SettingsProfileColorValue(user.accentColorId, user.backgroundCustomEmojiId),
             SettingsProfileColorValue(user.profileAccentColorId, user.profileBackgroundCustomEmojiId),
             user.upgradedGiftColors?.let { SettingsUpgradedGiftColors(it.id, it.modelCustomEmojiId, it.symbolCustomEmojiId,
-                it.lightThemeAccentColor, immutable(it.lightThemeColors?.toList().orEmpty()),
-                it.darkThemeAccentColor, immutable(it.darkThemeColors?.toList().orEmpty())) })
+                it.lightThemeAccentColor, it.lightThemeColors?.toList().orEmpty().toImmutableList(),
+                it.darkThemeAccentColor, it.darkThemeColors?.toList().orEmpty().toImmutableList()) })
         val isRegular = user.type is TdApi.UserTypeRegular
         val changed = self?.let { it.values != values || it.premium != user.isPremium ||
             access != user.haveAccess || regular != isRegular } ?: false
@@ -284,7 +285,7 @@ internal class OfficialTdSettingsProfileColors(
     private fun errorOf(value: TdApi.Object?): SettingsError = if (value == null) SettingsError.NOT_READY else settingsError(value)
     private fun notifySafely(callback: (() -> Unit)?) { if (callback != null) runCatching { callback() } }
 
-    private fun nameCatalog(update: TdApi.UpdateAccentColors): Pair<List<SettingsNameAccentColor>, List<Int>> {
+    private fun nameCatalog(update: TdApi.UpdateAccentColors): Pair<ImmutableList<SettingsNameAccentColor>, ImmutableList<Int>> {
         val native = requireNotNull(update.colors); val ids = requireNotNull(update.availableAccentColorIds)
         require(native.size <= 4096 && ids.size <= 4096)
         val mapped = native.map { color ->
@@ -294,10 +295,10 @@ internal class OfficialTdSettingsProfileColors(
         }
         val keys = mapped.map { it.id }.toSet()
         require(keys.size == mapped.size && ids.distinct().size == ids.size && ids.all { it in 0..6 || it in keys })
-        return immutable(mapped) to immutable(ids.toList())
+        return mapped.toImmutableList() to ids.asIterable().toImmutableList()
     }
 
-    private fun profileCatalog(update: TdApi.UpdateProfileAccentColors): Pair<List<SettingsProfileAccentColor>, List<Int>> {
+    private fun profileCatalog(update: TdApi.UpdateProfileAccentColors): Pair<ImmutableList<SettingsProfileAccentColor>, ImmutableList<Int>> {
         val native = requireNotNull(update.colors); val ids = requireNotNull(update.availableAccentColorIds)
         require(native.size <= 4096 && ids.size <= 4096)
         fun palette(value: TdApi.ProfileAccentColors?): SettingsProfileAccentPalette {
@@ -311,13 +312,11 @@ internal class OfficialTdSettingsProfileColors(
         }
         val keys = mapped.map { it.id }.toSet()
         require(keys.size == mapped.size && ids.distinct().size == ids.size && ids.all { it in keys })
-        return immutable(mapped) to immutable(ids.toList())
+        return mapped.toImmutableList() to ids.asIterable().toImmutableList()
     }
 
-    private fun rgb(values: IntArray?, count: IntRange): List<Int> {
+    private fun rgb(values: IntArray?, count: IntRange): ImmutableList<Int> {
         requireNotNull(values); require(values.size in count && values.all { it in 0..0xffffff })
-        return immutable(values.toList())
+        return values.asIterable().toImmutableList()
     }
-
-    private fun <T> immutable(values: List<T>): List<T> = Collections.unmodifiableList(ArrayList(values))
 }
