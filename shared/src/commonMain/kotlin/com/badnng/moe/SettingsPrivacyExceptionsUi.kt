@@ -1,13 +1,8 @@
 package com.badnng.moe
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +46,15 @@ internal fun SettingsPrivacyDraftEditor(
     snapshot: SettingsSnapshot, actions: SettingsActions, key: PrivacyKey, draft: PrivacyDraft,
     enabled: Boolean, onChange: (PrivacyDraft) -> Unit, onCancel: () -> Unit, onSave: (PrivacyEditorToken) -> Unit,
 ) {
+    val rows = rememberSettingsPrivacyDraftRows(snapshot, actions, key, draft, enabled, onChange, onCancel, onSave)
+    SettingsPageRows { group("privacy-editor", "", rows) }
+}
+
+@Composable
+internal fun rememberSettingsPrivacyDraftRows(
+    snapshot: SettingsSnapshot, actions: SettingsActions, key: PrivacyKey, draft: PrivacyDraft,
+    enabled: Boolean, onChange: (PrivacyDraft) -> Unit, onCancel: () -> Unit, onSave: (PrivacyEditorToken) -> Unit,
+): List<SettingsListRow> {
     val active = LocalSettingsPageActive.current
     var editor by remember(snapshot.token.generation, key) { mutableStateOf<PrivacyEditorToken?>(null) }
     var openingError by remember(snapshot.token.generation, key) { mutableStateOf<SettingsError?>(null) }
@@ -78,52 +82,56 @@ internal fun SettingsPrivacyDraftEditor(
     }
     val conflict = draft.source != snapshot.privacy[key] || snapshot.errors[SettingsSection.PRIVACY] == SettingsError.CONFLICT
     val replacement = draft.replacement(key)
-    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsNote(key.settingsQuestion())
+    val target = choosing
+    val token = editor
+    val pickerRows = if (target != null && token != null) rememberPrivacyPeerPickerRows(snapshot.token, token, actions, target, draft,
+        enabled = enabled && active && !conflict,
+        nextRevision = { ++queryRevision },
+        onCancel = { choosing = null },
+        onDone = { selected, premium -> onChange(currentDraft.withSelection(target, selected, premium)); choosing = null })
+    else emptyList()
+    return buildList {
+        add(settingsPrivacyNote("question", key.settingsQuestion()))
         val choices = if (key == PrivacyKey.FIND_BY_PHONE_NUMBER) listOf(PrivacyBase.EVERYBODY, PrivacyBase.CONTACTS)
             else PrivacyBase.entries
         choices.forEach { base ->
-            SettingsAccountChoice(base.settingsLabel(), draft.base == base, enabled && choosing == null) {
+            add(settingsPrivacyChoice("base:${base.name}", base.settingsLabel(), draft.base == base, enabled && choosing == null) {
                 onChange(draft.copy(base = base, revision = draft.revision + 1))
-            }
+            })
         }
         if (key != PrivacyKey.FIND_BY_PHONE_NUMBER) {
-            if (draft.base != PrivacyBase.EVERYBODY) SettingsRow("始终允许", privacyDraftListSummary(draft, PrivacyExceptionTarget.ALLOW),
-                enabled = enabled && editor != null && choosing == null) { choosing = PrivacyExceptionTarget.ALLOW }
-            if (draft.base != PrivacyBase.NOBODY) SettingsRow("永不允许", privacyDraftListSummary(draft, PrivacyExceptionTarget.DENY),
-                enabled = enabled && editor != null && choosing == null) { choosing = PrivacyExceptionTarget.DENY }
-            SettingsNote("群组例外适用于群组成员。子选择只更新当前草稿，保存本页后才会生效。")
+            if (draft.base != PrivacyBase.EVERYBODY) add(settingsListRow("allow", "始终允许", privacyDraftListSummary(draft, PrivacyExceptionTarget.ALLOW),
+                enabled = enabled && token != null && choosing == null) { choosing = PrivacyExceptionTarget.ALLOW })
+            if (draft.base != PrivacyBase.NOBODY) add(settingsListRow("deny", "永不允许", privacyDraftListSummary(draft, PrivacyExceptionTarget.DENY),
+                enabled = enabled && token != null && choosing == null) { choosing = PrivacyExceptionTarget.DENY })
+            add(settingsPrivacyNote("exceptions", "群组例外适用于群组成员。子选择只更新当前草稿，保存本页后才会生效。"))
         }
-        if (key == PrivacyKey.VOICE_VIDEO_MESSAGES) SettingsNote("此规则仅限 Telegram 高级版账号，打开和保存时都会重新验证资格。")
+        if (key == PrivacyKey.VOICE_VIDEO_MESSAGES) add(settingsPrivacyNote("premium", "此规则仅限 Telegram 高级版账号，打开和保存时都会重新验证资格。"))
         val special = draft.source.rules.any { it.kind in setOf(PrivacyRuleKind.ALLOW_BOTS, PrivacyRuleKind.RESTRICT_BOTS, PrivacyRuleKind.RESTRICT_CONTACTS) }
-        if (special) SettingsNote("当前原生机器人及联系人特殊规则和优先次序会保留。")
+        if (special) add(settingsPrivacyNote("special-rules", "当前原生机器人及联系人特殊规则和优先次序会保留。"))
         openingError?.let { error ->
-            SettingsNote(settingsErrorText(error), error = true)
-            SettingsAction("重新验证编辑资格", enabled = enabled) { retryOpen++ }
+            add(settingsPrivacyNote("open-error", settingsErrorText(error), error = true))
+            add(settingsListAction("retry-open", "重新验证编辑资格", enabled) { retryOpen++ })
         }
-        if (conflict) SettingsNote("原生规则已变化，当前草稿仍保留。请取消本次编辑并重新读取后再修改。", error = true)
-        if (replacement == null) SettingsNote("规则无法安全保存：请检查用户总数不超过 1000、群组总数不超过 20，且允许与禁止名单互斥。", error = true)
-        val target = choosing
-        val token = editor
-        if (target != null && token != null) SettingsPrivacyPeerPicker(snapshot.token, token, actions, target, draft,
-            enabled = enabled && active && !conflict,
-            nextRevision = { ++queryRevision },
-            onCancel = { choosing = null },
-            onDone = { selected, premium -> onChange(currentDraft.withSelection(target, selected, premium)); choosing = null })
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ChatButton("取消", Modifier.weight(1f), enabled = enabled, onClick = onCancel)
-            ChatButton("保存", Modifier.weight(1f), enabled = enabled && active && !conflict && token != null && choosing == null &&
-                replacement != null && replacement != draft.source, primary = true, onClick = { token?.let(onSave) })
-        }
+        if (conflict) add(settingsPrivacyNote("conflict", "原生规则已变化，当前草稿仍保留。请取消本次编辑并重新读取后再修改。", error = true))
+        if (replacement == null) add(settingsPrivacyNote("invalid", "规则无法安全保存：请检查用户总数不超过 1000、群组总数不超过 20，且允许与禁止名单互斥。", error = true))
+        addAll(pickerRows.map { it.copy(key = "picker:${target?.name}:${it.key}") })
+        add(SettingsListRow("actions", card = false) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChatButton("取消", Modifier.weight(1f), enabled = enabled, onClick = onCancel)
+                ChatButton("保存", Modifier.weight(1f), enabled = enabled && active && !conflict && token != null && choosing == null &&
+                    replacement != null && replacement != draft.source, primary = true, onClick = { token?.let(onSave) })
+            }
+        })
     }
 }
 
 @Composable
-private fun SettingsPrivacyPeerPicker(
+private fun rememberPrivacyPeerPickerRows(
     settingsToken: SettingsToken, editor: PrivacyEditorToken, actions: SettingsActions,
     target: PrivacyExceptionTarget, draft: PrivacyDraft, enabled: Boolean, nextRevision: () -> Long,
     onCancel: () -> Unit, onDone: (List<PrivacyPeerId>, Boolean) -> Unit,
-) {
+): List<SettingsListRow> {
     var selected by remember(editor, target, draft.revision) { mutableStateOf(draft.selected(target)) }
     var premium by remember(editor, target, draft.revision) { mutableStateOf(draft.allowPremium) }
     var source by remember(editor, target) { mutableStateOf(PrivacyPeerSource.CONTACTS) }
@@ -181,62 +189,81 @@ private fun SettingsPrivacyPeerPicker(
     val totalUsers = users + otherUsers.count { id -> selected.none { !it.isChat && it.id == id } }
     val totalChats = chats + otherChats.count { id -> selected.none { it.isChat && it.id == id } }
     val valid = totalUsers <= 1000 && totalChats <= 20
-    SettingsGroup(if (target == PrivacyExceptionTarget.ALLOW) "选择允许例外" else "选择禁止例外") {
-        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsNote("当前名单：$users 个用户、$chats 个群组。已选身份可随时移除；不可用身份不会被新结果代替。")
-            listOf(PrivacyPeerSource.CONTACTS to "联系人", PrivacyPeerSource.CHATS to "已知聊天与群组",
-                PrivacyPeerSource.SERVER to "服务端查找已知聊天", PrivacyPeerSource.SELECTED to "当前已选").forEach { (value, label) ->
-                SettingsAccountChoice(label, source == value, enabled && !loading) {
-                    source = value; page = 0; limit = 32; textDirty = false
-                    if (source == PrivacyPeerSource.SERVER && text.text.isBlank()) peers = null
-                }
-            }
-            if (source != PrivacyPeerSource.SELECTED) {
+    val entries = peers?.entries.orEmpty()
+    val selectedIdentities = remember(selected) { selected.toSet() }
+    val peersByIdentity = remember(entries) { entries.associateBy { it.identity } }
+    return buildList {
+        val title = if (target == PrivacyExceptionTarget.ALLOW) "选择允许例外" else "选择禁止例外"
+        add(settingsPrivacyNote("intro", "$title · 当前名单：$users 个用户、$chats 个群组。已选身份可随时移除；不可用身份不会被新结果代替。"))
+        listOf(PrivacyPeerSource.CONTACTS to "联系人", PrivacyPeerSource.CHATS to "已知聊天与群组",
+            PrivacyPeerSource.SERVER to "服务端查找已知聊天", PrivacyPeerSource.SELECTED to "当前已选").forEach { (value, label) ->
+            add(settingsPrivacyChoice("source:${value.name}", label, source == value, enabled && !loading) {
+                source = value; page = 0; limit = 32; textDirty = false
+                if (source == PrivacyPeerSource.SERVER && text.text.isBlank()) peers = null
+            })
+        }
+        if (source != PrivacyPeerSource.SELECTED) {
+            add(SettingsListRow("search-input", card = false) {
                 TextField(text, { text = it; limit = 32; textDirty = true }, label = "搜索姓名或群名", singleLine = true,
                     enabled = enabled, modifier = Modifier.fillMaxWidth())
-                ChatButton("搜索", Modifier.fillMaxWidth(), enabled = enabled && !loading &&
-                    (source != PrivacyPeerSource.SERVER || text.text.isNotBlank())) { limit = 32; textDirty = false; refresh++ }
-            }
-            if (target == PrivacyExceptionTarget.ALLOW && editor.key == PrivacyKey.CHAT_INVITES)
-                SettingsToggle("始终允许高级版用户", premium, enabled) { premium = it }
-            if (loading) SettingsNote("正在读取真实身份…")
-            error?.let { SettingsNote(settingsErrorText(it), error = true)
-                SettingsAction("重试身份读取", enabled = enabled && !loading) { refresh++ } }
-            Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                val entries = peers?.entries.orEmpty()
-                if (source == PrivacyPeerSource.SELECTED) selected.drop(page * 32).take(32).forEach { identity ->
-                    val peer = entries.find { it.identity == identity }
-                    SettingsRow(peer?.title ?: if (identity.isChat) "无法读取的原生群组" else "无法读取的原生用户",
-                        "移除", summary = if (identity.isChat) "群组成员" else "用户", enabled = enabled) {
-                        selected = selected - identity
-                    }
-                } else entries.forEach { peer ->
-                    val checked = peer.identity in selected
-                    val countedOnOtherSide = if (peer.isGroup) peer.identity.id in otherChats else peer.identity.id in otherUsers
-                    SettingsRow(peer.title, if (checked) "已选择" else "选择", summary = if (peer.isGroup) "群组成员" else "用户",
-                        enabled = enabled && (checked || countedOnOtherSide || if (peer.isGroup) totalChats < 20 else totalUsers < 1000)) {
-                        selected = if (checked) selected - peer.identity else selected + peer.identity
-                    }
-                }
-                if (!loading && entries.isEmpty()) SettingsNote(if (source == PrivacyPeerSource.SELECTED) "本页没有可读取的已选身份。" else "没有匹配的可选联系人或群组。")
-            }
-            if (source == PrivacyPeerSource.SELECTED) {
-                if (page > 0) SettingsAction("上一页已选", enabled = enabled && !loading) { page-- }
-                if ((page + 1) * 32 < selected.size) SettingsAction("下一页已选", enabled = enabled && !loading) { page++ }
-            } else if (peers?.mayHaveMore == true && limit < 100) SettingsAction("读取更多候选", enabled = enabled && !loading) {
-                limit = if (limit == 32) 64 else 100; refresh++
-            }
-            if (source != PrivacyPeerSource.SELECTED && peers?.mayHaveMore == true && limit == 100)
-                SettingsNote("最多显示 100 个候选，请输入更具体的姓名或群名继续查找。")
-            if (!valid) SettingsNote("允许和禁止两边合计最多 1000 个用户、20 个群组。", error = true)
+            })
+            add(settingsListAction("search", "搜索", enabled && !loading && (source != PrivacyPeerSource.SERVER || text.text.isNotBlank())) {
+                limit = 32; textDirty = false; refresh++
+            })
+        }
+        if (target == PrivacyExceptionTarget.ALLOW && editor.key == PrivacyKey.CHAT_INVITES)
+            add(settingsListToggle("premium", "始终允许高级版用户", premium, enabled) { premium = it })
+        if (loading) add(settingsPrivacyNote("loading", "正在读取真实身份…"))
+        error?.let {
+            add(settingsPrivacyNote("error", settingsErrorText(it), error = true))
+            add(settingsListAction("retry", "重试身份读取", enabled && !loading) { refresh++ })
+        }
+        if (source == PrivacyPeerSource.SELECTED) selected.drop(page * 32).take(32).forEach { identity ->
+            val peer = peersByIdentity[identity]
+            add(settingsListRow("selected:${identity.isChat}:${identity.id}",
+                peer?.title ?: if (identity.isChat) "无法读取的原生群组" else "无法读取的原生用户",
+                "移除", summary = if (identity.isChat) "群组成员" else "用户", enabled = enabled) {
+                selected = selected - identity
+            })
+        } else entries.forEach { peer ->
+            val identity = peer.identity
+            val checked = identity in selectedIdentities
+            val countedOnOtherSide = if (peer.isGroup) identity.id in otherChats else identity.id in otherUsers
+            add(settingsListRow("candidate:${identity.isChat}:${identity.id}", peer.title, if (checked) "已选择" else "选择",
+                summary = if (peer.isGroup) "群组成员" else "用户",
+                enabled = enabled && (checked || countedOnOtherSide || if (peer.isGroup) totalChats < 20 else totalUsers < 1000)) {
+                selected = if (identity in selected) selected - identity else selected + identity
+            })
+        }
+        if (!loading && entries.isEmpty()) {
+            add(settingsPrivacyNote("empty", if (source == PrivacyPeerSource.SELECTED) "本页没有可读取的已选身份。" else "没有匹配的可选联系人或群组。"))
+        }
+        if (source == PrivacyPeerSource.SELECTED) {
+            if (page > 0) add(settingsListAction("previous", "上一页已选", enabled && !loading) { page-- })
+            if ((page + 1) * 32 < selected.size) add(settingsListAction("next", "下一页已选", enabled && !loading) { page++ })
+        } else if (peers?.mayHaveMore == true && limit < 100) add(settingsListAction("load-more", "读取更多候选", enabled && !loading) {
+            limit = if (limit == 32) 64 else 100; refresh++
+        })
+        if (source != PrivacyPeerSource.SELECTED && peers?.mayHaveMore == true && limit == 100)
+            add(settingsPrivacyNote("limit", "最多显示 100 个候选，请输入更具体的姓名或群名继续查找。"))
+        if (!valid) add(settingsPrivacyNote("invalid", "允许和禁止两边合计最多 1000 个用户、20 个群组。", error = true))
+        add(SettingsListRow("actions", card = false) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ChatButton("取消选择", Modifier.weight(1f), enabled = enabled, onClick = onCancel)
                 ChatButton("保存选择", Modifier.weight(1f), primary = true, enabled = enabled && valid,
                     onClick = { onDone(selected, premium) })
             }
-        }
+        })
     }
 }
+
+internal fun settingsPrivacyNote(key: String, text: String, error: Boolean = false) =
+    SettingsListRow(key, interactive = false) { SettingsNote(text, error = error) }
+
+internal fun settingsPrivacyChoice(key: String, label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) =
+    SettingsListRow(key, interactive = enabled) { SettingsAccountChoice(label, selected, enabled, onClick) }
+
+internal class SettingsPrivacyRows(val rows: SettingsRows.() -> Unit, val overlay: @Composable () -> Unit = {})
 
 private fun privacyDraftListSummary(draft: PrivacyDraft, target: PrivacyExceptionTarget): String {
     val identities = draft.selected(target)

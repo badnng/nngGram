@@ -11,12 +11,10 @@ import com.badnng.moe.settings.LoginEmailSnapshot
 
 /** Optional setup is exposed only by the actual native suggestion, with its own transient form. */
 @Composable
-internal fun SettingsLoginEmailContent(snapshot: LoginEmailSnapshot, actions: LoginEmailActions, active: Boolean) {
-    if (!snapshot.suggestions.optionalPresent || snapshot.mandatory) return
+internal fun rememberSettingsLoginEmailRows(snapshot: LoginEmailSnapshot, actions: LoginEmailActions, active: Boolean): List<SettingsListRow> {
+    if (!snapshot.suggestions.optionalPresent || snapshot.mandatory) return emptyList()
     var opened by rememberSaveable(snapshot.generation, snapshot.suggestions.optionalEpoch) { mutableStateOf(false) }
-    if (opened) {
-        LoginEmailSetupPage(snapshot, actions, LoginEmailEntryKind.OPTIONAL, active = active, onClose = { opened = false })
-    } else SettingsGroup("登录邮箱") {
-        SettingsAction("设置登录邮箱", active) { opened = true }
-    }
+    return if (opened) {
+        rememberLoginEmailSetupRows(snapshot, actions, LoginEmailEntryKind.OPTIONAL, active = active, onClose = { opened = false })
+    } else listOf(settingsListAction("open", "设置登录邮箱", active) { opened = true })
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -345,7 +346,7 @@ private fun CurrentProfilePhotoMedia(opening: CurrentProfilePhotoOpening, item: 
     val scope = rememberCoroutineScope()
     val window = rememberProfileHistoryWindowActivity()
     val activity = remember(window) { ProfileHistoryAnimationActivity(window) }
-    val activityState by activity.state.collectAsState()
+    val activityState by activity.state.collectAsStateWithLifecycle()
     DisposableEffect(activity) {
         val observer = window.observe(activity::inactive, activity::changed)
         onDispose { observer.close(); activity.close() }
@@ -414,7 +415,7 @@ private fun CurrentProfilePhotoMedia(opening: CurrentProfilePhotoOpening, item: 
     }
     val captured = owner
     val gate = output
-    val invalidated = gate?.invalidated?.collectAsState()?.value == true
+    val invalidated = gate?.invalidated?.collectAsStateWithLifecycle()?.value == true
     val shown = file.takeIf { visible && gate?.active() == true && current() }
     val isVideo = use == SettingsCurrentProfilePhotoMediaUse.ANIMATION_PREVIEW
     Box(modifier.onSizeChanged { size = it }, contentAlignment = if (isVideo) Alignment.BottomCenter else Alignment.Center) {

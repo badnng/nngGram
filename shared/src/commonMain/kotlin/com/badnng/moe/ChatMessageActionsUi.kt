@@ -3,6 +3,7 @@ package com.badnng.moe
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -32,7 +33,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.paneTitle
@@ -56,6 +56,7 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.window.WindowDialog
 import kotlin.math.roundToInt
 
@@ -267,7 +268,7 @@ internal fun MessageActionsMenu(
                                         onMore = { reactionPickerExpanded = true; readersExpanded = false }, onSelected = onDismiss,
                                         embedded = true, interactive = acceptsInput)
                                 Box(Modifier.weight(1f, fill = false)) {
-                                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(6.dp),
+                                    Column(Modifier.fillMaxWidth().overScrollVertical().verticalScroll(rememberScrollState()).padding(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                         if (message.outgoing && requestable && message.delivery == MessageDelivery.SENT) {
                                             MessageReadersMenuRow(message.id, snapshot, features, expanded = interactive && readersExpanded,
@@ -398,8 +399,8 @@ internal fun MessageMenuRow(label: String, icon: ImageVector, enabled: Boolean =
     trailing: (@Composable () -> Unit)? = null) {
     val colors = MiuixTheme.colorScheme
     val color = if (enabled) colors.onSurface else colors.disabledOnSurface
-    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).chatSquircleSurface(Color.Transparent, 15.dp)
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 7.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).chatMenuSurface(enabled)
+        .chatMenuClickable(onClick, enabled, Role.Button).padding(horizontal = 10.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(19.dp), tint = color)
         Text(label, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = color, modifier = Modifier.weight(1f))
@@ -443,32 +444,31 @@ internal fun DeleteMessageDialog(
     onDelete: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var revoke by remember(message.id) { mutableStateOf<Boolean?>(null) }
+    var revoke by remember(message.chatId, message.id) { mutableStateOf<Boolean?>(null) }
+    val deleteScopes = remember(actions.canDeleteForSelf, actions.canDeleteForAll) {
+        buildList {
+            if (actions.canDeleteForSelf) add(false to "仅从我的聊天记录中删除")
+            if (actions.canDeleteForAll) add(true to "为所有人删除")
+        }
+    }
+    val scope = revoke?.takeIf { selected -> deleteScopes.any { it.first == selected } }
     WindowDialog(show = true, title = "删除消息", maxWidth = 480.dp,
         onDismissRequest = { if (!pending) onDismiss() }) {
         Column(Modifier.heightIn(max = 500.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            Column(Modifier.weight(1f, fill = false).overScrollVertical().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(messagePreview(message), fontSize = 13.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                Text("选择删除范围", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                if (actions.canDeleteForSelf) ChatButton("仅从我的聊天记录中删除", modifier = Modifier.fillMaxWidth(),
-                    primary = revoke == false, enabled = !pending, onClick = { revoke = false })
-                if (actions.canDeleteForAll) ChatButton("为所有人删除", modifier = Modifier.fillMaxWidth(),
-                    primary = revoke == true, enabled = !pending, onClick = { revoke = true })
-                Text(when (revoke) {
+                ChatSingleChoiceRow("选择删除范围", deleteScopes, scope, onSelect = { revoke = it }, enabled = !pending)
+                Text(when (scope) {
                     false -> "只删除你这里的记录，其他参与者仍能看到这条消息。"
                     true -> "这条消息将从所有参与者的聊天记录中删除。此操作无法撤销。"
                     null -> "Telegram 仅允许显示的删除范围。请选择范围后确认。"
                 }, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 error?.let { ChatErrorText(it) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChatButton("取消", modifier = Modifier.weight(1f), enabled = !pending, onClick = onDismiss)
-                ChatButton(if (pending) "删除中……" else "确认删除", modifier = Modifier.weight(1f), primary = true,
-                    enabled = !pending && revoke?.let { if (it) actions.canDeleteForAll else actions.canDeleteForSelf } == true,
-                    onClick = { revoke?.let(onDelete) })
-            }
+            ChatDialogButtons(confirmLabel = if (pending) "删除中……" else "确认删除", onCancel = onDismiss,
+                onConfirm = { scope?.let(onDelete) }, enabled = !pending, canConfirm = scope != null)
         }
     }
 }
@@ -482,8 +482,8 @@ internal fun ForwardMessageDialog(
     onForward: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var query by remember(message.id) { mutableStateOf(TextFieldValue()) }
-    var selectedChat by remember(message.id) { mutableStateOf<Long?>(null) }
+    var query by remember(message.chatId, message.id) { mutableStateOf(TextFieldValue()) }
+    var selectedChat by remember(message.chatId, message.id) { mutableStateOf<Long?>(null) }
     val eligible = remember(snapshot.knownChats, message.kind) {
         snapshot.knownChats.filter { it.acceptsForward(message.kind) }
     }
@@ -503,22 +503,20 @@ internal fun ForwardMessageDialog(
                     Text("没有符合条件的聊天。可返回聊天列表加载更多聊天后再试。", fontSize = 13.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
-            } else LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            } else LazyColumn(Modifier.weight(1f).fillMaxWidth().overScrollVertical()) {
                 items(filtered, key = { it.id }) { chat ->
                     val chosen = selectedChat == chat.id
                     Text(chat.title.ifBlank { "未命名聊天" }, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
-                            .chatSquircleSurface(if (chosen) MiuixTheme.colorScheme.secondaryContainer else MiuixTheme.colorScheme.surfaceContainer, 15.dp)
-                            .semantics { selected = chosen }.clickable(enabled = !pending) { selectedChat = chat.id }.padding(12.dp))
+                            .chatMenuSurface(!pending, if (chosen) MiuixTheme.colorScheme.secondaryContainer else MiuixTheme.colorScheme.surfaceContainer)
+                            .chatHandCursor(!pending).selectable(chosen, enabled = !pending, role = Role.RadioButton) { selectedChat = chat.id }
+                            .padding(12.dp))
                 }
             }
             destination?.let { Text("转发到：${it.title}", fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             error?.let { ChatErrorText(it) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChatButton("取消", modifier = Modifier.weight(1f), enabled = !pending, onClick = onDismiss)
-                ChatButton(if (pending) "转发中……" else "确认转发", modifier = Modifier.weight(1f), primary = true,
-                    enabled = !pending && destination != null, onClick = { destination?.let { onForward(it.id) } })
-            }
+            ChatDialogButtons(confirmLabel = if (pending) "转发中……" else "确认转发", onCancel = onDismiss,
+                onConfirm = { destination?.let { onForward(it.id) } }, enabled = !pending, canConfirm = destination != null)
         }
     }
 }

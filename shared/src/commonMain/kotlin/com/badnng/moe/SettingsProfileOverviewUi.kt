@@ -1,13 +1,6 @@
 package com.badnng.moe
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -63,7 +56,7 @@ internal fun SettingsProfileHeader(profile: SettingsProfile, avatar: @Composable
         avatar(72.dp)
         Text(label, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(if (profile.userId > 0) "ID: ${profile.userId}" else "ID: 尚未读取",
-            Modifier.chatSquircleSurface(Color.Transparent, 15.dp)
+            Modifier.settingsRowSurface(active && profile.userId > 0)
                 .clickable(enabled = active && profile.userId > 0, role = Role.Button, onClickLabel = "复制账号 ID") {
                     if (latestActive && latestUserId == profile.userId && profile.userId > 0) {
                         copyResult = try { clipboard.setText(AnnotatedString(profile.userId.toString())); "已复制 ID" }
@@ -97,39 +90,25 @@ internal fun SettingsProfileDetailsCard(
     editor: (@Composable () -> Unit)? = null,
     onEdit: () -> Unit,
 ) {
-    // Keep the single outgoing form until its fade/height transition finishes. The owner
-    // gates callbacks as soon as editing closes, including a quick close/reopen reversal.
-    var retainedEditor by remember(profile.userId) { mutableStateOf<(@Composable () -> Unit)?>(null) }
-    SideEffect { if (editor != null) retainedEditor = editor }
-    val editing = editor != null
     SettingsProfileCard("个人资料") {
         Box(Modifier.fillMaxWidth().heightIn(min = 194.dp).testTag("SettingsProfileDetailsCard")) {
             Column(Modifier.fillMaxWidth().padding(start = 18.dp, top = 50.dp, end = 22.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 ProfileValue("手机号码", profile.phoneNumber.let { if (it.isNotBlank() && !it.startsWith('+')) "+$it" else it }
                     .ifBlank { "未提供" })
-                AnimatedContent(
-                    targetState = editing,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.TopStart,
-                    transitionSpec = {
-                        // Finish the outgoing labels before the form fades in, so text
-                        // at different heights never ghosts across the input fields.
-                        (fadeIn(tween(190, delayMillis = 50)) togetherWith
-                            fadeOut(tween(50))).using(
-                            SizeTransform { _, _ -> tween(240, easing = FastOutSlowInEasing) })
-                    },
-                    label = "Profile details editor",
-                ) { showEditor ->
-                    if (showEditor) {
-                        Box(Modifier.fillMaxWidth().workspacePageInput(editing)) {
-                            (editor ?: retainedEditor)?.invoke()
-                        }
-                    } else Column(Modifier.fillMaxWidth().testTag("SettingsProfileSummary"),
-                        verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                        ProfileValue("简介", profile.bio.ifBlank { "未设置" })
-                        ProfileValue("用户名", profile.username.takeIf(String::isNotBlank)?.let { "@$it" } ?: "未设置")
-                    }
+                key(profile.userId) {
+                    SettingsCollapsibleCardContent(
+                        expanded = editor != null,
+                        modifier = Modifier.fillMaxWidth(),
+                        collapsed = {
+                            Column(Modifier.fillMaxWidth().testTag("SettingsProfileSummary"),
+                                verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                                ProfileValue("简介", profile.bio.ifBlank { "未设置" })
+                                ProfileValue("用户名", profile.username.takeIf(String::isNotBlank)?.let { "@$it" } ?: "未设置")
+                            }
+                        },
+                        content = editor,
+                    )
                 }
             }
             Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
@@ -166,7 +145,7 @@ internal fun SettingsProfileAvatarCard(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Box(Modifier.size(112.dp)) {
                     Box(Modifier.matchParentSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
-                        Box(Modifier.size(100.dp).clip(CircleShape).clickable(enabled = canView, role = Role.Button,
+                        Box(Modifier.size(100.dp).clip(CircleShape).chatHandCursor(canView).clickable(enabled = canView, role = Role.Button,
                             onClickLabel = "查看当前头像", onClick = onView).semantics { contentDescription = "查看当前头像" }) {
                             avatar(100.dp)
                         }
@@ -177,13 +156,13 @@ internal fun SettingsProfileAvatarCard(
                 }
                 Column(Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Column(Modifier.fillMaxWidth().chatSquircleSurface(Color.Transparent, 15.dp)
+                    Column(Modifier.fillMaxWidth().settingsRowSurface(canEdit)
                         .clickable(enabled = canEdit, role = Role.Button, onClick = onSticker).padding(vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("创建表情头像", fontSize = 14.sp)
                         Text("使用表情或贴纸", fontSize = 12.sp, color = colors.onSurfaceVariantSummary)
                     }
-                    Text("头像历史", Modifier.chatSquircleSurface(Color.Transparent, 15.dp)
+                    Text("头像历史", Modifier.settingsRowSurface(canEdit)
                         .clickable(enabled = canEdit, role = Role.Button, onClick = onHistory).padding(vertical = 10.dp),
                         fontSize = 13.sp, color = if (canEdit) colors.primary else colors.disabledOnSurface)
                 }
@@ -203,7 +182,7 @@ private fun SettingsProfileCard(title: String, content: @Composable () -> Unit) 
 
 @Composable
 private fun ProfileCardIcon(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(36.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+    Box(Modifier.size(36.dp).clip(CircleShape).chatMenuClickable(onClick, enabled, Role.Button),
         contentAlignment = Alignment.Center) {
         Icon(icon, label, Modifier.size(23.dp), tint = if (enabled) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSurface)
     }
@@ -229,7 +208,7 @@ private fun ProfileCameraButton(enabled: Boolean, onClick: () -> Unit, modifier:
                 drawOutline(outline, brush, alpha = .14f, style = Stroke(3.dp.toPx()))
                 drawOutline(outline, brush, alpha = .85f, style = Stroke(2.dp.toPx()))
             }
-        }.clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = enabled,
+        }.chatHandCursor(enabled).clickable(interactionSource = interaction, indication = LocalIndication.current, enabled = enabled,
             role = Role.Button, onClickLabel = "选择图片或视频头像", onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(ProfileCameraIcon, "选择图片或视频头像", Modifier.size(27.dp),
             tint = if (enabled) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSurface)

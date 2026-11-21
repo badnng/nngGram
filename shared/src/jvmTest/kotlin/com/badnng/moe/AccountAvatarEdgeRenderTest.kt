@@ -109,8 +109,8 @@ class AccountAvatarEdgeRenderTest {
                         AccountAvatarPhotos(snapshot) {
                             Box(Modifier.fillMaxSize().background(backdrop)) {
                                 AccountMenuOverlay(snapshot, ChatFeatureActions(), ConnectionPhase.READY, anchor, viewport,
-                                    false, {}, false, {}, {}, null, {}, {}, {}, {}, progress = progress.floatValue,
-                                    interactive = true, showAvatar = false)
+                                    false, {}, false, {}, {}, null, {}, {}, {}, {},
+                                    interactive = true, showAvatar = false, progressProvider = { progress.floatValue })
                             }
                         }
                     }

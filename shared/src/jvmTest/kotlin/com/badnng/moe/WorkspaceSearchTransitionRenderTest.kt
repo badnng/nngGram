@@ -40,6 +40,18 @@ class WorkspaceSearchTransitionRenderTest {
             val search = scene.settledFrame()
             assertTrue(changed(list, entering) > 50 && changed(entering, search) > 50,
                 "Opening must paint a real intermediate frame before settling.")
+
+            val account = assertNotNull(scene.description("打开账号菜单").singleOrNull(),
+                "The narrow search header must resolve the real account trigger.")
+            scene.click(account)
+            scene.settledFrame()
+            assertTrue(scene.description("搜索消息").isEmpty(), "The open menu must hide the background search editor from access.")
+            val closeAccount = assertNotNull(scene.description("关闭账号菜单").singleOrNull { it.width < 64f },
+                "The avatar itself must remain a usable menu dismiss target.")
+            scene.click(closeAccount)
+            scene.settledFrame()
+            assertTrue(scene.description("搜索消息").isNotEmpty(), "Closing the account menu must restore the existing search.")
+
             scene.click(assertNotNull(scene.description("关闭搜索").firstOrNull()))
             val exiting = scene.settledFrame(1)
             val restored = scene.settledFrame()

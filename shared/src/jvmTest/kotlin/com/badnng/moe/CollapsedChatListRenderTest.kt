@@ -5,7 +5,6 @@ import kotlinx.collections.immutable.persistentListOf
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -34,6 +33,7 @@ class CollapsedChatListRenderTest {
         val preferences = ChatFolderPreferences(placement = FolderTabPlacement.TOP)
         var accountClicks = 0
         var searchClicks = 0
+        var expandClicks = 0
         var selectedList: ChatListRef? = null
         ComposePixelScene(120, 400) {
             val controller = remember { ThemeController(ColorSchemeMode.Dark) }
@@ -46,7 +46,8 @@ class CollapsedChatListRenderTest {
                             AccountAvatarButton(snapshot, ChatFeatureActions(), expanded = false, onBounds = {},
                                 onClick = { accountClicks++ })
                         },
-                        folderTabs = { ChatFolderTopTabs(snapshot, { selectedList = it }, preferences) })
+                        folderTabs = { ChatFolderTopTabs(snapshot, { selectedList = it }, preferences) },
+                        chrome = ChatListCardChrome(onStartChat = {}, onOpenSettings = {}, onToggleCollapsed = { expandClicks++ }))
                 }
             }
         }.use { scene ->
@@ -59,6 +60,9 @@ class CollapsedChatListRenderTest {
             scene.click(search)
             scene.settledFrame()
             assertEquals(1, searchClicks)
+            scene.click(assertNotNull(scene.descriptionBounds("展开聊天栏").singleOrNull()))
+            scene.settledFrame()
+            assertEquals(1, expandClicks)
 
             val firstFolder = assertNotNull(scene.descriptionBounds("全部", Role.Tab).firstOrNull())
             scene.scrollAt(firstFolder.center.x, firstFolder.center.y, deltaY = 2f)
@@ -76,17 +80,16 @@ class CollapsedChatListRenderTest {
         val chat = ChatItem(10, "Synthetic chat", order = 1, unreadCount = 1_000)
         val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, chat.id),
             items = persistentListOf(chat), selected = chat, listEnd = true)
-        var primary = 0
+        val badgeFill = WorkspaceUnreadBadgeContainer.toArgb()
         var selectedChat: Long? = null
         ComposePixelScene(120, 400) {
             val controller = remember { ThemeController(ColorSchemeMode.Dark) }
             CompositionLocalProvider(LocalDesktopChatLayout provides DesktopChatLayout(compact = true)) {
                 MiuixTheme(controller = controller) {
-                    val color = MiuixTheme.colorScheme.primary.toArgb()
-                    SideEffect { primary = color }
                     ChatListPane(snapshot, onSelect = { selectedChat = it }, onRetryLoad = {}, onSelectList = {},
                         onManageFolders = {}, features = ChatFeatureActions(), collapsed = true,
-                        modifier = Modifier.width(72.dp).fillMaxHeight())
+                        modifier = Modifier.width(72.dp).fillMaxHeight(),
+                        chrome = ChatListCardChrome(onStartChat = {}, onOpenSettings = {}))
                 }
             }
         }.use { scene ->
@@ -94,7 +97,7 @@ class CollapsedChatListRenderTest {
             val row = assertNotNull(scene.descriptionBounds(chat.title).firstOrNull())
             val badge = assertNotNull(scene.descriptionBounds("1000 条未读").firstOrNull())
             assertTrue(badge.left >= row.left && badge.right <= row.right && badge.bottom <= row.bottom,
-                "The 999+ badge must fit inside the actual 55dp row at the 72dp pane minimum: $badge vs $row.")
+                "The 999+ badge must fit inside the avatar row at the 72dp pane minimum: $badge vs $row.")
             val fillSamples = listOf(
                 (badge.left + 2).toInt() to badge.center.y.toInt(),
                 (badge.right - 3).toInt() to badge.center.y.toInt(),
@@ -102,7 +105,7 @@ class CollapsedChatListRenderTest {
                 badge.center.x.toInt() to (badge.bottom - 3).toInt(),
             )
             fillSamples.forEach { (x, y) ->
-                assertEquals(primary, frame[x, y], "The selection surface must not clip the badge at ($x, $y).")
+                assertEquals(badgeFill, frame[x, y], "The selection surface must not clip the badge at ($x, $y).")
             }
             scene.click(badge)
             scene.settledFrame()

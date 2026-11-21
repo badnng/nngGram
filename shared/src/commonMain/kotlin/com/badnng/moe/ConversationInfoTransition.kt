@@ -53,7 +53,7 @@ internal fun RowScope.ConversationInfoTransition(
         label = "conversation information",
     ) {
         DisposableEffect(Unit) { onDispose { onWidthChanged(0.dp) } }
-        ConversationInfoContent(visible, Modifier.width(300.dp).fillMaxHeight(), content)
+        ConversationInfoContent(visible, Modifier.width(WorkspaceInformationWidth).fillMaxHeight(), content)
     }
 }
 

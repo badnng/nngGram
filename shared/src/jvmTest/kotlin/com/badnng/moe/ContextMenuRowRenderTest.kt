@@ -80,6 +80,32 @@ class ContextMenuRowRenderTest {
         }
     }
 
+    @Test fun disabledRowsStayStillAndIgnoreClicks() {
+        var clicks = 0
+        ComposePixelScene(260, 120) {
+            val theme = remember { ThemeController(ColorSchemeMode.Dark) }
+            MiuixTheme(controller = theme) {
+                Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surfaceContainer)) {
+                    Column(Modifier.offset(20.dp, 20.dp).width(220.dp)) {
+                        MessageMenuRow("转发消息", MiuixIcons.Regular.Folder, enabled = false, onClick = { clicks++ })
+                        ChatListMenuRow("归档聊天", MiuixIcons.Regular.Folder, false) { clicks++ }
+                    }
+                }
+            }
+        }.use { scene ->
+            val resting = scene.settledFrame()
+            for (y in listOf(38, 72)) {
+                scene.moveTo(200f, y.toFloat())
+                assertEquals(resting[200, y], scene.settledFrame()[200, y])
+                scene.pressAt(200f, y.toFloat())
+                assertEquals(resting[200, y], scene.settledFrame()[200, y])
+                scene.releaseAt(200f, y.toFloat())
+                scene.settledFrame()
+            }
+            assertEquals(0, clicks)
+        }
+    }
+
     private fun distance(first: Int, second: Int): Int = listOf(16, 8, 0).maxOf { shift ->
         abs((first ushr shift and 255) - (second ushr shift and 255))
     }

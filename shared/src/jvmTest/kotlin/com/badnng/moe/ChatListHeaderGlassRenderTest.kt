@@ -18,7 +18,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.chat.ChatItem
@@ -105,7 +104,7 @@ class ChatListHeaderGlassRenderTest {
     }
 
     @Test
-    fun searchAndFolderControlsBlurTheirOwnSourceWhileKeepingSharpTextAndExteriorShadows() {
+    fun folderTabsBlurTheirSourceAndKeepTheirShadowWhileTheSearchCapsuleStaysNeutral() {
         for (density in listOf(1f, 1.25f)) for (dark in listOf(false, true)) {
             var source by mutableStateOf(Color.Green)
             ComposePixelScene((360 * density).roundToInt(), (260 * density).roundToInt()) {
@@ -123,7 +122,7 @@ class ChatListHeaderGlassRenderTest {
                                     }
                                 }
                                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                                    ChatListSearch(TextFieldValue(), {}, Modifier.width(280.dp))
+                                    WorkspaceSearchCapsule({}, Modifier.width(280.dp))
                                     ChatListTab("全部", true) {}
                                     ChatListTab("工作", false) {}
                                 }
@@ -138,16 +137,16 @@ class ChatListHeaderGlassRenderTest {
                     }.singleOrNull())
                     val tabs = scene.semanticsBounds { it.getOrNull(SemanticsProperties.Role) == Role.Tab }
                     assertTrue(tabs.size == 2)
-                    (tabs + search).forEach { control ->
+                    tabs.forEach { control ->
                         val body = ((control.left + 4 * density).roundToInt()..(control.left + 11 * density).roundToInt())
                             .map { x -> frame[x, control.center.y.roundToInt()] }
                         assertTrue(body.maxOf { luminance(it) } - body.minOf { luminance(it) } < 14,
-                            "The search and folder controls must blur the fine source stripes inside their own boundaries.")
+                            "Each folder control must blur the fine source stripes inside its own boundary.")
                         val near = frame[control.center.x.roundToInt(), (control.bottom + 3 * density).roundToInt()]
                         val far = frame[control.center.x.roundToInt(), (control.bottom + 11 * density).roundToInt()]
                         val unshadowed = frame[control.center.x.roundToInt(), (control.bottom + 15 * density).roundToInt()]
                         assertTrue(distance(near, unshadowed) >= 3,
-                            "The actual search/tab control must cast a visible soft shadow below its body: $density/$dark/$control")
+                            "The actual tab must cast a visible soft shadow below its body: $density/$dark/$control")
                         assertTrue(distance(far, unshadowed) <= 2,
                             "The downward shadow must fade inside the reserved exterior space.")
                     }
@@ -159,21 +158,35 @@ class ChatListHeaderGlassRenderTest {
                     }
                     assertTrue(textPixels.maxOrNull()!! - textPixels.minOrNull()!! > 60,
                         "Only the background is blurred; the real control text must retain sharp contrast.")
+                    val searchText = assertNotNull(scene.unmergedSemanticsBounds {
+                        it.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text.startsWith("搜索（") }
+                    }.singleOrNull())
+                    assertTrue(searchText.left > search.left && searchText.right < search.right,
+                        "The actual shortcut caption must fit inside the opaque search capsule.")
+                    val caption = (searchText.top.roundToInt() until searchText.bottom.roundToInt()).flatMap { y ->
+                        (searchText.left.roundToInt() until searchText.right.roundToInt()).map { x -> luminance(frame[x, y]) }
+                    }
+                    assertTrue(caption.max() - caption.min() > 60,
+                        "The actual shortcut caption must retain sharp foreground contrast.")
                 }
                 val before = scene.settledFrame()
                 verify(before)
                 source = Color.Magenta
                 val after = scene.settledFrame()
                 verify(after)
-                scene.semanticsBounds {
-                    it.getOrNull(SemanticsProperties.Role) == Role.Tab ||
-                        "搜索当前聊天列表" in it.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
-                }.forEach { control ->
+                scene.semanticsBounds { it.getOrNull(SemanticsProperties.Role) == Role.Tab }.forEach { control ->
                     val x = (control.left + 6 * density).roundToInt()
                     val y = control.center.y.roundToInt()
                     assertTrue(distance(before[x, y], after[x, y]) > 10,
-                        "Every search/folder body must react to a changed source rather than keeping a flat static fill.")
+                        "Every folder body must react to a changed source.")
                 }
+                val search = assertNotNull(scene.semanticsBounds {
+                    "搜索当前聊天列表" in it.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+                }.singleOrNull())
+                val searchX = (search.left + 8 * density).roundToInt()
+                val searchY = search.center.y.roundToInt()
+                assertTrue(distance(before[searchX, searchY], after[searchX, searchY]) <= 1,
+                    "The opaque search capsule must keep its neutral fill as the sampled list changes.")
             }
         }
     }
@@ -196,7 +209,8 @@ class ChatListHeaderGlassRenderTest {
                     CompositionLocalProvider(LocalDensity provides Density(density),
                         LocalDesktopChatLayout provides DesktopChatLayout(compact = true, showRail = true)) {
                         MiuixTheme(colors = colors) {
-                            ChatListPane(snapshot, {}, {}, {}, {}, features = ChatFeatureActions(), modifier = Modifier.fillMaxSize())
+                            ChatListPane(snapshot, {}, {}, {}, {}, features = ChatFeatureActions(), modifier = Modifier.fillMaxSize(),
+                                chrome = ChatListCardChrome(onStartChat = {}, onOpenSettings = {}, showInlineFolders = true))
                         }
                     }
                 }.use { scene ->
@@ -225,7 +239,8 @@ class ChatListHeaderGlassRenderTest {
                     }
                     assertTrue(sourceDecoded, "The real checkerboard avatar must finish decoding before the blur measurement.")
                     val selectedTab = assertNotNull(scene.semanticsBounds {
-                        it.getOrNull(SemanticsProperties.Role) == Role.Tab && it.getOrNull(SemanticsProperties.Selected) == true
+                        it.getOrNull(SemanticsProperties.Role) == Role.Tab && it.getOrNull(SemanticsProperties.Selected) == true &&
+                            it.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == "全部" }
                     }.singleOrNull())
                     fun bodyLuminance(pixels: ComposePixelFrame): Double {
                         val samples = mutableListOf<Int>()
@@ -260,12 +275,16 @@ class ChatListHeaderGlassRenderTest {
                     val search = assertNotNull(scene.semanticsBounds {
                         "搜索当前聊天列表" in it.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
                     }.singleOrNull())
+                    val searchText = assertNotNull(scene.unmergedSemanticsBounds {
+                        it.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text.startsWith("搜索（") }
+                    }.singleOrNull())
                     val iconPixels = mutableListOf<Int>()
                     for (y in ((search.center.y - 8 * density).roundToInt())..((search.center.y + 8 * density).roundToInt()))
-                        for (x in ((search.left + 16 * density).roundToInt())..((search.left + 32 * density).roundToInt()))
+                        for (x in ((searchText.left - 24 * density).roundToInt())..((searchText.left - 8 * density).roundToInt()))
                             iconPixels += luminance(frame[x, y])
-                    assertTrue(iconPixels.maxOrNull()!! - iconPixels.minOrNull()!! >= 100,
-                        "The actual search icon must retain a clear foreground contrast over the scrolled source.")
+                    val iconContrast = iconPixels.max() - iconPixels.min()
+                    assertTrue(iconContrast >= 100,
+                        "The actual search icon must retain clear foreground contrast over the scrolled source: $iconContrast at ${density}x.")
                 }
             } finally { Files.deleteIfExists(path) }
         }

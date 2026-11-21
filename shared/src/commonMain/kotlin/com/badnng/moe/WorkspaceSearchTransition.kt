@@ -1,7 +1,6 @@
 package com.badnng.moe
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -23,6 +22,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.IntOffset
+import top.yukonga.miuix.kmp.anim.folmeSpring
 
 /** Keep the search field and back action mounted through their real exit frames. */
 @Composable
@@ -30,8 +31,10 @@ internal fun WorkspaceSearchTransition(open: Boolean, modifier: Modifier = Modif
     content: @Composable (search: Boolean, interactive: Boolean) -> Unit) {
     AnimatedContent(open, modifier, label = "workspace search and back", transitionSpec = {
         val direction = if (targetState) 1 else -1
-        (fadeIn(tween(180)) + slideInHorizontally(tween(240)) { direction * it / 8 }) togetherWith
-            (fadeOut(tween(160)) + slideOutHorizontally(tween(240)) { -direction * it / 8 })
+        val move = folmeSpring(damping = 0.95f, response = 0.24f, visibilityThreshold = IntOffset(1, 1))
+        val fade = folmeSpring(damping = 1f, response = 0.20f, visibilityThreshold = 0.01f)
+        (fadeIn(fade) + slideInHorizontally(move) { direction * it / 8 }) togetherWith
+            (fadeOut(fade) + slideOutHorizontally(move) { -direction * it / 8 })
     }) { search ->
         val interactive = search == open
         val focus = LocalFocusManager.current

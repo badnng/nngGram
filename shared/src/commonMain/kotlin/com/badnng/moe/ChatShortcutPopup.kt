@@ -102,7 +102,8 @@ internal fun Modifier.chatShortcutAnimatedSurface(
                 observer?.invoke(Rect(topLeft, bottomRight))
             }
         }
-    }.chatGlassSurface(15.dp, shadow = false, tintAlpha = surfaceOpacity)
+    // The revealed outline above already masks both the glass and its contents.
+    }.chatGlassSurface(15.dp, shadow = false, tintAlpha = surfaceOpacity, clipContent = false)
 }
 
 /** A button-anchored Miuix reveal with a single glass body and room for its bottom shadow. */

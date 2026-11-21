@@ -85,8 +85,9 @@ class SettingsGlobalCacheOwnershipUiTest {
                     assertTrue(confirm.enabled)
                     val cancel = scene.visibleControl("取消", f)
                     assertTrue(cancel.enabled)
-                    assertTrue(f.state.scroll.getValue(SettingsDestination.ADVANCED).value > 0,
-                        "The actual detail scroller must reach the confirmation's final actions.")
+                    val detail = f.state.listScroll.getValue(SettingsDestination.ADVANCED)
+                    assertTrue(detail.firstVisibleItemIndex > 0 || detail.firstVisibleItemScrollOffset > 0,
+                        "Pointer scrolling must reach the cache actions in the actual detail list.")
                     scene.settledFrame().save("confirm-${width}x$height-$mode-$density", f)
                     scene.clickControl("取消", f, visit = visit); scene.settledFrame()
                     assertTrue(f.clears.isEmpty(), "Cancel never submits a native clear.")
@@ -103,7 +104,7 @@ class SettingsGlobalCacheOwnershipUiTest {
                     scene.revealText("上次缓存清理未完成", f)
                     val refresh = scene.revealControl("刷新缓存统计", f)
                     assertTrue(refresh.enabled)
-                    val disabledClear = scene.visibleControl("清理所选缓存", f)
+                    val disabledClear = scene.revealControl("清理所选缓存", f)
                     assertFalse(disabledClear.enabled, "A fresh statistics read is required before another clear.")
                     scene.clickControl("清理所选缓存", f, enabled = false, visit = visit); scene.settledFrame()
                     assertTrue(f.clears.isEmpty())
@@ -121,7 +122,7 @@ class SettingsGlobalCacheOwnershipUiTest {
                     scene.revealText("上次缓存清理未完成", f)
                     scene.settledFrame().save("needs-fresh-${width}x$height-$mode-$density", f)
                     assertTrue(scene.revealControl("刷新缓存统计", f).enabled)
-                    assertFalse(scene.visibleControl("清理所选缓存", f).enabled,
+                    assertFalse(scene.revealControl("清理所选缓存", f).enabled,
                         "The synthetic native failure must require another successful statistics read.")
                 }
                 assertEquals(1, f.opens.single().closes.get())
@@ -184,6 +185,7 @@ class SettingsGlobalCacheOwnershipUiTest {
                     val visit = f.opens.single()
                     assertEquals(ToggleableState.On, scene.revealControl(PHOTO, f).toggleState)
                     assertEquals(ToggleableState.On, scene.revealControl(VIDEO, f).toggleState)
+                    scene.revealText(SECRET, f)
                     assertTrue(scene.byLabel(SECRET).isEmpty(), "The native non-removable category has no toggle.")
                     scene.showSummary(f, "5.0 MB", "6.0 MB", "5 个文件 · 约 83.3%", 5f / 6f)
                     scene.settledFrame().save("all-${width}x$height-$mode-$density", f, "cache-visual")
@@ -467,6 +469,7 @@ class SettingsGlobalCacheOwnershipUiTest {
             val scene = sceneField.get(this) as ImageComposeScene
             result = buildList {
                 fun visit(node: SemanticsNode) {
+                    if (!node.layoutInfo.isPlaced) return
                     if (predicate(node.config)) {
                         val position = node.positionInRoot
                         val size = node.size
@@ -558,6 +561,7 @@ class SettingsGlobalCacheOwnershipUiTest {
     private fun ComposePixelScene.reveal(f: Fixture, header: Boolean = true, candidates: () -> List<Control>): Control {
         val minimum = if (header) 64f * f.density else 0f
         val bottom = f.height * f.density
+        val list = if (header) f.state.listScroll.getValue(SettingsDestination.ADVANCED) else f.state.categoryScroll
         var direction = 1; var step = 7f * f.density; var previous = 0
         repeat(220) {
             candidates().firstOrNull { fullyVisible(it, f, minimum) }?.let {
@@ -565,14 +569,10 @@ class SettingsGlobalCacheOwnershipUiTest {
                 return it
             }
             val target = candidates().firstOrNull { it.full.width > 0 && it.full.height > 0 }
-            var position = 0f; var maximum = 0f
-            semanticsBounds { config -> config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.let {
-                position = it.value(); maximum = it.maxValue()
-            }; config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null }
             direction = if (target != null) when {
                 target.full.top < minimum || target.clipped.top > target.full.top + .75f -> -1
                 else -> 1
-            } else if (position <= .5f) 1 else if (position >= maximum - .5f) -1 else direction
+            } else if (!list.canScrollBackward) 1 else if (!list.canScrollForward) -1 else direction
             if (previous != 0 && previous != direction) step = (step / 2).coerceAtLeast(.02f)
             previous = direction
             val x = if (header && f.width >= 760) f.width * f.density * .78f else f.width * f.density / 2f

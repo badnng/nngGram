@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -58,7 +60,9 @@ internal fun SettingsProfilePage(
 ) {
     val pageActive = LocalSettingsPageActive.current
     val profile = snapshot.profile ?: run {
-        if (SettingsSection.PROFILE !in snapshot.loading) SettingsNote("个人资料尚未读取。")
+        SettingsPageRows {
+            if (SettingsSection.PROFILE !in snapshot.loading) item("profile:unavailable") { SettingsNote("个人资料尚未读取。") }
+        }
         return
     }
     val generation = snapshot.token.generation
@@ -119,106 +123,111 @@ internal fun SettingsProfilePage(
         if (editing && enabled) saveState.next(snapshot)?.let { actions.saveProfile(snapshot.token, it) }
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        val avatar: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { size ->
-            val label = listOf(profile.firstName, profile.lastName).filter(String::isNotBlank).joinToString(" ")
-            profile.avatar?.let { avatar ->
-                RemoteMedia(MessageMedia(avatar), chatSnapshot, features, visible = pageActive && snapshot.enabled,
-                    animate = false, compact = true, modifier = Modifier.size(size).clip(CircleShape),
-                    cornerRadius = 0.dp, retainWhenInactive = true, contentScale = ContentScale.Crop, highQuality = true,
-                    placeholder = { IdentityAvatarPlaceholder(profile.userId, label, size) })
-            } ?: IdentityAvatarPlaceholder(profile.userId, label, size)
-        }
-        SettingsProfileHeader(profile, avatar)
-        val profileEditorOwner = editorRevision
-        val profileEditor: @Composable () -> Unit = {
-            val owner = profileEditorOwner
-            val hint = remember(snapshot.token, profile.userId, profile.username, owner) {
-                SettingsUsernameAvailabilityUiState(snapshot.token, profile.userId, profile.username,
-                    username.text, usernameContentRevision)
-            }
-            val inputCurrent = hint.captureInputLease()
-            fun interactive() = editing && editorRevision == owner && latestEditing &&
-                latestEditorRevision == owner && latestProfileEnabled && inputCurrent()
-            val fieldsEnabled = enabled && latestEditing && latestEditorRevision == owner
-            val changeFirstName: (TextFieldValue) -> Unit = { next ->
-                if (interactive()) { if (next.text != firstName.text) ++formRevision; firstName = next }
-            }
-            val changeLastName: (TextFieldValue) -> Unit = { next ->
-                if (interactive()) { if (next.text != lastName.text) ++formRevision; lastName = next }
-            }
-            val changeBio: (TextFieldValue) -> Unit = { next ->
-                if (interactive()) { if (next.text != bio.text) ++formRevision; bio = next }
-            }
-            val changeUsername: (TextFieldValue) -> Unit = { next ->
-                if (interactive()) {
-                    if (next.text != username.text) {
-                        hint.changeText(next.text); ++usernameContentRevision; ++formRevision
-                    }
-                    username = next
-                }
-            }
-            val cancelForm: () -> Unit = {
-                if (interactive() && !saveState.pending) {
-                    hint.close(); editing = false; ++editorRevision; ++formRevision; saveState.cancel()
-                }
-            }
-            val saveForm: () -> Unit = { if (interactive()) submit() }
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                TextField(firstName, changeFirstName, label = "名字", singleLine = true, enabled = fieldsEnabled,
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "名字编辑框" })
-                TextField(lastName, changeLastName, label = "姓氏（可选）", singleLine = true, enabled = fieldsEnabled,
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "姓氏编辑框" })
-                val namesValid = firstName.text.isNotBlank() && firstName.text.settingsCharacterCount() <= 64 &&
-                    lastName.text.settingsCharacterCount() <= 64 &&
-                    (firstName.text + lastName.text).none { it == '\n' || it == '\r' }
-                if (!namesValid) SettingsNote("名字不能为空，名字和姓氏各不超过 64 个字符。", error = true)
-                TextField(bio, changeBio, label = "简介", singleLine = true, enabled = fieldsEnabled,
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "简介编辑框" })
-                val length = bio.text.settingsCharacterCount()
-                val maximum = profile.bioLengthMax
-                if (maximum == null) SettingsNote("简介长度限制尚未读取，请刷新后保存简介。")
-                else SettingsNote("$length/$maximum", error = length > maximum)
-                if (bio.text.any { it == '\n' || it == '\r' }) SettingsNote("简介不能包含换行。", error = true)
-                TextField(username, changeUsername, label = "用户名", singleLine = true, enabled = fieldsEnabled,
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "用户名编辑框" })
-                val candidate = settingsUsernameCandidate(username.text)
-                SettingsNote("使用 5–32 位英文字母、数字和下划线，以字母开头，无需填写 @。留空可移除用户名。",
-                    error = !validSettingsUsernameCandidate(candidate))
-                SettingsUsernameAvailabilityUi(hint, username.text,
-                    pageActive && snapshot.enabled && latestEditing && latestEditorRevision == owner, actions)
-                when {
-                    saveState.interrupted ->
-                        SettingsNote("保存结果尚未确认，请刷新个人资料后检查。你的编辑仍保留。", error = true)
-                    saveState.awaiting && SettingsSection.PROFILE !in snapshot.saving &&
-                        snapshot.errors[SettingsSection.PROFILE] != null ->
-                        SettingsNote("保存结果尚未确认，请刷新个人资料后继续。你的编辑仍保留。", error = true)
-                    saveState.pending -> SettingsNote(if (saveState.acceptedCount > 0) "部分更改已保存，正在保存其余更改……" else "正在保存更改……")
-                    saveState.failed -> SettingsNote(if (saveState.acceptedCount > 0)
-                        "部分更改已保存，其余更改未保存。请检查后重试。" else "更改未保存，请检查后重试。", error = true)
-                }
-                val changes = settingsProfileFormEdits(profile, firstName.text, lastName.text, bio.text, username.text)
-                ProfileEditorActions(fieldsEnabled, !saveState.pending && validForm() && changes.isNotEmpty(),
-                    canCancel = !saveState.pending,
-                    onCancel = cancelForm, onSave = saveForm)
-                val observer = LocalSettingsUsernameEditorUiProbe.current
-                val payload = if (observer != null) SettingsUsernameEditorUiProbe(hint, username, usernameContentRevision,
-                    changeUsername, saveForm, cancelForm) else null
-                SideEffect { if (payload != null && latestEditing && latestEditorRevision == owner) observer?.invoke(payload) }
-            }
-        }
-        SettingsProfileExtrasContent(snapshot.token, profile.userId, snapshot.profileExtras, actions.profileExtras, enabled,
-            readEnabled = pageActive, avatar = avatar,
-            overview = { avatarCard ->
-                SettingsProfileCards(details = {
-                    SettingsProfileDetailsCard(profile, enabled, editor = profileEditor.takeIf { editing }) {
-                        if (latestProfileEnabled) begin()
-                    }
-                }, avatar = avatarCard)
-            })
-        SettingsProfileColorsControls(snapshot.token, profile, snapshot.profileColors, actions.profileColors,
-            active = pageActive && snapshot.enabled)
+    val avatar: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { size ->
+        val label = listOf(profile.firstName, profile.lastName).filter(String::isNotBlank).joinToString(" ")
+        profile.avatar?.let { avatar ->
+            RemoteMedia(MessageMedia(avatar), chatSnapshot, features, visible = pageActive && snapshot.enabled,
+                animate = false, compact = true, modifier = Modifier.size(size).clip(CircleShape),
+                cornerRadius = 0.dp, retainWhenInactive = true, contentScale = ContentScale.Crop, highQuality = true,
+                placeholder = { IdentityAvatarPlaceholder(profile.userId, label, size) })
+        } ?: IdentityAvatarPlaceholder(profile.userId, label, size)
     }
+    val profileEditorOwner = editorRevision
+    val profileEditor: @Composable () -> Unit = {
+        val owner = profileEditorOwner
+        val hint = remember(snapshot.token, profile.userId, profile.username, owner) {
+            SettingsUsernameAvailabilityUiState(snapshot.token, profile.userId, profile.username,
+                username.text, usernameContentRevision)
+        }
+        val inputCurrent = hint.captureInputLease()
+        fun interactive() = editing && editorRevision == owner && latestEditing &&
+            latestEditorRevision == owner && latestProfileEnabled && inputCurrent()
+        val fieldsEnabled = enabled && latestEditing && latestEditorRevision == owner
+        val changeFirstName: (TextFieldValue) -> Unit = { next ->
+            if (interactive()) { if (next.text != firstName.text) ++formRevision; firstName = next }
+        }
+        val changeLastName: (TextFieldValue) -> Unit = { next ->
+            if (interactive()) { if (next.text != lastName.text) ++formRevision; lastName = next }
+        }
+        val changeBio: (TextFieldValue) -> Unit = { next ->
+            if (interactive()) { if (next.text != bio.text) ++formRevision; bio = next }
+        }
+        val changeUsername: (TextFieldValue) -> Unit = { next ->
+            if (interactive()) {
+                if (next.text != username.text) {
+                    hint.changeText(next.text); ++usernameContentRevision; ++formRevision
+                }
+                username = next
+            }
+        }
+        val cancelForm: () -> Unit = {
+            if (interactive() && !saveState.pending) {
+                hint.close(); editing = false; ++editorRevision; ++formRevision; saveState.cancel()
+            }
+        }
+        val saveForm: () -> Unit = { if (interactive()) submit() }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextField(firstName, changeFirstName, label = "名字", singleLine = true, enabled = fieldsEnabled,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "名字编辑框" })
+            TextField(lastName, changeLastName, label = "姓氏（可选）", singleLine = true, enabled = fieldsEnabled,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "姓氏编辑框" })
+            val namesValid = firstName.text.isNotBlank() && firstName.text.settingsCharacterCount() <= 64 &&
+                lastName.text.settingsCharacterCount() <= 64 &&
+                (firstName.text + lastName.text).none { it == '\n' || it == '\r' }
+            if (!namesValid) SettingsNote("名字不能为空，名字和姓氏各不超过 64 个字符。", error = true)
+            TextField(bio, changeBio, label = "简介", singleLine = true, enabled = fieldsEnabled,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "简介编辑框" })
+            val length = bio.text.settingsCharacterCount()
+            val maximum = profile.bioLengthMax
+            if (maximum == null) SettingsNote("简介长度限制尚未读取，请刷新后保存简介。")
+            else SettingsNote("$length/$maximum", error = length > maximum)
+            if (bio.text.any { it == '\n' || it == '\r' }) SettingsNote("简介不能包含换行。", error = true)
+            TextField(username, changeUsername, label = "用户名", singleLine = true, enabled = fieldsEnabled,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "用户名编辑框" })
+            val candidate = settingsUsernameCandidate(username.text)
+            SettingsNote("使用 5–32 位英文字母、数字和下划线，以字母开头，无需填写 @。留空可移除用户名。",
+                error = !validSettingsUsernameCandidate(candidate))
+            SettingsUsernameAvailabilityUi(hint, username.text,
+                pageActive && snapshot.enabled && latestEditing && latestEditorRevision == owner, actions)
+            when {
+                saveState.interrupted ->
+                    SettingsNote("保存结果尚未确认，请刷新个人资料后检查。你的编辑仍保留。", error = true)
+                saveState.awaiting && SettingsSection.PROFILE !in snapshot.saving &&
+                    snapshot.errors[SettingsSection.PROFILE] != null ->
+                    SettingsNote("保存结果尚未确认，请刷新个人资料后继续。你的编辑仍保留。", error = true)
+                saveState.pending -> SettingsNote(if (saveState.acceptedCount > 0) "部分更改已保存，正在保存其余更改……" else "正在保存更改……")
+                saveState.failed -> SettingsNote(if (saveState.acceptedCount > 0)
+                    "部分更改已保存，其余更改未保存。请检查后重试。" else "更改未保存，请检查后重试。", error = true)
+            }
+            val changes = settingsProfileFormEdits(profile, firstName.text, lastName.text, bio.text, username.text)
+            ProfileEditorActions(fieldsEnabled, !saveState.pending && validForm() && changes.isNotEmpty(),
+                canCancel = !saveState.pending,
+                onCancel = cancelForm, onSave = saveForm)
+            val observer = LocalSettingsUsernameEditorUiProbe.current
+            val payload = if (observer != null) SettingsUsernameEditorUiProbe(hint, username, usernameContentRevision,
+                changeUsername, saveForm, cancelForm) else null
+            SideEffect { if (payload != null && latestEditing && latestEditorRevision == owner) observer?.invoke(payload) }
+        }
+    }
+    val details: @Composable () -> Unit = {
+        SettingsProfileDetailsCard(profile, enabled, editor = profileEditor.takeIf { editing }) {
+            if (latestProfileEnabled) begin()
+        }
+    }
+    val profileColors = settingsProfileColorRows(snapshot.token, profile, snapshot.profileColors, actions.profileColors,
+        active = pageActive && snapshot.enabled)
+    val viewport = LocalSettingsDetailViewportSize.current
+    val density = LocalDensity.current
+    val stackCards = viewport != null && with(density) { viewport.width.toDp() } < 644.dp
+    SettingsProfileExtrasContent(snapshot.token, profile.userId, snapshot.profileExtras, actions.profileExtras, enabled,
+        readEnabled = pageActive, avatar = avatar,
+        header = { SettingsProfileHeader(profile, avatar) },
+        overview = { rows, avatarCard ->
+            if (stackCards) {
+                rows.item("profile-details", content = details)
+                rows.item("profile-avatar", content = avatarCard)
+            } else rows.item("profile-overview") { SettingsProfileCards(details, avatarCard) }
+        }, tail = profileColors)
 }
 
 @Composable
@@ -239,38 +248,27 @@ internal fun SettingsNotificationsPage(snapshot: SettingsSnapshot, actions: Sett
     val latestActive = rememberUpdatedState(pageActive)
     var soundScope by remember(snapshot.token) { mutableStateOf<NotificationScope?>(null) }
     SettingsReactionNotificationsHost(snapshot.token, snapshot.reactionNotifications, actions.reactionNotifications,
-        active = pageActive && snapshot.enabled) { reactionEntry ->
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            SettingsNotificationExceptionControls(snapshot.token, snapshot.notificationExceptions, actions.notificationExceptions,
-                active = LocalSettingsPageActive.current && snapshot.enabled,
-                soundSnapshot = snapshot.savedNotificationSounds, soundActions = actions.savedNotificationSounds)
-            if (!snapshot.notificationExceptions.opened) {
-                NotificationScope.entries.forEach { scope ->
-                    val value = snapshot.notifications[scope]
-                    SettingsGroup(scope.settingsLabel()) {
-                        if (value == null) SettingsRow("通知设置尚未读取")
-                        else {
-                            var audibleSound by rememberSaveable(snapshot.token.generation, scope.name) {
-                                mutableStateOf(value.soundId.takeIf { it != 0L } ?: -1L)
-                            }
-                            LaunchedEffect(value.soundId) { if (value.soundId != 0L) audibleSound = value.soundId }
-                            SettingsToggle("显示通知", value.enabled, enabled) { checked ->
-                                actions.saveNotifications(snapshot.token, scope, value.copy(muteFor = if (checked) 0 else Int.MAX_VALUE))
-                            }
-                            SettingsToggle("消息预览", value.showPreview, enabled && value.enabled) { checked ->
-                                actions.saveNotifications(snapshot.token, scope, value.copy(showPreview = checked))
-                            }
-                            SettingsToggle("声音", value.soundEnabled, enabled && value.enabled) { checked ->
-                                actions.saveNotifications(snapshot.token, scope, value.copy(soundId = if (checked) audibleSound else 0L))
-                            }
-                            SettingsAction("选择${scope.settingsLabel()}提示音", enabled = enabled && value.enabled) { soundScope = scope }
-                        }
-                    }
+        active = pageActive && snapshot.enabled) { reactionRows ->
+        val exceptionRows = settingsNotificationExceptionRows(snapshot.token, snapshot.notificationExceptions,
+            actions.notificationExceptions, active = pageActive && snapshot.enabled,
+            soundSnapshot = snapshot.savedNotificationSounds, soundActions = actions.savedNotificationSounds)
+        val exceptionsOpen = snapshot.notificationExceptions.opened
+        val scopes = if (exceptionsOpen) emptyList() else NotificationScope.entries.map { scope ->
+            key(scope) { scope to settingsNotificationScopeRows(snapshot, actions, scope, enabled) { soundScope = scope } }
+        }
+        val contactRows = if (exceptionsOpen) emptyList() else
+            settingsContactSignupRows(snapshot.token, snapshot.contactSignup, actions.contactSignup)
+        val deviceRows = if (exceptionsOpen) null else settingsDeviceNotificationRows(actions = actions.deviceNotifications)
+        SettingsPageRows {
+            exceptionRows()
+            if (!exceptionsOpen) {
+                scopes.forEach { (scope, rows) -> group("notifications:scope:${scope.name}", scope.settingsLabel(), rows) }
+                reactionRows()
+                item("notifications:scope-info") {
+                    SettingsNote("这些设置适用于账号中的私聊、群组和频道。每个聊天的单独通知设置会保留。")
                 }
-                reactionEntry()
-                SettingsNote("这些设置适用于账号中的私聊、群组和频道。每个聊天的单独通知设置会保留。")
-                SettingsContactSignupControls(snapshot.token, snapshot.contactSignup, actions.contactSignup)
-                SettingsDeviceNotificationsContent(actions = actions.deviceNotifications)
+                group("notifications:contact-signup", "联系人加入提醒", contactRows)
+                deviceRows?.invoke(this)
             }
         }
         val selectedScope = soundScope
@@ -292,10 +290,38 @@ internal fun SettingsNotificationsPage(snapshot: SettingsSnapshot, actions: Sett
 }
 
 @Composable
+private fun settingsNotificationScopeRows(snapshot: SettingsSnapshot, actions: SettingsActions, scope: NotificationScope,
+    enabled: Boolean, onChooseSound: () -> Unit): List<SettingsListRow> {
+    val value = snapshot.notifications[scope] ?: return listOf(settingsListRow("unavailable", "通知设置尚未读取"))
+    var audibleSound by rememberSaveable(snapshot.token.generation, scope.name) {
+        mutableStateOf(value.soundId.takeIf { it != 0L } ?: -1L)
+    }
+    LaunchedEffect(value.soundId) { if (value.soundId != 0L) audibleSound = value.soundId }
+    val controlsEnabled = enabled && value.enabled
+    return listOf(
+        settingsListToggle("enabled", "显示通知", value.enabled, enabled) { checked ->
+            actions.saveNotifications(snapshot.token, scope, value.copy(muteFor = if (checked) 0 else Int.MAX_VALUE))
+        },
+        settingsListToggle("preview", "消息预览", value.showPreview, controlsEnabled) { checked ->
+            actions.saveNotifications(snapshot.token, scope, value.copy(showPreview = checked))
+        },
+        settingsListToggle("sound", "声音", value.soundEnabled, controlsEnabled) { checked ->
+            actions.saveNotifications(snapshot.token, scope, value.copy(soundId = if (checked) audibleSound else 0L))
+        },
+        settingsListAction("choose-sound", "选择${scope.settingsLabel()}提示音", controlsEnabled, onChooseSound),
+    )
+}
+
+internal fun notificationNoteRow(key: String, text: String, error: Boolean = false) =
+    SettingsListRow(key, interactive = false) { SettingsNote(text, error) }
+
+@Composable
 internal fun SettingsPrivacyPage(snapshot: SettingsSnapshot, actions: SettingsActions,
     localLock: com.badnng.moe.settings.LocalLockSnapshot = com.badnng.moe.settings.LocalLockSnapshot(
         phase = com.badnng.moe.settings.LocalLockPhase.UNPROTECTED),
-    onOpenLocalLock: (() -> Unit)? = null) {
+    onOpenLocalLock: (() -> Unit)? = null,
+    loginEmailRows: @Composable () -> List<SettingsListRow> = { emptyList() },
+) {
     val pageActive = LocalSettingsPageActive.current
     val generation = snapshot.token.generation
     val enabled = pageActive && snapshot.canEdit(SettingsSection.PRIVACY)
@@ -321,30 +347,43 @@ internal fun SettingsPrivacyPage(snapshot: SettingsSnapshot, actions: SettingsAc
         SettingsSecurityPage(snapshot, actions)
         return
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        SettingsGroup("安全") {
-            SettingsRow("两步验证", "管理", enabled = enabled) {
+    val editingPrivacyKey = PrivacyKey.entries.firstOrNull { it.name == editingKey }
+    val currentDraft = draft
+    val editorRows = if (editingPrivacyKey != null && currentDraft != null) {
+        rememberSettingsPrivacyDraftRows(snapshot, actions, editingPrivacyKey, currentDraft, enabled,
+            onChange = { draft = it }, onCancel = { editingKey = null; draft = null; submittedKey = null }, onSave = { editor ->
+                submittedKey = editingPrivacyKey.name
+                submittedDraftRevision = currentDraft.revision
+                submittedRevision = snapshot.startedSaveRevision[SettingsSection.PRIVACY] ?: 0L
+                actions.savePrivacyDraft(snapshot.token, editor, currentDraft)
+            })
+    } else emptyList()
+    val commonRows = rememberPrivacyCommonRows(snapshot.token, snapshot.privacyCommon, actions.privacyCommon, commonUi, enabled)
+    val emailRows = loginEmailRows()
+    SettingsPageRows {
+        group("privacy-security", "安全", listOf(
+            settingsListRow("password", "两步验证", "管理", enabled = enabled) {
                 actions.openSecurity(snapshot.token, SettingsSecuritySection.PASSWORD)
-            }
-            SettingsRow("已登录设备", "查看", enabled = enabled) {
+            },
+            settingsListRow("sessions", "已登录设备", "查看", enabled = enabled) {
                 actions.openSecurity(snapshot.token, SettingsSecuritySection.SESSIONS)
-            }
-            SettingsRow("已连接网站", "查看", enabled = enabled) {
+            },
+            settingsListRow("websites", "已连接网站", "查看", enabled = enabled) {
                 actions.openSecurity(snapshot.token, SettingsSecuritySection.WEBSITES)
-            }
-            SettingsRow("黑名单", "查看", enabled = enabled) {
+            },
+            settingsListRow("blocked", "黑名单", "查看", enabled = enabled) {
                 actions.openSecurity(snapshot.token, SettingsSecuritySection.BLOCKED)
-            }
-            SettingsRow("本地密码", if (localLock.enabled) "开启" else "关闭",
+            },
+            settingsListRow("local-lock", "本地密码", if (localLock.enabled) "开启" else "关闭",
                 summary = if (localLock.issue == com.badnng.moe.settings.LocalLockIssue.MIGRATION_UNAVAILABLE)
                     "既有数据的安全迁移暂不可用。" else null,
-                enabled = pageActive && !localLock.rootBlocked && onOpenLocalLock != null, onClick = onOpenLocalLock)
-        }
-        SettingsGroup("隐私") {
+                enabled = pageActive && !localLock.rootBlocked && onOpenLocalLock != null, onClick = onOpenLocalLock),
+        ))
+        group("privacy-rules", "隐私", buildList {
             PrivacyKey.entries.forEach { key ->
                 val rules = snapshot.privacy[key]
                 val error = snapshot.privacyErrors[key]
-                SettingsRow(key.settingsLabel(), rules?.base?.settingsLabel() ?: if (error != null) "暂不可用" else "尚未读取",
+                add(settingsListRow(key.name, key.settingsLabel(), rules?.base?.settingsLabel() ?: if (error != null) "暂不可用" else "尚未读取",
                     summary = when {
                         error != null -> settingsErrorText(error)
                         rules == null -> null
@@ -357,29 +396,25 @@ internal fun SettingsPrivacyPage(snapshot: SettingsSnapshot, actions: SettingsAc
                             draft = PrivacyDraft.from(rules)
                             submittedKey = null
                         }
-                    }) else null)
-                val currentDraft = draft
-                if (editingKey == key.name && currentDraft != null) SettingsPrivacyDraftEditor(snapshot, actions, key,
-                    currentDraft, enabled, onChange = { draft = it },
-                    onCancel = { editingKey = null; draft = null; submittedKey = null }, onSave = { editor ->
-                        submittedKey = key.name
-                        submittedDraftRevision = currentDraft.revision
-                        submittedRevision = snapshot.startedSaveRevision[SettingsSection.PRIVACY] ?: 0L
-                        actions.savePrivacyDraft(snapshot.token, editor, currentDraft)
-                    })
+                    }) else null))
+                if (editingPrivacyKey == key) addAll(editorRows.map { row -> row.copy(key = "${key.name}:${row.key}") })
             }
-        }
-        SettingsGroup("消息自动删除") {
-            SettingsRow("新聊天自动删除消息", "设置", summary = "为之后创建的聊天设置默认消息保留时长。",
-                enabled = enabled) { actions.openSecurity(snapshot.token, SettingsSecuritySection.AUTO_DELETE) }
-        }
-        PrivacyCommonContent(snapshot.token, snapshot.privacyCommon, actions.privacyCommon, commonUi, enabled)
+        })
+        group("privacy-auto-delete", "消息自动删除", listOf(
+            settingsListRow("open", "新聊天自动删除消息", "设置", summary = "为之后创建的聊天设置默认消息保留时长。",
+                enabled = enabled) { actions.openSecurity(snapshot.token, SettingsSecuritySection.AUTO_DELETE) },
+        ))
+        commonRows.rows.invoke(this)
+        group("privacy-login-email", "登录邮箱", emailRows)
     }
+    commonRows.overlay()
 }
 
 @Composable
 internal fun SettingsAccountChoice(label: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().chatSquircleSurface(Color.Transparent, 15.dp)
+    val surface = if (LocalSettingsCardSegment.current || !enabled) Modifier
+        else Modifier.chatSquircleSurface(Color.Transparent, 15.dp)
+    Row(Modifier.fillMaxWidth().then(surface).chatHandCursor(enabled)
         .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
         .padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {

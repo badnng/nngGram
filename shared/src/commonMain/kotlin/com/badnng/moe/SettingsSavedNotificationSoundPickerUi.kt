@@ -1,17 +1,21 @@
 package com.badnng.moe
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +34,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /** The actual picker owns preparation until it transfers the caller-owned lease to onPrepared. */
 internal interface SettingsPreparedSoundPickerHost {
@@ -69,7 +74,7 @@ internal fun SettingsSavedNotificationSoundPicker(
     val latestOnDismiss = rememberUpdatedState(onDismiss)
     val latestActive = rememberUpdatedState(pageActive)
     var ownedToken by remember(lease) { mutableStateOf<SavedNotificationSoundsToken?>(null) }
-    val prepared by lease.prepared.collectAsState()
+    val prepared by lease.prepared.collectAsStateWithLifecycle()
     var pickingFile by remember(lease) { mutableStateOf(false) }
     var deleteDraft by remember(lease) { mutableStateOf<SavedSoundDeleteDraft?>(null) }
     var uploadAttempt by remember(lease) { mutableStateOf<SavedSoundUploadAttempt?>(null) }
@@ -271,160 +276,222 @@ internal fun SettingsSavedNotificationSoundPicker(
         if (id == 0L) current()?.let { latestActions.value.stopPreview(it.token) } else preview(id)
     }
 
+    val upload = prepared
+    val removal = deleteDraft
+    val limits = data?.limits
+    val validUpload = upload != null && data != null && limits?.known == true && data.limitsError == null &&
+        upload.upload.sizeBytes in 1..(limits.maximumBytes ?: 0) &&
+        upload.upload.durationMillis in 1..((limits.maximumDurationSeconds?.toLong() ?: 0L) * 1000L) &&
+        data.sounds.size < (limits.maximumCount ?: 0)
+    val listState = remember(lease, page, upload != null, removal != null) { LazyListState() }
     SecurityConfirmation(show = pageActive, title = when {
-        prepared != null -> "添加通知声音"
-        deleteDraft != null -> "删除通知声音？"
+        upload != null -> "添加通知声音"
+        removal != null -> "删除通知声音？"
         else -> "选择通知声音"
     }, maxWidth = 540.dp, onDismissRequest = ::dismiss) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (!owned || snapshot.loading) SettingsNote("正在读取保存的声音…")
-            if (owned && snapshot.saving) SettingsNote("正在提交更改；关闭后已提交的更改仍会处理。")
-            if (owned && snapshot.readbackPending) SettingsNote("更改已提交，尚未读回当前铃声列表。")
-            if (owned && snapshot.refreshRequired) SettingsNote("铃声列表已变化，请重新读取后再操作。", error = true)
-            if (owned) snapshot.error?.let { SettingsNote(settingsErrorText(it), error = true) }
-            if (oversized) SettingsNote("保存的声音列表过大，暂无法显示。请重新读取后重试。", error = true)
+        Column(Modifier.fillMaxWidth().heightIn(max = 460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).overScrollVertical(), state = listState) {
+                if (!owned || snapshot.loading) soundRow("loading") { SettingsNote("正在读取保存的声音…") }
+                if (owned && snapshot.saving) soundRow("saving") { SettingsNote("正在提交更改；关闭后已提交的更改仍会处理。") }
+                if (owned && snapshot.readbackPending) soundRow("readback") { SettingsNote("更改已提交，尚未读回当前铃声列表。") }
+                if (owned && snapshot.refreshRequired) soundRow("refresh-required") {
+                    SettingsNote("铃声列表已变化，请重新读取后再操作。", error = true)
+                }
+                if (owned) snapshot.error?.let { error -> soundRow("error") { SettingsNote(settingsErrorText(error), error = true) } }
+                if (oversized) soundRow("oversized") { SettingsNote("保存的声音列表过大，暂无法显示。请重新读取后重试。", error = true) }
+                if (owned && (snapshot.previewSoundId != null || snapshot.previewLoading)) soundRow("stop-preview") {
+                    SettingsAction("停止试听") { current()?.let { latestActions.value.stopPreview(it.token) } }
+                }
+                when {
+                    upload != null -> {
+                        soundRow("upload") { SettingsRow("已选音频", "${upload.upload.sizeBytes} 字节",
+                            summary = "时长 ${upload.upload.durationMillis} 毫秒。确认后添加到账号保存的声音。") }
+                        if (limits?.known != true || data?.limitsError != null) soundRow("upload-limits") {
+                            SettingsNote("添加限制尚未读取，请重新读取后再添加。", error = true)
+                        } else if (!validUpload) soundRow("upload-invalid") {
+                            SettingsNote("所选音频超出当前添加限制，请取消后重新选择。", error = true)
+                        }
+                    }
+                    removal != null -> {
+                        soundRow("remove") { SettingsRow(removal.sound.title.ifBlank { "未命名声音" }, "${removal.sound.durationSeconds} 秒") }
+                        soundRow("remove-info") { SettingsNote("这会从账号保存的声音中移除此项。") }
+                    }
+                    else -> {
+                        soundRow("choose-info") { SettingsNote("点击声音可试听，保存后应用所选声音。") }
+                        if (volumeTarget != null) {
+                            soundRow("volume-info") { SettingsNote("本机音量与账号声音分别保存。") }
+                            if (volumeReadAttempt != null) soundRow("volume-loading") { SettingsNote("正在读取本机铃声音量…") }
+                            volumeError?.let { error -> soundRow("volume-error") { SettingsNote(
+                                if (error == SettingsError.CONFLICT) "本机音量已变化，请重新读取后重试。"
+                                else "本机音量读取或保存失败，请重试。", error = true) } }
+                            if (volumeReading == null) soundRow("volume-read-required") { SettingsNote("读取后才能保存本机音量。") }
+                            if (draftSoundId != 0L) {
+                                soundRow("volume-label") { SettingsNote("本机铃声音量：${draftVolume ?: 100}%") }
+                                if (volumeReading != null && draftVolume == null) soundRow("volume-default") {
+                                    SettingsNote("未单独设置，显示默认 100%。")
+                                }
+                                soundRow("volume-slider") {
+                                    Slider(value = (draftVolume ?: 100).toFloat(), valueRange = 1f..100f,
+                                        enabled = editable && volumeReady, onValueChange = {
+                                            if (it.isFinite()) {
+                                                draftVolume = it.roundToInt().coerceIn(1, 100)
+                                                volumeGesturePending = true
+                                            }
+                                        }, onValueChangeFinished = {
+                                            if (volumeGesturePending) {
+                                                volumeGesturePending = false
+                                                preview(draftSoundId)
+                                            }
+                                        }, modifier = Modifier.fillMaxWidth().semantics {
+                                            contentDescription = "本机铃声音量"
+                                            // Miuix's accessibility action has no pointer-finished callback.
+                                            setProgress {
+                                                if (!editable || !volumeReady || !it.isFinite()) false
+                                                else {
+                                                    draftVolume = it.roundToInt().coerceIn(1, 100)
+                                                    volumeGesturePending = false
+                                                    preview(draftSoundId)
+                                                    true
+                                                }
+                                            }
+                                        }.onPreviewKeyEvent { event ->
+                                            if (!editable || !volumeReady || event.isAltPressed || event.isCtrlPressed || event.isMetaPressed ||
+                                                event.key != Key.DirectionLeft && event.key != Key.DirectionRight) false
+                                            else {
+                                                if (event.type == KeyEventType.KeyDown) {
+                                                    val before = draftVolume ?: 100
+                                                    val after = (before + if (event.key == Key.DirectionLeft) -1 else 1).coerceIn(1, 100)
+                                                    if (after != before) { draftVolume = after; preview(draftSoundId) }
+                                                }
+                                                true
+                                            }
+                                        }.focusable(editable && volumeReady))
+                                }
+                                soundRow("reset-volume") {
+                                    SettingsAction("恢复默认本机音量", enabled = editable && volumeReady) {
+                                        volumeGesturePending = false
+                                        draftVolume = null
+                                    }
+                                }
+                            }
+                            soundRow("volume-reload") {
+                                SettingsAction("重新读取本机音量", enabled = owned && !snapshot.saving &&
+                                    choiceAttempt == null && volumeReadAttempt == null) { readVolume() }
+                            }
+                            if (volumeSaveAttempt != null) soundRow("volume-saving") { SettingsNote("正在保存本机音量…") }
+                        }
+                        soundRow("default") { SettingsAccountChoice("默认声音", draftSoundId == -1L, editable) { selectDraft(-1) } }
+                        soundRow("silent") { SettingsAccountChoice("无声", draftSoundId == 0L, editable) { selectDraft(0) } }
+                        if (data != null) {
+                            val sounds = data.sounds
+                            val lastPage = ((sounds.size - 1).coerceAtLeast(0)) / 32
+                            val visiblePage = page.coerceIn(0, lastPage)
+                            soundRow("page-summary") { SettingsNote("已保存 ${sounds.size} 个声音，第 ${visiblePage + 1}/${lastPage + 1} 页。") }
+                            if (sounds.isEmpty()) soundRow("empty") { SettingsNote("还没有保存的声音。") }
+                            val pageSounds = sounds.subList((visiblePage * 32).coerceAtMost(sounds.size), ((visiblePage + 1) * 32).coerceAtMost(sounds.size))
+                            items(pageSounds, key = { "saved:${it.id}" }) { sound ->
+                                SettingsRow(sound.title.ifBlank { "未命名声音" }, if (draftSoundId == sound.id) "已选择" else null,
+                                    summary = "${sound.durationSeconds} 秒", enabled = editable) { selectDraft(sound.id) }
+                            }
+                            if (visiblePage > 0) soundRow("previous-page") {
+                                SettingsAction("上一页声音", enabled = !snapshot.saving) { page = visiblePage - 1 }
+                            }
+                            if (visiblePage < lastPage) soundRow("next-page") {
+                                SettingsAction("下一页声音", enabled = !snapshot.saving) { page = visiblePage + 1 }
+                            }
+                            soundRow("play-selected") {
+                                SettingsAction("试听所选声音", enabled = owned && volumeReady && !snapshot.loading && !snapshot.saving &&
+                                    draftSoundId != 0L && (draftSoundId == -1L || sounds.any { it.id == draftSoundId })) { preview(draftSoundId) }
+                            }
+                            val selected = sounds.singleOrNull { it.id == draftSoundId }
+                            soundRow("remove-selected") {
+                                SettingsAction("删除所选声音", enabled = editable && selected != null) {
+                                    val target = selected ?: return@SettingsAction
+                                    current()?.takeIf { editable && !it.saving &&
+                                        it.data?.sounds?.any { actual -> actual == target } == true }?.let {
+                                        deleteDraft = SavedSoundDeleteDraft(it.token, it.revision, target, it.acceptedRevision)
+                                    }
+                                }
+                            }
+                            data.limitsError?.let { error -> soundRow("limits-error") {
+                                SettingsNote("声音上传限制尚未读取：${settingsErrorText(error)}", error = true)
+                            } }
+                            val uploadLimits = data.limits
+                            soundRow("limits") {
+                                if (uploadLimits.known)
+                                    SettingsNote("最多 ${uploadLimits.maximumCount} 个声音，每个不超过 ${uploadLimits.maximumBytes} 字节、${uploadLimits.maximumDurationSeconds} 秒。")
+                                else SettingsNote("添加限制尚未读取，暂不能添加声音。")
+                            }
+                            soundRow("add-sound") {
+                                SettingsAction("添加声音", enabled = editable && uploadLimits.known && data.limitsError == null &&
+                                    sounds.size < (uploadLimits.maximumCount ?: 0) && !pickingFile) {
+                                    current()?.takeIf { editable && !it.saving && it.data?.limits?.known == true && it.data.limitsError == null }
+                                        ?.let { pickingFile = true }
+                                }
+                            }
+                        }
+                        if (pickingFile) soundRow("picking-file") { SettingsNote("请选择要添加的音频…") }
+                    }
+                }
+                soundRow("reload") {
+                    SettingsAction("重新读取声音列表", enabled = owned && !snapshot.loading && !snapshot.saving && !snapshot.choosing) {
+                        current()?.takeIf { !it.loading && !it.saving && !it.choosing }?.let { latestActions.value.refresh(it.token) }
+                    }
+                }
+            }
             choiceError?.let { SettingsNote(settingsErrorText(it), error = true) }
             if (owned && snapshot.previewLoading) SettingsNote("正在准备试听…")
             if (owned && snapshot.previewDefaultFallback) SettingsNote("所选声音不可用，本次试听使用默认声音。")
             if (owned) snapshot.previewError?.let { SettingsNote("试听未完成：${settingsErrorText(it)}", error = true) }
-            if (owned && (snapshot.previewSoundId != null || snapshot.previewLoading)) SettingsAction("停止试听") {
-                current()?.let { latestActions.value.stopPreview(it.token) }
-            }
-
-            val upload = prepared
-            val removal = deleteDraft
             when {
-                upload != null -> {
-                    val limits = data?.limits
-                    val validUpload = limits?.known == true && data?.limitsError == null && upload.upload.sizeBytes > 0 && upload.upload.durationMillis > 0 &&
-                        upload.upload.sizeBytes <= (limits.maximumBytes ?: 0) &&
-                        upload.upload.durationMillis <= (limits.maximumDurationSeconds?.toLong() ?: 0L) * 1000L &&
-                        (data?.sounds?.size ?: Int.MAX_VALUE) < (limits.maximumCount ?: 0)
-                    SettingsRow("已选音频", "${upload.upload.sizeBytes} 字节",
-                        summary = "时长 ${upload.upload.durationMillis} 毫秒。确认后添加到账号保存的声音。")
-                    if (limits?.known != true || data?.limitsError != null) SettingsNote("添加限制尚未读取，请重新读取后再添加。", error = true)
-                    else if (!validUpload) SettingsNote("所选音频超出当前添加限制，请取消后重新选择。", error = true)
-                    ChatButton("确认添加声音", enabled = editable && validUpload && !pickingFile, primary = true) {
+                upload != null -> ChatDialogButtons(
+                    confirmLabel = "确认添加声音", cancelLabel = "取消添加", enabled = !snapshot.saving,
+                    canConfirm = editable && validUpload && !pickingFile,
+                    onCancel = { lease.releasePrepared(); uploadAttempt = null },
+                    onConfirm = {
                         current()?.takeIf { editable && validUpload && !it.saving && !it.loading && !it.readbackPending && !it.refreshRequired }?.let {
                             uploadAttempt = SavedSoundUploadAttempt(it.token, it.acceptedRevision, upload)
                             latestActions.value.upload(it.token, it.revision, upload)
                         }
-                    }
-                    ChatButton("取消添加", enabled = !snapshot.saving) { lease.releasePrepared(); uploadAttempt = null }
-                }
-                removal != null -> {
-                    SettingsRow(removal.sound.title.ifBlank { "未命名声音" }, "${removal.sound.durationSeconds} 秒")
-                    SettingsNote("这会从账号保存的声音中移除此项。")
-                    ChatButton("确认删除声音", enabled = editable, primary = true) {
+                    },
+                )
+                removal != null -> ChatDialogButtons(
+                    confirmLabel = "确认删除声音", cancelLabel = "取消删除", enabled = !snapshot.saving, canConfirm = editable,
+                    onCancel = { deleteDraft = null },
+                    onConfirm = {
                         current()?.takeIf { editable && !it.saving && !it.loading && !it.readbackPending && !it.refreshRequired }?.let {
                             deleteDraft = removal.copy(submitted = true, acceptedRevision = it.acceptedRevision)
                             latestActions.value.remove(it.token, it.revision, removal.sound)
                         }
-                    }
-                    ChatButton("取消删除", enabled = !snapshot.saving) { deleteDraft = null }
-                }
-                else -> {
-                    SettingsNote("点击声音可试听，保存后应用所选声音。")
-                    if (volumeTarget != null) {
-                        SettingsNote("本机音量与账号声音分别保存。")
-                        if (volumeReadAttempt != null) SettingsNote("正在读取本机铃声音量…")
-                        volumeError?.let {
-                            SettingsNote(if (it == SettingsError.CONFLICT) "本机音量已变化，请重新读取后重试。"
-                                else "本机音量读取或保存失败，请重试。", error = true)
-                        }
-                        if (volumeReading == null) SettingsNote("读取后才能保存本机音量。")
-                        if (draftSoundId != 0L) {
-                            SettingsNote("本机铃声音量：${draftVolume ?: 100}%")
-                            if (volumeReading != null && draftVolume == null) SettingsNote("未单独设置，显示默认 100%。")
-                            Slider(value = (draftVolume ?: 100).toFloat(), valueRange = 1f..100f,
-                                enabled = editable && volumeReady, onValueChange = {
-                                    if (it.isFinite()) {
-                                        draftVolume = it.roundToInt().coerceIn(1, 100)
-                                        volumeGesturePending = true
-                                    }
-                                }, onValueChangeFinished = {
-                                    if (volumeGesturePending) {
-                                        volumeGesturePending = false
-                                        preview(draftSoundId)
-                                    }
-                                }, modifier = Modifier.fillMaxWidth().semantics {
-                                    contentDescription = "本机铃声音量"
-                                    // Miuix's accessibility action has no pointer-finished callback.
-                                    setProgress {
-                                        if (!editable || !volumeReady || !it.isFinite()) false
-                                        else {
-                                            draftVolume = it.roundToInt().coerceIn(1, 100)
-                                            volumeGesturePending = false
-                                            preview(draftSoundId)
-                                            true
-                                        }
-                                    }
-                                }.onPreviewKeyEvent { event ->
-                                    if (!editable || !volumeReady || event.isAltPressed || event.isCtrlPressed || event.isMetaPressed ||
-                                        event.key != Key.DirectionLeft && event.key != Key.DirectionRight) false
-                                    else {
-                                        if (event.type == KeyEventType.KeyDown) {
-                                            val before = draftVolume ?: 100
-                                            val after = (before + if (event.key == Key.DirectionLeft) -1 else 1).coerceIn(1, 100)
-                                            if (after != before) { draftVolume = after; preview(draftSoundId) }
-                                        }
-                                        true
-                                    }
-                                }.focusable(editable && volumeReady))
-                            SettingsAction("恢复默认本机音量", enabled = editable && volumeReady) {
-                                volumeGesturePending = false
-                                draftVolume = null
-                            }
-                        }
-                        SettingsAction("重新读取本机音量", enabled = owned && !snapshot.saving && choiceAttempt == null && volumeReadAttempt == null) { readVolume() }
-                        if (volumeSaveAttempt != null) SettingsNote("正在保存本机音量…")
-                    }
-                    SettingsAccountChoice("默认声音", draftSoundId == -1L, editable) { selectDraft(-1) }
-                    SettingsAccountChoice("无声", draftSoundId == 0L, editable) { selectDraft(0) }
-                    if (data != null) {
-                        val sounds = data.sounds
-                        val lastPage = ((sounds.size - 1).coerceAtLeast(0)) / 32
-                        val visiblePage = page.coerceIn(0, lastPage)
-                        SettingsNote("已保存 ${sounds.size} 个声音，第 ${visiblePage + 1}/${lastPage + 1} 页。")
-                        if (sounds.isEmpty()) SettingsNote("还没有保存的声音。")
-                        sounds.subList((visiblePage * 32).coerceAtMost(sounds.size), ((visiblePage + 1) * 32).coerceAtMost(sounds.size)).forEach { sound ->
-                            val title = sound.title.ifBlank { "未命名声音" }
-                            SettingsRow(title, if (draftSoundId == sound.id) "已选择" else null,
-                                summary = "${sound.durationSeconds} 秒", enabled = editable) { selectDraft(sound.id) }
-                        }
-                        if (visiblePage > 0) SettingsAction("上一页声音", enabled = !snapshot.saving) { page = visiblePage - 1 }
-                        if (visiblePage < lastPage) SettingsAction("下一页声音", enabled = !snapshot.saving) { page = visiblePage + 1 }
-                        SettingsAction("试听所选声音", enabled = owned && volumeReady && !snapshot.loading && !snapshot.saving && draftSoundId != 0L &&
-                            (draftSoundId == -1L || sounds.any { it.id == draftSoundId })) { preview(draftSoundId) }
-                        val selected = sounds.singleOrNull { it.id == draftSoundId }
-                        SettingsAction("删除所选声音", enabled = editable && selected != null) {
-                            val target = selected ?: return@SettingsAction
-                            current()?.takeIf { editable && !it.saving &&
-                                it.data?.sounds?.any { actual -> actual == target } == true }?.let {
-                                deleteDraft = SavedSoundDeleteDraft(it.token, it.revision, target, it.acceptedRevision)
-                            }
-                        }
-                        data.limitsError?.let { SettingsNote("声音上传限制尚未读取：${settingsErrorText(it)}", error = true) }
-                        val limits = data.limits
-                        if (limits.known) SettingsNote("最多 ${limits.maximumCount} 个声音，每个不超过 ${limits.maximumBytes} 字节、${limits.maximumDurationSeconds} 秒。")
-                        else SettingsNote("添加限制尚未读取，暂不能添加声音。")
-                        SettingsAction("添加声音", enabled = editable && limits.known && data.limitsError == null && sounds.size < (limits.maximumCount ?: 0) && !pickingFile) {
-                            current()?.takeIf { editable && !it.saving && it.data?.limits?.known == true && it.data.limitsError == null }?.let { pickingFile = true }
-                        }
-                    }
-                    if (pickingFile) SettingsNote("请选择要添加的音频…")
-                    ChatButton("保存声音选择", enabled = editable && volumeReady && !pickingFile, primary = true) { choose(draftSoundId) }
-                }
+                    },
+                )
+                else -> ChatDialogButtons(
+                    confirmLabel = "保存声音选择", cancelLabel = "关闭声音选择",
+                    canConfirm = editable && volumeReady && !pickingFile,
+                    canReset = editable && volumeReady && !pickingFile,
+                    modified = draftSoundId != parentSelectionAtOpen ||
+                        (volumeReading != null && draftVolume != volumeReading?.overridePercent),
+                    onReset = {
+                        val latest = current() ?: return@ChatDialogButtons
+                        if (!editable || choiceAttempt != null || latest.saving || latest.choosing) return@ChatDialogButtons
+                        draftSoundId = parentSelectionAtOpen
+                        draftVolume = volumeReading?.overridePercent
+                        volumeGesturePending = false
+                        choiceError = null
+                        latestActions.value.stopPreview(latest.token)
+                    },
+                    onCancel = ::dismiss, onConfirm = { choose(draftSoundId) },
+                )
             }
-            SettingsAction("重新读取声音列表", enabled = owned && !snapshot.loading && !snapshot.saving && !snapshot.choosing) {
-                current()?.takeIf { !it.loading && !it.saving && !it.choosing }?.let { latestActions.value.refresh(it.token) }
-            }
-            ChatButton("关闭声音选择", onClick = ::dismiss)
+            if (upload != null || removal != null) ChatButton("关闭声音选择", onClick = ::dismiss)
         }
     }
     LocalPreparedSoundPickerHost.current.Content(pickingFile && owned, data?.limits ?: NotificationSoundLimits(),
         onDismiss = { pickingFile = false }, onPrepared = lease::receivePrepared)
+}
+
+private fun LazyListScope.soundRow(key: String, content: @Composable () -> Unit) {
+    item(key) { Box(Modifier.fillMaxWidth().padding(bottom = 8.dp)) { content() } }
 }
 
 private data class SavedSoundDeleteDraft(val token: SavedNotificationSoundsToken, val revision: Long,

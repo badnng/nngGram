@@ -50,33 +50,35 @@ internal fun SettingsHelpPage(
     }
 
     var failed by remember { mutableStateOf(false) }
-    SettingsGroup("Telegram 帮助") {
-        SettingsRow("Telegram 常见问题", summary = SETTINGS_FAQ_URL, enabled = active) {
-            failed = !openLink(SETTINGS_FAQ_URL)
-        }
-        SettingsRow("Telegram 功能介绍", summary = SETTINGS_FEATURES_URL, enabled = active) {
-            failed = !openLink(SETTINGS_FEATURES_URL)
-        }
-        SettingsRow("向志愿者提问", value = if (request != null) "正在打开…" else null,
-            summary = "将打开志愿者私聊。回复可能需要时间；不会预填或发送消息。",
-            enabled = active && request == null) {
-            if (active && request == null) {
-                failure = null
-                confirmationToken = chatToken
-            }
-        }
-        if (request != null) SettingsNote("正在打开与志愿者的私聊……")
-        failure?.let { SettingsNote(settingsErrorText(it), error = true) }
-    }
-    if (failed) SettingsNote("未能打开浏览器，请重试。", error = true)
-    SettingsGroup("键盘快捷键") {
-        SettingsRow("发送消息", if (preferences.sendKey == SettingsSendKey.ENTER) "Enter" else "Ctrl+Enter")
-        SettingsRow("换行", if (preferences.sendKey == SettingsSendKey.ENTER) "Shift+Enter" else "Enter 或 Shift+Enter")
-        SettingsRow("发送消息（两种模式均可）", "Ctrl+Shift+Enter")
-        SettingsRow("选择附件", "Ctrl+O", "在聊天输入框内使用。")
-        SettingsRow("编辑上一条可编辑消息", "↑", "聊天输入框为空时使用。")
-        SettingsRow("取消当前回复或编辑", "Esc", "在聊天输入框内使用。")
-        SettingsRow("返回设置分类或聊天", "Esc", "设置页内使用。")
+    SettingsPageRows {
+        group("help", "Telegram 帮助", buildList {
+            add(settingsListRow("faq", "Telegram 常见问题", summary = SETTINGS_FAQ_URL, enabled = active) {
+                failed = !openLink(SETTINGS_FAQ_URL)
+            })
+            add(settingsListRow("features", "Telegram 功能介绍", summary = SETTINGS_FEATURES_URL, enabled = active) {
+                failed = !openLink(SETTINGS_FEATURES_URL)
+            })
+            add(settingsListRow("volunteers", "向志愿者提问", value = if (request != null) "正在打开…" else null,
+                summary = "将打开志愿者私聊。回复可能需要时间；不会预填或发送消息。",
+                enabled = active && request == null) {
+                if (active && request == null) {
+                    failure = null
+                    confirmationToken = chatToken
+                }
+            })
+            if (request != null) add(SettingsListRow("loading", false) { SettingsNote("正在打开与志愿者的私聊……") })
+            failure?.let { error -> add(SettingsListRow("error", false) { SettingsNote(settingsErrorText(error), error = true) }) }
+        })
+        if (failed) item("help:browser-error") { SettingsNote("未能打开浏览器，请重试。", error = true) }
+        group("shortcuts", "键盘快捷键", listOf(
+            settingsListRow("send", "发送消息", if (preferences.sendKey == SettingsSendKey.ENTER) "Enter" else "Ctrl+Enter"),
+            settingsListRow("newline", "换行", if (preferences.sendKey == SettingsSendKey.ENTER) "Shift+Enter" else "Enter 或 Shift+Enter"),
+            settingsListRow("send-other", "发送消息（两种模式均可）", "Ctrl+Shift+Enter"),
+            settingsListRow("attachment", "选择附件", "Ctrl+O", "在聊天输入框内使用。"),
+            settingsListRow("edit", "编辑上一条可编辑消息", "↑", "聊天输入框为空时使用。"),
+            settingsListRow("cancel", "取消当前回复或编辑", "Esc", "在聊天输入框内使用。"),
+            settingsListRow("back", "返回设置分类或聊天", "Esc", "设置页内使用。"),
+        ))
     }
 
     val sourceToken = confirmationToken

@@ -7,10 +7,8 @@ import com.badnng.moe.settings.SettingsProfileExtrasActions
 import com.badnng.moe.media.rememberProfileStickerAvatarArtwork
 import com.badnng.moe.notifications.DeviceNotificationActions
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,9 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -51,6 +47,7 @@ import com.badnng.moe.diagnostics.IdleProbeContent
 import com.badnng.moe.media.LocalNativeDialogOwner
 import com.badnng.moe.media.LocalAttachmentClipboard
 import com.badnng.moe.media.LocalWindowActivity
+import com.badnng.moe.media.LocalWindowActivityState
 import com.badnng.moe.media.WindowActivityGate
 import com.badnng.moe.media.observeWindowInactivity
 import com.badnng.moe.window.WorkArea
@@ -206,7 +203,7 @@ private fun NucleusApplicationScope.ConnectedDesktop(toastActivationLaunch: Bool
     val titleConnection = remember(engine) { engine.state.map { it.status.connection }.distinctUntilChanged() }
     // This application-level composition has no window LifecycleOwner yet.
     val titleUnread by remember(engine) { engine.state.map { it.deviceNotifications.accountBadge() }.distinctUntilChanged() }
-        .collectAsState(initial = null)
+        .collectAsState(initial = engine.state.value.deviceNotifications.accountBadge())
     DesktopWindow("nngGram · 聊天与媒体" + (titleUnread?.takeIf { it > 0 }?.let { " ($it)" } ?: ""), requestExit,
         connection = titleConnection, initialConnection = engine.state.value.status.connection) { windowFocused, windowActivity ->
             val actualNativeOwner = LocalNativeDialogOwner.current ?: 0L
@@ -758,50 +755,47 @@ private fun NucleusApplicationScope.DesktopWindow(
                     WindowActivityGate(nucleusWindow.focusFlow, nucleusWindow.minimizedFlow)
                 }
                 DisposableEffect(activity) { onDispose { activity.close() } }
-                val active by activity.active.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.CREATED)
+                val active = activity.active.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.CREATED)
                 val nativeOwner = nucleusWindow.unsafe.taoWindow?.nativeHandle
                 val clipboard: DesktopClipboardHost = remember(nativeOwner) {
                     if (com.badnng.moe.platform.DesktopPlatform.current.isWindows) WindowsClipboard(checkNotNull(nativeOwner))
                     else DesktopSystemClipboard()
                 }
                 val retryingClipboard = remember(clipboard) { RetryingClipboard(clipboard) }
+                val captionHeightPx = with(LocalDensity.current) { DesktopCaptionHeight.roundToPx() }
                 CompositionLocalProvider(
                     LocalClipboard provides retryingClipboard,
                     LocalClipboardManager provides clipboard.manager,
                     LocalAttachmentClipboard provides clipboard,
                     LocalNativeDialogOwner provides nativeOwner,
                     LocalWindowActivity provides activity.active,
+                    LocalWindowActivityState provides active,
                     LocalAppThemeObserver provides onAppTheme,
                     LocalTextInputSessionHost provides { editor -> WindowsImeTextInputHost(editor) },
+                    LocalDesktopCaptionHeightPx provides captionHeightPx,
                 ) {
                     // Areas exposed by a live resize or maximize are cleared with this colour
                     // before the next composed frame; keep it equal to the painted surface.
                     val windowSurface = MiuixTheme.colorScheme.surface
                     WindowBackground(windowSurface)
-                    Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize()) {
+                        content(active.value, activity.active)
                         val titleBarStyle = LocalTitleBarStyle.current
-                        TitleBar(modifier = Modifier.height(44.dp),
-                            style = titleBarStyle.copy(metrics = titleBarStyle.metrics.copy(height = 44.dp),
-                                colors = titleBarStyle.colors.copy(background = windowSurface, inactiveBackground = windowSurface)),
-                            backgroundContent = {
-                                Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface))
-                            }) {
+                        TitleBar(modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(DesktopCaptionHeight),
+                            style = titleBarStyle.copy(metrics = titleBarStyle.metrics.copy(height = DesktopCaptionHeight),
+                                colors = titleBarStyle.colors.copy(
+                                    background = Color.Transparent, inactiveBackground = Color.Transparent, border = Color.Transparent,
+                                )),
+                            backgroundContent = {}) {
                             val phase = if (connection != null) {
                                 val current by connection.collectAsStateWithLifecycle(initialValue = initialConnection ?: ConnectionPhase.UNKNOWN)
                                 current
                             } else initialConnection
-                            // The default Nucleus policy adds Start and End widths. Each item
-                            // must wrap its content or a full-width Start item overflows the bar.
-                            DesktopTitleBrand(Modifier.align(Alignment.Start).padding(start = 18.dp))
                             phase?.let {
-                                // Nucleus declares its End controls first, so this wraps directly
-                                // to their left without guessing or duplicating the controls' width.
-                                DesktopTitleConnection(it, Modifier.align(Alignment.End).padding(horizontal = 16.dp),
+                                DesktopTitleConnection(it, Modifier.align(Alignment.End).padding(horizontal = 12.dp),
                                     showLabel = state.size.width >= 520.dp)
                             }
                         }
-                        DesktopTitleDivider()
-                        Box(Modifier.weight(1f).fillMaxWidth()) { content(active, activity.active) }
                     }
                 }
             }
@@ -809,40 +803,13 @@ private fun NucleusApplicationScope.DesktopWindow(
     }
 }
 
-@Composable
-internal fun DesktopTitleDivider() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.65f)))
-}
+internal val DesktopCaptionHeight = 32.dp
 
 /** Uses application-owned connection state only; it never reads chat content. */
 @Composable
 internal fun DesktopTitleContent(connection: ConnectionPhase?, modifier: Modifier = Modifier, showLabel: Boolean = true) {
-    Row(modifier.fillMaxWidth().height(44.dp).padding(start = 18.dp, end = 16.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        DesktopTitleBrand()
-        Spacer(Modifier.weight(1f))
-        if (connection != null) DesktopTitleConnection(connection, showLabel = showLabel)
-    }
-}
-
-@Composable
-private fun DesktopTitleBrand(modifier: Modifier = Modifier) {
-    val colors = MiuixTheme.colorScheme
-    Row(modifier.height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(23.dp)) {
-            val plane = Path().apply {
-                moveTo(size.width * 0.05f, size.height * 0.43f)
-                lineTo(size.width * 0.96f, size.height * 0.08f)
-                lineTo(size.width * 0.73f, size.height * 0.94f)
-                lineTo(size.width * 0.48f, size.height * 0.63f)
-                lineTo(size.width * 0.27f, size.height * 0.81f)
-                lineTo(size.width * 0.31f, size.height * 0.50f)
-                close()
-            }
-            drawPath(plane, colors.primary, style = Stroke(1.4.dp.toPx()))
-        }
-        Spacer(Modifier.width(10.dp))
-        Text("nngGram", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface, maxLines = 1)
+    Box(modifier.fillMaxWidth().height(DesktopCaptionHeight).padding(end = 12.dp)) {
+        if (connection != null) DesktopTitleConnection(connection, Modifier.align(Alignment.CenterEnd), showLabel)
     }
 }
 
@@ -850,10 +817,10 @@ private fun DesktopTitleBrand(modifier: Modifier = Modifier) {
 private fun DesktopTitleConnection(connection: ConnectionPhase, modifier: Modifier = Modifier, showLabel: Boolean = true) {
     val colors = MiuixTheme.colorScheme
     val label = connection.presentation().label
-    Row(modifier.height(44.dp).clearAndSetSemantics { contentDescription = label },
+    Row(modifier.height(DesktopCaptionHeight).clearAndSetSemantics { contentDescription = label },
         verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(6.dp)) {
-            drawCircle(if (connection == ConnectionPhase.READY) Color(0xFF3BA56C) else colors.onSurfaceVariantActions)
+            drawCircle(if (connection == ConnectionPhase.READY) colors.onSurface else colors.onSurfaceVariantActions)
         }
         if (showLabel) {
             Spacer(Modifier.width(9.dp))

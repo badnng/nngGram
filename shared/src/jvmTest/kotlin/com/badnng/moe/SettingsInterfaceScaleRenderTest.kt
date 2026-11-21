@@ -158,7 +158,7 @@ class SettingsInterfaceScaleRenderTest {
             scene.settledFrame()
             scene.click(scene.description("打开账号菜单"))
             scene.settledFrame()
-            scene.click(scene.text("设置"))
+            scene.click(scene.buttonBounds("设置"))
             scene.settledFrame()
             assertTrue(scene.hasText("手机号码"), "900dp must initially show actual profile content beside the categories.")
             assertEquals(50f, scene.description("返回聊天").width, .01f)

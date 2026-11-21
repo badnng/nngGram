@@ -168,15 +168,22 @@ class ChatListContextMenuRenderTest {
                     }
                 }.use { scene ->
                     var before = scene.settledFrame()
-                    // Pick the last complete painted row, rather than assuming a row index
-                    // remains near the bottom when the official row density changes.
+                    val action = assertNotNull(scene.buttonTextBounds("打开聊天").singleOrNull(),
+                        "The floating start-chat action defines the top of the occupied footer.")
+                    val navigation = assertNotNull(scene.semanticsBounds { config ->
+                        config.getOrNull(SemanticsProperties.Role) == Role.Tab &&
+                            config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "设置" }
+                    }.singleOrNull())
+                    assertTrue(action.bottom < navigation.top)
+                    // The translucent footer samples rows below its top. Those rows are
+                    // unsuitable for a comparison of an unobscured source photograph.
                     val (targetChat, target) = assertNotNull(rows.mapNotNull { chat ->
                         scene.textBounds(chat.title).singleOrNull()?.takeIf {
-                            it.height > 0 && it.top >= 0 && it.bottom <= before.height - 2f * density
+                            it.height > 0 && it.top >= 0f && it.bottom <= action.top
                         }?.let { chat to it }
                     }.maxByOrNull { it.second.bottom })
-                    assertTrue(before.height - target.bottom <= 64f * density,
-                        "The source fixture must actually occupy the bottom complete row of the viewport.")
+                    assertTrue(action.top - target.bottom <= target.height + 12f * density + 1f,
+                        "The source must be the bottom complete row above the actual floating controls: $target / $action")
                     var photoBounds: Rect? = null
                     val deadline = System.nanoTime() + 3_000_000_000L
                     while (photoBounds == null && System.nanoTime() < deadline) {

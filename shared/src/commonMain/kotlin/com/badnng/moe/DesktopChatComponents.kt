@@ -37,13 +37,15 @@ internal fun WorkspaceActionIcon(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    backgroundColor: Color = MiuixTheme.colorScheme.secondaryContainer,
+    tint: Color = MiuixTheme.colorScheme.onSecondaryContainer,
 ) {
     val compact = LocalDesktopChatLayout.current.compact
     val size = if (compact) 36.dp else 40.dp
-    IconButton(onClick, modifier.size(size).clip(CircleShape), enabled = enabled, minWidth = size, minHeight = size,
-        backgroundColor = Color.Transparent, cornerRadius = size / 2) {
-        Icon(icon, label, Modifier.size(if (compact) 20.dp else 23.dp), tint = if (enabled) MiuixTheme.colorScheme.onSurfaceVariantSummary
-            else MiuixTheme.colorScheme.disabledOnSurface)
+    IconButton(onClick, modifier.size(size).clip(CircleShape).chatHandCursor(enabled), enabled = enabled,
+        minWidth = 35.dp, minHeight = 35.dp, backgroundColor = backgroundColor, cornerRadius = size / 2) {
+        Icon(icon, label, Modifier.size(if (compact) 20.dp else 23.dp),
+            tint = if (enabled) tint else MiuixTheme.colorScheme.disabledOnSurface)
     }
 }
 
@@ -95,8 +97,7 @@ internal fun IdentityAvatarPlaceholder(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val palette = listOf(Color(0xFF3482FF), Color(0xFF8D79BF), Color(0xFF61A7B4),
-        Color(0xFFD6A36D), Color(0xFF7BA78C), Color(0xFFBA8E97), Color(0xFF87A4C6))
+    val palette = WorkspaceIdentityAvatarColors
     val color = palette[((id xor (id ushr 32)).toInt() and Int.MAX_VALUE) % palette.size]
     Box(modifier.size(size).background(color, CircleShape), contentAlignment = Alignment.Center) {
         Text(label.trim().firstOrNull()?.uppercase() ?: "聊", fontSize = (size.value * 0.37f).sp,

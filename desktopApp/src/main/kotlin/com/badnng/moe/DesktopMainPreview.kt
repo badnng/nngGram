@@ -56,10 +56,12 @@ import java.time.LocalDate
 import java.time.ZoneId
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 
-/** Opt-in synthetic desktop fixture. Everything, including sent text, stays in this composition. */
+/** Opt-in synthetic desktop fixture. A null initial chat exercises both narrow list and wide appearance routes. */
 @Composable
-internal fun DesktopMainPreview(windowFocused: Boolean, dark: Boolean = false, unread: Boolean = false, startInList: Boolean = false) {
-    val fixture = remember(unread) { DesktopMainFixture(unread) }
+internal fun DesktopMainPreview(windowFocused: Boolean, dark: Boolean = false, unread: Boolean = false,
+    startInList: Boolean = false, appearance: Boolean = false,
+) {
+    val fixture = remember(unread, appearance) { DesktopMainFixture(unread, appearance) }
     DisposableEffect(fixture) { onDispose { fixture.close() } }
     var conversations by remember { mutableStateOf(fixture.conversations) }
     var snapshot by remember {
@@ -74,15 +76,16 @@ internal fun DesktopMainPreview(windowFocused: Boolean, dark: Boolean = false, u
             senderNames = persistentMapOf(900001L to "你", 900002L to "设计伙伴", 900003L to "小窗"),
             listEnd = true,
             historyEnd = true,
-            headerStatus = ChatHeaderStatus(memberCount = 3, onlineCount = 1),
-            pinned = ChatPinnedState(messages = fixture.conversations.getValue(fixture.chats.first().id).take(1).toPersistentList(), totalCount = 1),
-            unreadBoundary = if (unread) ChatUnreadBoundary(1001, 1003) else null,
+            headerStatus = if (startInList) ChatHeaderStatus() else ChatHeaderStatus(memberCount = 3, onlineCount = 1),
+            pinned = if (startInList) ChatPinnedState() else
+                ChatPinnedState(messages = fixture.conversations.getValue(fixture.chats.first().id).take(1).toPersistentList(), totalCount = 1),
+            unreadBoundary = if (unread && !startInList) ChatUnreadBoundary(1001, 1003) else null,
             stickers = fixture.stickers,
             stickerSets = fixture.stickerSets,
             stickerSections = persistentListOf(StickerSection(null, "最近", fixture.stickers, loaded = true))
                 .addingAll(fixture.stickerSets.map { pack -> StickerSection(pack.id, pack.title,
                     fixture.stickers.filter { it.setId == pack.id }.toPersistentList(), loaded = true) }),
-            jumpMessageId = if (unread) 1003 else null,
+            jumpMessageId = if (unread && !startInList) 1003 else null,
             folders = persistentListOf(
                 ChatFolderInfo(1, "工作", "Work"),
                 ChatFolderInfo(2, "群组", "Groups"),
@@ -115,7 +118,11 @@ internal fun DesktopMainPreview(windowFocused: Boolean, dark: Boolean = false, u
             eventLogAvailable = false,
             chats = snapshot,
         ),
-        initialTheme = if (dark) ColorSchemeMode.Dark else ColorSchemeMode.Light,
+        initialTheme = when {
+            appearance -> ColorSchemeMode.System
+            dark -> ColorSchemeMode.Dark
+            else -> ColorSchemeMode.Light
+        },
         windowFocused = windowFocused,
         onSelectChat = { token, chatId ->
             if (token == snapshot.token) previewSelect(chatId)
@@ -301,7 +308,7 @@ internal fun selectPreviewChatList(snapshot: ChatSnapshot, token: ChatToken, lis
             .sortedWith(compareByDescending<ChatItem> { it.positions[list] ?: 0 }.thenByDescending { it.id }).toPersistentList())
 }
 
-private class DesktopMainFixture(private val unread: Boolean = false) : AutoCloseable {
+private class DesktopMainFixture(private val unread: Boolean = false, private val appearance: Boolean = false) : AutoCloseable {
     private val mediaAssets = DesktopPreviewMediaAssets.create()
     // Explicitly synthetic owned PNGs show picker geometry, never official sticker fidelity.
     val stickers = mediaAssets.photos.mapIndexed { index, file ->
@@ -337,9 +344,25 @@ private class DesktopMainFixture(private val unread: Boolean = false) : AutoClos
         mainMessages.filter { it.kind == MessageKind.FILE })))
 
     override fun close() = mediaAssets.close()
-    private val titles = listOf("nngGram 开发组", "Miuix 设计交流", "收藏夹", "桌面应用研究所", "开源周刊", "设计伙伴", "周末计划", "Telegram 服务通知")
-    private val snippets = listOf("这版就按这个方向继续，细节我来补齐。", "设计伙伴：组件间距已经同步", "桌面版使用记录", "小窗：附件已经发到群里", "本周值得关注的几个小项目", "好的，稍后我来补充。", "一起去看一场日落吧", "登录成功，欢迎回来")
-    val conversations: Map<Long, PersistentList<ChatMessage>> = titles.mapIndexed { index, _ ->
+    private val examples = listOf(
+        "nngGram 开发组" to "这版就按这个方向继续，细节我来补齐。",
+        "Miuix 设计交流" to "设计伙伴：组件间距已经同步",
+        "收藏夹" to "桌面版使用记录",
+        "桌面应用研究所" to "小窗：附件已经发到群里",
+        "开源周刊" to "本周值得关注的几个小项目",
+        "设计伙伴" to "好的，稍后我来补充。",
+        "周末计划" to "一起去看一场日落吧",
+        "Telegram 服务通知" to "登录成功，欢迎回来",
+    ) + if (appearance) listOf(
+        "窗口布局讨论" to "我补拍了浅色和深色的对照图，稍后把 125% 缩放的窗口也放进去。",
+        "像素检查" to "蓝色入口的位置已经对齐，可以再看一下窄窗口。",
+        "桌面快捷键" to "这里汇总了本轮调整过的搜索和返回操作。",
+        "图片整理" to "预览图已按尺寸分组，合成样本在第二个文件夹。",
+        "构建记录" to "最新的测试步骤和产物路径已经补齐。",
+        "字体试验" to "晚点再用不同字体复核长标题。",
+        "资料归档" to "这几条记录可以留到下周一起回看。",
+    ) else emptyList()
+    val conversations: Map<Long, PersistentList<ChatMessage>> = examples.mapIndexed { index, (_, snippet) ->
         val id = mainId + index
         id to if (index == 0) mainMessages else persistentListOf(ChatMessage(
             id = 2000 + id, chatId = id, senderId = 900002,
@@ -348,16 +371,17 @@ private class DesktopMainFixture(private val unread: Boolean = false) : AutoClos
                 6 -> date - 3 * 86_400
                 7 -> date - 4 * 86_400
                 else -> date - index * 15 * 60
-            }, text = snippets[index],
+            }, text = snippet,
         ))
     }.toMap()
-    val chats = titles.mapIndexed { index, title ->
+    val chats = examples.mapIndexed { index, (title, _) ->
         val id = mainId + index
         val order = (1000 - index * 10).toLong()
         val folder = when (index) { 0, 3, 5 -> 1; 1, 6 -> 2; 4, 7 -> 3; else -> 0 }
         ChatItem(
             id = id, title = title, order = order,
             unreadCount = when (index) { 0 -> if (unread) 2 else 0; 1 -> 3; 3 -> 12; 4 -> 18; else -> 0 },
+            isMuted = appearance && (index == 1 || index == 8 || index == 11),
             lastReadInboxId = if (unread && index == 0) 1001 else 0,
             lastMessage = conversations.getValue(id).last(),
             lastReadOutboxId = 1005,

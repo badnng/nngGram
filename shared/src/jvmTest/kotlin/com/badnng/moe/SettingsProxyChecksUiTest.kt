@@ -171,7 +171,7 @@ class SettingsProxyChecksUiTest {
             }
         }.use { scene ->
             scene.settledFrame(); scene.click(scene.description("打开账号菜单")); scene.settledFrame()
-            scene.click(scene.description("设置")); scene.settledFrame()
+            scene.click(scene.buttonBounds("设置")); scene.settledFrame()
             scene.click(scene.tab(SettingsDestination.ADVANCED)); scene.settledFrame()
             val call = f.calls.single(); assertTrue(call.current())
             scene.click(scene.description("返回聊天"))

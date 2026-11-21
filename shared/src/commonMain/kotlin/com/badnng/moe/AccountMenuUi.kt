@@ -56,11 +56,10 @@ import com.badnng.moe.status.presentation
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
-import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import top.yukonga.miuix.kmp.squircle.isSquircleEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.window.WindowDialog
 import kotlin.math.roundToInt
 
@@ -98,9 +97,10 @@ internal fun AccountAvatarButton(snapshot: ChatSnapshot, features: ChatFeatureAc
         Spacer(measured.clearAndSetSemantics { hideFromAccessibility() })
         return
     }
-    IconButton(onClick, measured.clip(CircleShape).semantics { contentDescription = if (expanded) "关闭账号菜单" else "打开账号菜单" },
-        holdDownState = expanded, backgroundColor = if (expanded) MiuixTheme.colorScheme.tertiaryContainer else Color.Transparent,
-        minHeight = 40.dp, minWidth = 40.dp, cornerRadius = if (compact) 20.dp else 26.dp) {
+    IconButton(onClick, measured.clip(CircleShape).chatHandCursor()
+        .semantics { contentDescription = if (expanded) "关闭账号菜单" else "打开账号菜单" },
+        holdDownState = expanded, backgroundColor = MiuixTheme.colorScheme.secondaryContainer,
+        minHeight = 35.dp, minWidth = 35.dp, cornerRadius = if (compact) 20.dp else 26.dp) {
         AccountAvatar(snapshot, features, Modifier.size(if (compact) 36.dp else 44.dp), compact = compact)
     }
 }
@@ -149,6 +149,7 @@ internal fun AccountMenuOverlay(
     progress: Float = 1f,
     interactive: Boolean = true,
     showAvatar: Boolean = true,
+    progressProvider: (() -> Float)? = null,
 ) {
     val density = LocalDensity.current
     val focusManager = LocalFocusManager.current
@@ -162,7 +163,7 @@ internal fun AccountMenuOverlay(
     }
     // A blurred outline mask avoids the spot-shadow occluder seam on this concave arrow shape.
     val menuShadow = remember { Shadow(radius = 18.dp, color = Color.Black.copy(alpha = 0.22f), offset = DpOffset(0.dp, 6.dp)) }
-    val reveal = progress.coerceIn(0f, 1f)
+    val reveal = progressProvider ?: { progress }
     val focus = remember { FocusRequester() }
     var ownsFocus by remember { mutableStateOf(false) }
     val backdropInteraction = remember { MutableInteractionSource() }
@@ -192,13 +193,14 @@ internal fun AccountMenuOverlay(
             .width(with(density) { position.width.toDp() }).heightIn(max = maxHeight)
             // LayerOutsets writes its alpha paint into the parent display list. Refresh that
             // list as reveal changes, or Compose/Skia can retain the first translucent frame.
-            .drawWithContent { if (reveal > 0f) drawContent() }
+            .drawWithContent { if (reveal() > 0f) drawContent() }
             .graphicsLayer {
-                alpha = reveal
+                val fraction = reveal().coerceIn(0f, 1f)
+                alpha = fraction
                 outsets = LayerOutsets(40.dp)
-                scaleX = 0.92f + 0.08f * reveal
+                scaleX = 0.92f + 0.08f * fraction
                 scaleY = scaleX
-                translationY = -8.dp.toPx() * (1f - reveal)
+                translationY = -8.dp.toPx() * (1f - fraction)
                 transformOrigin = TransformOrigin(if (position.width > 0f) (position.arrowCenter / position.width).coerceIn(0f, 1f) else 0.5f, 0f)
             }
             .dropShadow(menuShape, menuShadow).clip(menuShape)) {
@@ -213,7 +215,7 @@ internal fun AccountMenuOverlay(
             Box(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = bodyMaxHeight)
                 .background(colors.surfaceContainer)
                 .clickable(interactionSource = cardInteraction, indication = null, onClick = {})) {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).scrollEndHaptic().padding(vertical = 10.dp)) {
+                Column(Modifier.fillMaxWidth().overScrollVertical().verticalScroll(rememberScrollState()).padding(vertical = 10.dp)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         AccountAvatar(snapshot, features, Modifier.size(48.dp))
@@ -261,8 +263,8 @@ private fun AccountMenuRow(label: String, icon: ImageVector, enabled: Boolean = 
     unavailable: String = "暂未开放", onClick: () -> Unit = {}) {
     val colors = MiuixTheme.colorScheme
     val color = if (enabled) colors.onSurface else colors.onSurfaceVariantSummary.copy(alpha = 0.55f)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).chatSquircleSurface(Color.Transparent, 15.dp)
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+        .chatMenuSurface(enabled).chatMenuClickable(onClick, enabled, Role.Button)
         .semantics { if (!enabled) disabled() }.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Icon(icon, null, Modifier.size(22.dp), tint = color)
@@ -276,7 +278,7 @@ private fun AccountMenuToggle(label: String, icon: ImageVector, checked: Boolean
     onChange: (Boolean) -> Unit, unavailable: String = "暂未开放") {
     val colors = MiuixTheme.colorScheme
     val color = if (enabled) colors.onSurface else colors.onSurfaceVariantSummary.copy(alpha = 0.55f)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).chatSquircleSurface(Color.Transparent, 15.dp)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).chatMenuSurface(enabled).chatHandCursor(enabled)
         .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
         .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -292,14 +294,14 @@ private fun AccountMenuToggle(label: String, icon: ImageVector, checked: Boolean
 @Composable
 private fun AccountMenuRule() {
     Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp).height(1.dp)
-        .squircleBackground(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.1f), 0.dp))
+        .background(MiuixTheme.colorScheme.dividerLine))
 }
 
 @Composable
 internal fun AccountProfileDialog(show: Boolean, snapshot: ChatSnapshot, features: ChatFeatureActions,
     showPhone: Boolean, onDismiss: () -> Unit) {
     WindowDialog(show, title = "我的资料", summary = "Telegram 账号资料", maxWidth = 420.dp, onDismissRequest = onDismiss) {
-        Column(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.heightIn(max = 500.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             AccountProfileAppearanceHeader(snapshot, active = show && snapshot.enabled,
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) { avatarModifier ->
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {

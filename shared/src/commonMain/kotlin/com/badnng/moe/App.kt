@@ -43,6 +43,9 @@ data class RuntimeInfo(val platform: String = "Desktop / JVM", val javaVersion: 
 /** Lets the desktop host keep its window chrome in sync with the in-app theme choice. */
 val LocalAppThemeObserver = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
 
+/** The opt-in, synthetic Appearance render supplies a reproducible system theme. */
+val LocalAppAppearancePreviewDark = staticCompositionLocalOf<Boolean?> { null }
+
 @Composable
 fun App(
     runtimeInfo: RuntimeInfo = RuntimeInfo(),
@@ -98,7 +101,8 @@ fun App(
         savePreferences(it.copy(theme = preferences.theme, manualThemeDark = preferences.manualThemeDark,
             customDeviceModel = preferences.customDeviceModel))
     }
-    val observedSystemDark = LocalSettingsSystemThemeObservation.current.current()
+    val previewSystemDark = LocalAppAppearancePreviewDark.current.takeUnless { settingsPersistence }
+    val observedSystemDark = previewSystemDark ?: LocalSettingsSystemThemeObservation.current.current()
     val themeCoordinator = remember { SettingsThemeCoordinator(preferences.themeStatePreferences(), observedSystemDark) }
     val themeState = observeSettingsSystemTheme(themeCoordinator.state, observedSystemDark)
     SideEffect { themeCoordinator.observe(observedSystemDark) }
@@ -138,6 +142,7 @@ fun App(
     }
     val settingsSavedState = key(runtime?.generation) { androidx.compose.runtime.saveable.rememberSaveableStateHolder() }
     val workspaceSession = remember(runtime?.generation) { ChatWorkspaceSession(runtime?.chats ?: com.badnng.moe.chat.ChatSnapshot()) }
+    val appearanceGuide = remember(runtime?.generation) { AppearanceGuideState() }
     val latestRuntime = rememberUpdatedState(runtime)
     val latestSettingsActions = rememberUpdatedState(settingsActions)
     var pendingRootLockEpoch by remember(runtime?.generation) { mutableStateOf<Long?>(null) }
@@ -278,6 +283,7 @@ fun App(
     SettingsFontHost(preferences, active = !exitRequested && !localRootBlocked, reloadKey = fontReloadRevision) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).localLockUserActivity(onAppActivity)) {
             val contentDensity = LocalDensity.current
+            val captionInset = desktopCaptionInset()
             val contentWidth = with(contentDensity) { constraints.maxWidth.toDp() }
             val wide = contentWidth >= 980.dp
             val nativeWelcome = live?.appWelcomeState(active = !exitRequested,
@@ -305,7 +311,7 @@ fun App(
                 // A direct branch removes the whole old page, including native Popup,
                 // recording and media owners. App-owned drafts and revisions stay above it.
                 LocalLockScreen(runtime.localLock, settingsActions.localLock, windowFocused,
-                    modifier = Modifier.fillMaxSize(), awaitingLock = pendingRootLockEpoch != null,
+                    modifier = Modifier.fillMaxSize().padding(top = captionInset), awaitingLock = pendingRootLockEpoch != null,
                     onStop = onStop, onExit = onExit, active = !exitRequested,
                     onRecheckProtection = onStart.takeIf { runtime.canStart && !exitRequested &&
                         runtime.localLock.phase == com.badnng.moe.settings.LocalLockPhase.RECOVERY })
@@ -314,7 +320,7 @@ fun App(
                 // owners must dispose immediately, while the App-owned drafts above survive.
                 LoginEmailSetupPage(runtime.loginEmail, settingsActions.loginEmail,
                     com.badnng.moe.settings.LoginEmailEntryKind.MANDATORY,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().padding(top = captionInset),
                     ready = runtime.status.authorization == AuthorizationPhase.READY &&
                         runtime.status.engine == EnginePhase.INITIALIZED &&
                         runtime.proxy in setOf(ProxyStatus.DIRECT, ProxyStatus.ENABLED),
@@ -327,12 +333,35 @@ fun App(
                     (slideInHorizontally(tween(240)) { direction * it / 5 } + fadeIn(tween(200))) togetherWith
                         (slideOutHorizontally(tween(220)) { -direction * it / 5 } + fadeOut(tween(160)))
                 }) { chatPage ->
+             Box(Modifier.fillMaxSize().padding(top = if (chatPage == "chat") 0.dp else captionInset)) {
             if (chatPage == "chat" && live != null) {
                 val visibilityRevision = settingsVisibility.revision
                 val chatThemeLease = remember(live.generation, route == "chat", visibilityRevision) { ThemePageLease() }
                 DisposableEffect(chatThemeLease) { onDispose { chatThemeLease.close() } }
                 val chatThemeOwner = { chatThemeLease.alive && currentThemeRoute.value == "chat" && !currentThemeBlocked.value &&
                     !showSettings && settingsVisibility.revision == visibilityRevision }
+                val appearanceOwner = {
+                    chatThemeOwner() && latestRuntime.value?.let {
+                        it.generation == live.generation && it.chats.selected == null
+                    } == true
+                }
+                val appearanceActions = AppearanceGuideActions(
+                    appearanceGuide,
+                    isCurrent = appearanceOwner,
+                    onTheme = { themeCoordinator.chooseAppearanceTheme(it, appearanceOwner, saveTheme) },
+                    onMode = { mode ->
+                        if (appearanceOwner() && preferences.chatMode != mode) {
+                            savePreferences(preferences.copy(chatMode = mode))
+                        }
+                    },
+                    onOpenSettings = {
+                        if (appearanceOwner()) {
+                            settingsState.openChatAppearance()
+                            showSettings = true
+                        }
+                    },
+                )
+                CompositionLocalProvider(LocalWorkspaceAppearanceActions provides appearanceActions) {
                 ChatWorkspace(
                     snapshot = live.chats,
                     connection = live.status.connection,
@@ -359,6 +388,7 @@ fun App(
                     onSettingsFolderPreferences = updateFolderPreferences,
                     onLockNow = requestLocalLock.takeIf { live.localLock.canLockNow },
                 )
+                }
             } else if (chatPage == "settings" && live != null) {
                 val visibilityRevision = settingsVisibility.revision
                 val themeNavigationRevision = settingsState.themeNavigationRevision
@@ -392,12 +422,10 @@ fun App(
                             settingsThemeOwner() && current()
                         })
                     }) {
-                    SettingsPanel(theme, chooseTheme, draft, { draft = it }, diagnostics,
+                    settingsRuntimeRows(theme, chooseTheme, draft, { draft = it }, diagnostics,
                         { diagnostics = !diagnostics }, runtimeInfo, displayedStatus, runtime = live,
-                        onOpenConfig = onOpenConfig, configurationOpenError = configurationOpenError,
                         themeOwner = diagnosticThemeOwner, themeOwnerIdentity = Triple(live.generation, visibilityRevision, themeNavigationRevision),
-                        themeActive = route == "settings")
-                    if (diagnostics) EventHistory(live)
+                        themeActive = route == "settings", includeEventHistory = true)
                 }
             } else if (chatPage == "setup") {
                 val guide = setupGuide
@@ -458,7 +486,7 @@ fun App(
                         StatusWorkspace(scenario, displayedStatus, onScenario, onConnection, Modifier.weight(1f), live, onStart,
                             onStop, onRestart, exitRequested, onContinueExit, onSubmitLogin)
                         SettingsPanel(theme, chooseTheme, draft, { draft = it }, diagnostics,
-                            { diagnostics = !diagnostics }, runtimeInfo, displayedStatus, Modifier.width(320.dp), live, onOpenConfig, configurationOpenError,
+                            { diagnostics = !diagnostics }, runtimeInfo, displayedStatus, Modifier.width(320.dp), live,
                             themeOwner = diagnosticThemeOwner, themeOwnerIdentity = visibilityRevision, themeActive = route == "runtime")
                     }
                 } else {
@@ -466,8 +494,7 @@ fun App(
                         onStop = onStop, onRestart = onRestart, exitRequested = exitRequested,
                         onContinueExit = onContinueExit, onSubmitLogin = onSubmitLogin)
                     SettingsPanel(theme, chooseTheme, draft, { draft = it }, diagnostics,
-                        { diagnostics = !diagnostics }, runtimeInfo, displayedStatus, runtime = live, onOpenConfig = onOpenConfig,
-                        configurationOpenError = configurationOpenError, themeOwner = diagnosticThemeOwner,
+                        { diagnostics = !diagnostics }, runtimeInfo, displayedStatus, runtime = live, themeOwner = diagnosticThemeOwner,
                         themeOwnerIdentity = visibilityRevision, themeActive = route == "runtime")
                 }
                 if (diagnostics && live != null) EventHistory(live)
@@ -475,6 +502,7 @@ fun App(
             }
             }
             }
+             }
             SettingsThemeConfirmationDialog(themeCoordinator, !exitRequested && !mandatoryLoginEmail && !localRootBlocked)
             if (live != null && !exitRequested && !mandatoryLoginEmail && !localRootBlocked &&
                 live.status.authorization == AuthorizationPhase.READY)
@@ -616,95 +644,145 @@ private fun SettingsPanel(
     status: ClientStatus,
     modifier: Modifier = Modifier,
     runtime: RuntimeSnapshot? = null,
-    onOpenConfig: () -> Unit = {},
-    configurationOpenError: String? = null,
     themeOwner: () -> Boolean = { true },
     themeOwnerIdentity: Any = Unit,
     themeActive: Boolean = true,
 ) {
+    val rows = settingsRuntimeRows(theme, onTheme, draft, onDraft, diagnostics, onDiagnostics, runtimeInfo, status,
+        runtime, themeOwner, themeOwnerIdentity, themeActive)
+    Box(modifier) { SettingsPageRows(rows) }
+}
+
+@Composable
+private fun settingsRuntimeRows(
+    theme: ColorSchemeMode,
+    onTheme: (ColorSchemeMode, () -> Boolean) -> Unit,
+    draft: TextFieldValue,
+    onDraft: (TextFieldValue) -> Unit,
+    diagnostics: Boolean,
+    onDiagnostics: () -> Unit,
+    runtimeInfo: RuntimeInfo,
+    status: ClientStatus,
+    runtime: RuntimeSnapshot?,
+    themeOwner: () -> Boolean,
+    themeOwnerIdentity: Any,
+    themeActive: Boolean,
+    includeEventHistory: Boolean = false,
+): SettingsRows.() -> Unit {
     val pageActive = themeActive && LocalSettingsPageActive.current
     val currentActive = rememberUpdatedState(pageActive)
     val currentOwner = rememberUpdatedState(themeOwner)
     val lease = remember(themeOwnerIdentity, pageActive) { ThemePageLease() }
     DisposableEffect(lease) { onDispose { lease.close() } }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Card(Modifier.fillMaxWidth(), cornerRadius = 24.dp, insideMargin = PaddingValues(22.dp)) {
-            Text("基础配置", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
-            Spacer(Modifier.height(20.dp))
-            Text("外观", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("自动" to ColorSchemeMode.System, "浅色" to ColorSchemeMode.Light, "深色" to ColorSchemeMode.Dark).forEach { (name, mode) ->
-                    Choice(name, settingsThemeBaseMode(theme) == mode) {
-                        if (currentActive.value && lease.alive) onTheme(mode) { lease.alive && currentActive.value && currentOwner.value() }
+    val pageCurrent = { lease.alive && currentActive.value && currentOwner.value() }
+    return {
+        group("runtime:basics", "基础配置", buildList {
+            add(SettingsListRow("theme", interactive = pageActive) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("外观", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val modes = listOf("自动" to ColorSchemeMode.System, "浅色" to ColorSchemeMode.Light, "深色" to ColorSchemeMode.Dark)
+                        for ((name, mode) in modes) {
+                            Choice(name, settingsThemeBaseMode(theme) == mode) {
+                                if (pageCurrent()) onTheme(mode, pageCurrent)
+                            }
+                        }
                     }
                 }
+            })
+            if (runtime != null) add(settingsListRow("connection", "连接方式：${runtime.proxy.label()}",
+                summary = "可在高级设置中管理代理。"))
+        })
+        if (runtime == null) {
+            item("runtime:ime-input") {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("中文输入体验", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    TextField(value = draft, onValueChange = onDraft, label = "试着输入一句中文",
+                        modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 5)
+                    SettingsNote("仅在此窗口预览，不会发送或保存。")
+                }
             }
-            Spacer(Modifier.height(24.dp))
-            if (runtime != null) {
-                Text("连接方式：${runtime.proxy.label()}", fontSize = 13.sp)
-                Text("可在高级设置中管理代理。", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            } else {
-                Text("中文输入体验", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(10.dp))
-                TextField(value = draft, onValueChange = onDraft, label = "试着输入一句中文", modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 5)
-                Spacer(Modifier.height(10.dp))
-                Text("仅在此窗口预览，不会发送或保存。", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                if (draft.text.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
+            if (draft.text.isNotEmpty()) {
+                item("runtime:ime-result") {
                     Text(draft.text, fontSize = 14.sp)
-                    Spacer(Modifier.height(10.dp))
+                }
+                item("runtime:ime-clear") {
                     Choice("清空输入", false) { onDraft(TextFieldValue()) }
                 }
             }
         }
-        Card(Modifier.fillMaxWidth(), cornerRadius = 24.dp, insideMargin = PaddingValues(22.dp)) {
-            Text(if (runtime == null) "检查窗口体验" else "运行诊断", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(12.dp))
-            Text(if (runtime == null) "切换外观、缩放窗口，或输入中文。窄窗口下配置区域会移到状态区域下方。" else "查看原生版本、加载位置与安全事件。手机号、验证码和二步验证密码不会出现在诊断记录中。", fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            Spacer(Modifier.height(18.dp))
-            Choice(if (diagnostics) "收起诊断" else "查看诊断", diagnostics, onDiagnostics)
+        group("runtime:diagnostics", if (runtime == null) "检查窗口体验" else "运行诊断", buildList {
+            val description = if (runtime == null) "切换外观、缩放窗口，或输入中文。窄窗口下配置区域会移到状态区域下方。"
+                else "查看原生版本、加载位置与安全事件。手机号、验证码和二步验证密码不会出现在诊断记录中。"
+            add(settingsListRow("description", description))
+            add(SettingsListRow("toggle", interactive = pageActive) {
+                Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Choice(if (diagnostics) "收起诊断" else "查看诊断", diagnostics) {
+                        if (pageCurrent()) onDiagnostics()
+                    }
+                }
+            })
             if (diagnostics) {
-                Spacer(Modifier.height(16.dp))
-                Text("数据来源：${if (runtime == null) "内置演示" else "真实 TDLib"}\n平台：${runtimeInfo.platform}\nJVM：${runtimeInfo.javaVersion}\nTDLib：${runtime?.native?.version ?: "尚未加载"}", fontSize = 12.sp)
+                add(settingsListRow("source", "数据来源", summary = if (runtime == null) "内置演示" else "真实 TDLib"))
+                add(settingsListRow("platform", "平台", summary = runtimeInfo.platform))
+                add(settingsListRow("jvm", "JVM", summary = runtimeInfo.javaVersion))
+                add(settingsListRow("tdlib", "TDLib", summary = runtime?.native?.version ?: "尚未加载"))
                 runtime?.native?.let { native ->
-                    Spacer(Modifier.height(8.dp))
-                    Text("提交：${native.commit}\n原生目录：${native.directory}", fontSize = 12.sp)
+                    add(settingsListRow("commit", "提交", summary = native.commit))
+                    add(settingsListRow("native-directory", "原生目录", summary = native.directory))
                 }
                 runtime?.dataPath?.let { path ->
-                    Spacer(Modifier.height(8.dp))
-                    Text("数据目录：$path", fontSize = 12.sp)
+                    add(settingsListRow("data-directory", "数据目录", summary = path))
                 }
-                Spacer(Modifier.height(8.dp))
-                Text("引擎：${status.engine}\n授权：${status.authorization}\n连接：${status.connection}", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                runtime?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text("运行轮次：${it.generation}\n安全事件日志：${it.eventLogPath ?: "尚未建立"}", fontSize = 12.sp)
-                    if (!it.eventLogAvailable) {
-                        Spacer(Modifier.height(8.dp))
-                        Text("本地事件日志暂时无法写入，本次运行记录仍可在下方查看。", fontSize = 12.sp, color = MiuixTheme.colorScheme.error)
+                add(settingsListRow("engine", "引擎", summary = status.engine.name))
+                add(settingsListRow("authorization", "授权", summary = status.authorization.name))
+                add(settingsListRow("connection-status", "连接", summary = status.connection.name))
+                if (runtime != null) {
+                    add(settingsListRow("generation", "运行轮次", summary = runtime.generation.toString()))
+                    add(settingsListRow("event-log", "安全事件日志", summary = runtime.eventLogPath ?: "尚未建立"))
+                    if (!runtime.eventLogAvailable) {
+                        add(SettingsListRow("event-log-error", interactive = false) {
+                            Box(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                SettingsNote("本地事件日志暂时无法写入，本次运行记录仍可在下方查看。", error = true)
+                            }
+                        })
                     }
                 }
             }
-        }
+        })
+        if (diagnostics && runtime != null && includeEventHistory) diagnosticEventRows(runtime.events)
     }
 }
 
 @Composable
 private fun EventHistory(runtime: RuntimeSnapshot) {
-    Card(Modifier.fillMaxWidth(), cornerRadius = 24.dp, insideMargin = PaddingValues(24.dp)) {
-        Text("最近事件", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        Text("最新 12 条记录 · 时间为 UTC · 仅记录状态与分类，不包含凭据或 TDLib 原始响应", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        runtime.events.takeLast(12).asReversed().forEach { event ->
-            Spacer(Modifier.height(16.dp))
-            Text("${event.timeLabel}  ·  第 ${event.generation} 轮  ·  ${event.summary}", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text("${event.engine.presentation().label} / ${event.authorization.presentation().label} / ${event.connection.presentation().label}", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            event.category?.let { category ->
-                Text("${category.label()}${event.requestErrorCode?.let { " · 错误代码 $it" } ?: ""}：${event.recovery}", fontSize = 12.sp)
+    SettingsPageRows { diagnosticEventRows(runtime.events) }
+}
+
+private fun SettingsRows.diagnosticEventRows(events: List<DiagnosticEvent>) {
+    val occurrences = mutableMapOf<String, Int>()
+    val rows = events.takeLast(12).map { event ->
+        val identity = "${event.generation}:${event.timestampEpochMillis}:${event.kind.name}:" +
+            "${event.engine.name}:${event.authorization.name}:${event.connection.name}:${event.category?.name}:${event.requestErrorCode}"
+        val occurrence = occurrences.getOrElse(identity) { 0 }
+        occurrences[identity] = occurrence + 1
+        SettingsListRow("event:$identity:$occurrence", interactive = false) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("${event.timeLabel}  ·  第 ${event.generation} 轮  ·  ${event.summary}", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                SettingsNote("${event.engine.presentation().label} / ${event.authorization.presentation().label} / ${event.connection.presentation().label}")
+                event.category?.let { category ->
+                    val errorCode = event.requestErrorCode?.let { " · 错误代码 $it" }.orEmpty()
+                    Text("${category.label()}$errorCode：${event.recovery}", fontSize = 12.sp)
+                }
             }
         }
     }
+    group("runtime:events", "最近事件", buildList {
+        add(settingsListRow("description", "最新 12 条记录 · 时间为 UTC · 仅记录状态与分类，不包含凭据或 TDLib 原始响应"))
+        addAll(rows.asReversed())
+    })
 }
 
 private fun FailureCategory.label(): String = when (this) {

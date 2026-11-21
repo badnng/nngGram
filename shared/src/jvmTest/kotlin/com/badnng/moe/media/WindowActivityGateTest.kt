@@ -1,8 +1,13 @@
 package com.badnng.moe.media
 
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -12,6 +17,50 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WindowActivityGateTest {
+    @Test
+    fun transparentOrInactiveOwnersCancelTimersUntilBothAreVisible() = runTest {
+        val activity = MutableStateFlow(true)
+        val alpha = mutableFloatStateOf(0f)
+        var ticks = 0
+        backgroundScope.launch {
+            whileMediaVisible(activity, { alpha.floatValue > 0f }) {
+                while (true) {
+                    ticks++
+                    delay(16L)
+                }
+            }
+        }
+        runCurrent()
+        advanceTimeBy(100)
+        assertEquals(0, ticks)
+
+        Snapshot.withMutableSnapshot { alpha.floatValue = .2f }
+        runCurrent()
+        advanceTimeBy(50)
+        assertEquals(4, ticks)
+
+        activity.value = false
+        runCurrent()
+        advanceTimeBy(100)
+        assertEquals(4, ticks)
+
+        Snapshot.withMutableSnapshot { alpha.floatValue = 0f }
+        activity.value = true
+        runCurrent()
+        advanceTimeBy(100)
+        assertEquals(4, ticks)
+
+        Snapshot.withMutableSnapshot { alpha.floatValue = 1f }
+        runCurrent()
+        advanceTimeBy(50)
+        assertEquals(8, ticks)
+
+        Snapshot.withMutableSnapshot { alpha.floatValue = 0f }
+        runCurrent()
+        advanceTimeBy(100)
+        assertEquals(8, ticks)
+    }
+
     @Test
     fun minimizationPausesWithoutSceneFramesAndFocusDoesNotResume() = runTest {
         val focused = MutableStateFlow(true)

@@ -8,7 +8,8 @@ import com.badnng.moe.chat.MediaFormat
 @Composable
 internal expect fun ReactionMediaPreview(
     staticPath: String?, staticFormat: MediaFormat?, animationPath: String?, animationFormat: MediaFormat?,
-    animate: Boolean, staticFirstFrame: Boolean = true, modifier: Modifier = Modifier, placeholder: @Composable () -> Unit,
+    animate: Boolean, staticFirstFrame: Boolean = true, modifier: Modifier = Modifier,
+    drawVisible: (() -> Boolean)? = null, placeholder: @Composable () -> Unit,
 )
 
 /** A native center/around asset plays one cycle for one observed addition, then releases its decoder. */

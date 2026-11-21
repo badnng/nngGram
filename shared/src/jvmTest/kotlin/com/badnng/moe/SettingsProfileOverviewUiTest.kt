@@ -77,6 +77,26 @@ class SettingsProfileOverviewUiTest {
         }
     }
 
+    @Test fun closingTheEditorShrinksItsCardBeforeRemovingItFromLayout() {
+        val f = Fixture(height = 1500)
+        f.scene().use { scene ->
+            scene.settledFrame()
+            val collapsed = scene.profileCard()
+            scene.click(scene.description("更改个人资料")); scene.settledFrame()
+            val expanded = scene.profileCard()
+            assertTrue(expanded.height > collapsed.height)
+            scene.clickWithoutAdvancing(scene.action("取消"))
+            scene.settledFrame(4, 16)
+            val closing = scene.profileCard()
+            assertTrue(closing.height > collapsed.height && closing.height < expanded.height,
+                "The outgoing form must shrink continuously while determining the card height.")
+            assertTrue(scene.editors().isEmpty(), "The retained outgoing form must stop accepting input immediately.")
+            scene.settledFrame()
+            assertEquals(collapsed, scene.profileCard())
+            assertTrue(f.saves.isEmpty())
+        }
+    }
+
     @Test fun oneSaveSerializesChangedNativeFieldsAndPartialFailureRetainsTheRemainingDraft() {
         val f = Fixture(height = 1500)
         f.scene().use { scene ->

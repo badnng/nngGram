@@ -9,8 +9,13 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,33 +39,28 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.badnng.moe.chat.*
+import com.badnng.moe.media.windowActivityAllowsAnimation
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
 internal fun ChatListPane(
@@ -78,57 +78,60 @@ internal fun ChatListPane(
     state: ChatListPaneState = rememberChatListPaneState(snapshot.token.generation, snapshot.activeList),
     pageInteractive: Boolean = true,
     onLockNow: (() -> Unit)? = null,
+    chrome: ChatListCardChrome,
 ) {
     val colors = MiuixTheme.colorScheme
     val compact = LocalDesktopChatLayout.current.compact
     val slim = !LocalDesktopChatLayout.current.showRail
     val paneState = state.forList(snapshot.activeList)
-    var query by paneState::query
-    val chats = remember(snapshot.items, query.text) { visibleChatItems(snapshot.items, ChatListFilter.ALL, query.text) }
+    val filter = paneState.filter
+    val filteredChats = remember(snapshot.items, filter.mode, filter.query) {
+        visibleChatItems(snapshot.items, filter.mode, filter.query)
+    }
+    val folderOrder = remember(snapshot.folders, snapshot.mainListPosition) {
+        snapshot.folders.map { it.id }.toMutableList().apply {
+            add(snapshot.mainListPosition.coerceIn(0, size), 0)
+            add(-1)
+        }
+    }
     val listState = paneState.listState
     val tabScroll = state.tabScroll
     val scrollScope = rememberCoroutineScope()
     val showScrollToTop by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
-    LaunchedEffect(paneState, query.text) {
-        if (paneState.appliedQuery != null && paneState.appliedQuery != query.text) listState.scrollToItem(0)
-        paneState.appliedQuery = query.text
-    }
     val revealSelectedTabOnMount = !state.headerHasMounted
     SideEffect { state.headerHasMounted = true }
-    val backdrop = rememberChatBackdrop()
+    val surface = colors.surfaceContainer
+    val backdrop = rememberChatBackdrop(surface)
     var headerHeight by remember { mutableIntStateOf(0) }
     var listViewportHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val headerInset = with(density) { headerHeight.toDp() }
     val headerFeather = 24.dp
-    val bodyTarget = remember(snapshot, paneState, query.text) {
-        ChatListBodyTarget(snapshot, paneState, query.text)
-    }
+    val bodyContent = ChatListBodyContent(snapshot, paneState, filteredChats, filter.active)
     val headerContent: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth()) {
             if (collapsed) {
                 Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     leadingContent?.invoke()
+                    chrome.onToggleCollapsed?.let { onToggle ->
+                        WorkspaceActionIcon(MiuixIcons.Regular.Sidebar, "展开聊天栏", onToggle,
+                            enabled = pageInteractive, modifier = Modifier.chatListHeaderControlSurface(18.dp, circular = true))
+                    }
                     WorkspaceActionIcon(MiuixIcons.Regular.Search, "搜索聊天", onSearch,
-                        modifier = Modifier.chatListHeaderControlSurface(18.dp, circular = true))
-                    if (onLockNow != null && query.text.isEmpty()) WorkspaceActionIcon(MiuixIcons.Regular.Lock, "锁定应用", onLockNow,
+                        enabled = pageInteractive, modifier = Modifier.chatListHeaderControlSurface(18.dp, circular = true))
+                    if (onLockNow != null) WorkspaceActionIcon(MiuixIcons.Regular.Lock, "锁定应用", onLockNow,
                         enabled = pageInteractive, modifier = Modifier.chatListHeaderControlSurface(18.dp, circular = true))
                     folderTabs?.invoke()
                 }
             } else {
-                Row(Modifier.fillMaxWidth()
-                    .padding(start = if (slim) 12.dp else 18.dp, end = if (slim) 8.dp else 22.dp,
-                        top = if (compact) 18.dp else 28.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    leadingContent?.invoke()
-                    ChatListSearch(query, { query = it }, Modifier.weight(1f).onFocusChanged { if (it.isFocused) onSearch() })
-                    if (onLockNow != null && query.text.isEmpty()) WorkspaceActionIcon(MiuixIcons.Regular.Lock, "锁定应用", onLockNow,
-                        enabled = pageInteractive, modifier = Modifier.chatListHeaderControlSurface(18.dp, circular = true))
-                    if (slim) WorkspaceActionIcon(MiuixIcons.Regular.More, "管理文件夹", onManageFolders,
-                        modifier = Modifier.chatListHeaderControlSurface(18.dp, circular = true))
-                }
-                if (folderTabs != null) folderTabs() else Row(Modifier.fillMaxWidth()
+                ChatListCardHeader(
+                    title = if (snapshot.activeList.folderId == 0) "聊天" else snapshot.listTitle(),
+                    chrome = chrome, account = leadingContent, onSearch = onSearch, onLockNow = onLockNow,
+                    onManageFolders = onManageFolders,
+                    enabled = pageInteractive,
+                )
+                if (folderTabs != null) folderTabs() else if (chrome.showInlineFolders) Row(Modifier.fillMaxWidth()
                     .verticalWheelToHorizontal(tabScroll).horizontalScroll(tabScroll)
                     .padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
@@ -146,77 +149,96 @@ internal fun ChatListPane(
                             if (snapshot.activeList.folderId != folder.id) onSelectList(ChatListRef(folder.id))
                         }
                     }
-                    if (slim || snapshot.activeList.folderId == -1) {
-                        ChatListTab("已归档", snapshot.activeList.folderId == -1,
-                            revealSelectedOnMount = revealSelectedTabOnMount,
-                            revealSelectedOnChange = false,
-                            unreadCount = deviceFolderUnread(snapshot, ChatListRef(-1))?.takeIf { it > 0 }) {
-                            if (snapshot.activeList.folderId != -1) onSelectList(ChatListRef(-1))
-                        }
-                    }
                 }
             }
         }
     }
-    Box(modifier.background(colors.surface)) {
+    // The opaque card fill is visible independently of the layer recorded for glass sampling.
+    Box(modifier.background(surface)) {
         CompositionLocalProvider(LocalChatBackdrop provides backdrop) {
         // Folder changes move only the sampled list body. The actual header and its
         // controls remain mounted once above this source through every transition frame.
         key(snapshot.token.generation) {
-            AnimatedContent(bodyTarget,
-                modifier = Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
-                contentKey = { it.snapshot.activeList }, label = "folder list body",
+            AnimatedContent(snapshot.activeList,
+                modifier = Modifier.fillMaxSize().chatBackdropSource(backdrop),
+                label = "folder list body",
                 transitionSpec = {
-                    val order = targetState.snapshot.folders.map { it.id }.toMutableList().apply {
-                        add(targetState.snapshot.mainListPosition.coerceIn(0, size), 0)
-                        add(-1)
-                    }
-                    val direction = if (order.indexOf(targetState.snapshot.activeList.folderId) >=
-                        order.indexOf(initialState.snapshot.activeList.folderId)) 1 else -1
+                    val direction = if (folderOrder.indexOf(targetState.folderId) >= folderOrder.indexOf(initialState.folderId)) 1 else -1
                     (slideInHorizontally(tween(220)) { direction * it / 8 } + fadeIn(tween(180))) togetherWith
                         (slideOutHorizontally(tween(180)) { -direction * it / 8 } + fadeOut(tween(140)))
                 }) { shown ->
-                val interactive = pageInteractive && shown.snapshot.activeList == snapshot.activeList && shown.state === paneState
-                ChatListBody(shown, headerInset, collapsed, features, interactive, onSelect, onRetryLoad,
+                val active = shown == snapshot.activeList
+                val retained = remember(shown) { RetainedChatListBody(bodyContent) }
+                if (active) SideEffect { retained.content = bodyContent }
+                val content = if (active) bodyContent else retained.content
+                val interactive = pageInteractive && active
+                ChatListBody(content, headerInset, collapsed, features, interactive, onSelect, onRetryLoad,
                     onViewportHeight = { if (interactive) listViewportHeight = it })
             }
         }
-        // This glass consumer must be outside the scrolling layer it samples.
-        androidx.compose.animation.AnimatedVisibility(showScrollToTop,
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { headerHeight = it.height }) {
+            ChatProgressiveBlur(backdrop, bottom = false,
+                Modifier.matchParentSize().blurFeather(headerFeather, bottom = false), surface = surface)
+            headerContent()
+        }
+        if (!collapsed) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(ChatListCardNavigationHeight)) {
+                ChatProgressiveBlur(backdrop, bottom = true,
+                    Modifier.matchParentSize().blurFeather(ChatListCardActionHeight + ChatListCardActionGap, bottom = true),
+                    surface = surface)
+                Box(Modifier.matchParentSize().chatListCardNavigationTint(surface))
+            }
+            ChatListCardStartAction(chrome.onStartChat, pageInteractive,
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = ChatListCardNavigationHeight + ChatListCardActionGap))
+            ChatListCardNavigation(
+                snapshot.activeList, onSearch, onSelectList, chrome.onOpenSettings, pageInteractive,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                filterOwner = paneState,
+                onApplyFilter = { updated ->
+                    if (pageInteractive && paneState.filter != updated) {
+                        paneState.filter = updated
+                        listState.requestScrollToItem(0)
+                    }
+                },
+            )
+        }
+        // Paint the return action and its shadow above the footer's feather.
+        AnimatedVisibility(showScrollToTop,
             Modifier.align(if (collapsed) Alignment.BottomCenter else Alignment.BottomStart)
-                .padding(start = if (collapsed) 0.dp else 10.dp, bottom = 10.dp),
+                .padding(start = if (collapsed) 0.dp else 10.dp,
+                    bottom = if (collapsed) 10.dp else ChatListCardNavigationHeight + 10.dp),
             enter = fadeIn(), exit = fadeOut()) {
             FloatingScrollButton(up = true, modifier = Modifier.padding(8.dp),
                 onClick = { scrollScope.launch { listState.animateScrollToItem(0) } },
                 size = if (compact) 32.dp else 40.dp)
         }
-        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { headerHeight = it.height }) {
-            ChatProgressiveBlur(backdrop, bottom = false,
-                Modifier.matchParentSize().blurFeather(headerFeather, bottom = false))
-            headerContent()
-        }
         // Keep the thumb sharp and interactive above the glass, outside its sampled source.
-        if (chats.isNotEmpty() && listViewportHeight > 0) {
+        if (filteredChats.isNotEmpty() && listViewportHeight > 0) {
             WorkspaceScrollbar(listState, Modifier.align(Alignment.TopEnd)
                 .height(with(density) { listViewportHeight.toDp() })
-                .padding(start = 2.dp, end = 2.dp, top = headerInset + 8.dp, bottom = 8.dp))
+                .padding(start = 2.dp, end = 2.dp, top = headerInset + 8.dp,
+                    bottom = if (collapsed) 8.dp else ChatListCardNavigationHeight + 8.dp))
         }
         }
     }
 }
 
-/** Freeze the outgoing folder's query and exact scroll owner while its body exits. */
-private data class ChatListBodyTarget(
+/** Freeze the outgoing folder's items and exact scroll owner while its body exits. */
+private class ChatListBodyContent(
     val snapshot: ChatSnapshot,
     val state: ChatListPaneListState,
-    val query: String,
+    val filteredChats: List<ChatItem>,
+    val filterActive: Boolean,
 ) {
-    override fun toString() = "ChatListBodyTarget(redacted)"
+    override fun toString() = "ChatListBodyContent(redacted)"
 }
+
+private class RetainedChatListBody(var content: ChatListBodyContent)
 
 @Composable
 private fun ChatListBody(
-    target: ChatListBodyTarget,
+    target: ChatListBodyContent,
     headerInset: Dp,
     collapsed: Boolean,
     features: ChatFeatureActions,
@@ -227,27 +249,36 @@ private fun ChatListBody(
 ) {
     val snapshot = target.snapshot
     val colors = MiuixTheme.colorScheme
-    val liveChats = remember(snapshot.items, target.query) {
-        visibleChatItems(snapshot.items, ChatListFilter.ALL, target.query)
+    val menuOrder = remember(target.state, snapshot.token.generation, snapshot.activeList) { ChatListMenuOrder() }
+    val chats by remember(menuOrder, target.filteredChats, snapshot.items) {
+        derivedStateOf { menuOrder.display(target.filteredChats, snapshot.items) }
     }
-    val menuOrder = remember(target.state, snapshot.token.generation, snapshot.activeList, target.query) { ChatListMenuOrder() }
-    val chats = menuOrder.display(liveChats, snapshot.items)
     val nativeIds = remember(snapshot.items) { snapshot.items.mapTo(mutableSetOf()) { it.id } }
     val listState = target.state.listState
     var visibleViewport by remember { mutableStateOf<Rect?>(null) }
     val headerInsetPixels = with(LocalDensity.current) { headerInset.toPx() }
-    val visible by remember(listState) {
-        derivedStateOf { listState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? Long }.toSet() }
+    val footerHeight = if (collapsed) 0.dp else ChatListCardNavigationHeight
+    val bottomInset = if (collapsed) 0.dp else ChatListCardBottomInset
+    val footerHeightPixels = with(LocalDensity.current) { footerHeight.toPx() }
+    val visible by remember(listState, headerInsetPixels, footerHeightPixels) {
+        derivedStateOf {
+            val layout = listState.layoutInfo
+            val top = layout.viewportStartOffset + headerInsetPixels
+            val bottom = layout.viewportEndOffset - footerHeightPixels
+            layout.visibleItemsInfo.mapNotNull { item ->
+                (item.key as? Long)?.takeIf { item.offset < bottom && item.offset + item.size > top }
+            }.toSet()
+        }
     }
     Column(Modifier.fillMaxSize().workspacePageInput(interactive)) {
         if (chats.isEmpty()) {
-            Box(Modifier.fillMaxWidth().weight(1f).padding(top = headerInset)
+            Box(Modifier.fillMaxWidth().weight(1f).padding(top = headerInset, bottom = bottomInset)
                 .padding(if (collapsed) 8.dp else 24.dp), contentAlignment = Alignment.Center) {
                 Text(when {
                     collapsed -> if (snapshot.listLoading) "加载中" else "暂无"
                     snapshot.listLoading -> "正在加载聊天……"
                     snapshot.listError != null -> "聊天列表暂时无法加载"
-                    target.query.isNotBlank() -> "没有匹配的会话"
+                    target.filterActive -> "已加载的聊天中没有匹配项"
                     snapshot.listEnd -> "这个分类里还没有聊天"
                     else -> "等待聊天列表更新……"
                 }, fontSize = if (collapsed) 11.sp else 14.sp, color = colors.onSurfaceVariantSummary)
@@ -258,15 +289,15 @@ private fun ChatListBody(
                     val bounds = coordinates.boundsInWindow()
                     // The fixed header is drawn above this scrolling body. A lifted
                     // partially visible row keeps the same viewport clipping.
-                    visibleViewport = Rect(bounds.left, (bounds.top + headerInsetPixels).coerceAtMost(bounds.bottom),
-                        bounds.right, bounds.bottom)
+                    val listBottom = (bounds.bottom - footerHeightPixels).coerceAtLeast(bounds.top)
+                    visibleViewport = Rect(bounds.left, (bounds.top + headerInsetPixels).coerceAtMost(listBottom),
+                        bounds.right, listBottom)
                 }) {
-                LazyColumn(Modifier.fillMaxSize().scrollEndHaptic().overScrollVertical(), state = listState,
-                    contentPadding = PaddingValues(start = if (collapsed) 8.dp else 10.dp,
-                        end = if (collapsed) 8.dp else 10.dp, top = headerInset + 8.dp, bottom = 24.dp),
-                    // Keep the official row's internal geometry; separate this app's
-                    // independent Miuix cards with the user's requested breathing room.
-                    verticalArrangement = Arrangement.spacedBy(if (collapsed) 5.dp else 4.dp)) {
+                val rowSidePadding = if (collapsed) 8.dp else 12.dp
+                LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = listState,
+                    contentPadding = PaddingValues(start = rowSidePadding, end = rowSidePadding, top = headerInset + 8.dp,
+                        bottom = if (collapsed) 24.dp else bottomInset),
+                    verticalArrangement = if (collapsed) Arrangement.spacedBy(5.dp) else Arrangement.Top) {
                     items(chats, key = { it.id }) { chat ->
                         val menuOwner = remember(menuOrder, snapshot.token, chat.id) { Any() }
                         var resumeAtTop by remember(menuOwner) { mutableStateOf(false) }
@@ -279,19 +310,21 @@ private fun ChatListBody(
                         }
                         // Retain the source row and its graphics layer through exit;
                         // the anchor closes its native popup independently of this gate.
-                        ChatListActionsAnchor(chat, snapshot, features, interactive = interactive,
-                            visibleViewport = visibleViewport, sourceAvailable = sourceAvailable, orderHoldKey = menuOrder,
-                            onOrderHold = {
-                                resumeAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
-                                menuOrder.hold(menuOwner, chats)
-                            }, onOrderRelease = {
-                                if (menuOrder.isHeldBy(menuOwner)) {
-                                    if (resumeAtTop) listState.requestScrollToItem(0, 0)
-                                    menuOrder.release(menuOwner)
-                                }
-                            }, content = row)
+                        Box(Modifier.padding(bottom = if (collapsed) 0.dp else 12.dp)) {
+                            ChatListActionsAnchor(chat, snapshot, features, interactive = interactive,
+                                visibleViewport = visibleViewport, sourceAvailable = sourceAvailable, orderHoldKey = menuOrder,
+                                onOrderHold = {
+                                    resumeAtTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                                    menuOrder.hold(menuOwner, chats)
+                                }, onOrderRelease = {
+                                    if (menuOrder.isHeldBy(menuOwner)) {
+                                        if (resumeAtTop) listState.requestScrollToItem(0, 0)
+                                        menuOrder.release(menuOwner)
+                                    }
+                                }, content = row)
+                        }
                     }
-                    item { Spacer(Modifier.navigationBarsPadding()) }
+                    if (!collapsed) item(key = "chat-list-end") { Spacer(Modifier.height(24.dp)) }
                 }
             }
         }
@@ -300,7 +333,7 @@ private fun ChatListBody(
                 ChatButton("重试", Modifier.fillMaxWidth().padding(4.dp),
                     enabled = interactive && !snapshot.listLoading, onClick = { if (interactive) onRetryLoad() })
             } else {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                Row(Modifier.fillMaxWidth().padding(bottom = bottomInset).padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { ChatErrorText(it) }
                     ChatButton("重试", enabled = interactive && !snapshot.listLoading,
@@ -309,35 +342,6 @@ private fun ChatListBody(
             }
         }
     }
-}
-
-@Composable
-internal fun ChatListSearch(value: TextFieldValue, onValueChange: (TextFieldValue) -> Unit, modifier: Modifier = Modifier) {
-    val colors = MiuixTheme.colorScheme
-    TextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = "Search",
-        useLabelAsPlaceholder = true,
-        singleLine = true,
-        textStyle = MiuixTheme.textStyles.main.copy(fontSize = 16.sp, lineHeight = 20.sp),
-        insideMargin = DpSize(14.dp, 10.dp),
-        cornerRadius = 22.dp,
-        colors = TextFieldDefaults.textFieldColors(
-            backgroundColor = Color.Transparent,
-            labelColor = colors.onSurfaceVariantSummary,
-        ),
-        leadingIcon = {
-            Icon(MiuixIcons.Regular.Search, null, Modifier.padding(start = 14.dp, end = 8.dp).size(20.dp),
-                tint = colors.onSurfaceVariantSummary)
-        },
-        trailingIcon = if (value.text.isNotEmpty()) ({
-            SearchFieldClearButton("清除搜索") { onValueChange(TextFieldValue()) }
-        }) else null,
-        modifier = modifier.heightIn(min = 44.dp)
-            .chatListHeaderControlSurface(22.dp)
-            .semantics { contentDescription = "搜索当前聊天列表" },
-    )
 }
 
 @Composable
@@ -435,33 +439,92 @@ private fun ChatListRow(
         }
         return
     }
-    // tdesktop a7f453 defaultDialogRow: 62px, 46px photo at (10,8),
-    // name at (68,10), preview at (68,34). Keep controls in the same Miuix surface.
-    val rowTextStyle = chatMessageTextStyle()
-    val tags = chatFolderTags(chat, snapshot)
-    Box(Modifier.fillMaxWidth().height(if (tags.isEmpty()) 62.dp else 72.dp)
-        .chatSquircleSurface(if (isSelected) colors.tertiaryContainer else colors.surfaceContainer, 16.dp)
-        .clickable(onClick = onClick).semantics { selected = isSelected }) {
-        ChatIdentityAvatar(chat, snapshot, features, size = 46.dp, visible = visible,
-            modifier = Modifier.padding(start = 10.dp, top = 8.dp))
-        Row(Modifier.fillMaxWidth().padding(start = 68.dp, end = 10.dp).offset(y = 10.dp),
-            verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(chat.title.ifBlank { "未命名聊天" }, style = rowTextStyle.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(chat.lastMessage?.let { chatListTime(it.date) }.orEmpty(), style = rowTextStyle,
-                color = if (isSelected) colors.primary else colors.onSurfaceVariantActions, maxLines = 1)
+    ChatListCardRow(chat, isSelected, snapshot, features, visible, onClick)
+}
+
+@Composable
+private fun ChatListCardRow(
+    chat: ChatItem,
+    isSelected: Boolean,
+    snapshot: ChatSnapshot,
+    features: ChatFeatureActions,
+    visible: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val rowText = chatMessageTextStyle()
+    val tags = remember(chat.chatLists, snapshot.folderTagsEnabled, snapshot.folders, snapshot.activeList) {
+        chatFolderTags(chat, snapshot)
+    }
+    val interactions = remember { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
+    val focused by interactions.collectIsFocusedAsState()
+    val scrollTitle = visible && (hovered || focused) &&
+        LocalContextMenuBackdrop.current?.hasMountedMenus != true && windowActivityAllowsAnimation()
+    val fill = when {
+        isSelected -> colors.tertiaryContainer
+        visible && hovered -> colors.secondaryContainer
+        else -> Color.Transparent
+    }
+    Box(Modifier.fillMaxWidth().height(if (tags.isEmpty()) 68.dp else 85.dp)
+        .chatSquircleSurface(fill, 14.dp)
+        .chatHandCursor(visible)
+        .clickable(interactionSource = interactions, indication = LocalIndication.current,
+            enabled = visible, onClick = onClick)
+        .semantics { selected = isSelected }) {
+        ChatIdentityAvatar(chat, snapshot, features, size = 50.dp, visible = visible,
+            modifier = Modifier.padding(start = 4.dp, top = 7.dp))
+        Row(Modifier.fillMaxWidth().padding(start = 64.dp, end = 5.dp).offset(y = 5.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                val titleModifier = Modifier.weight(1f, fill = false)
+                Text(chat.title.ifBlank { "未命名聊天" }, style = rowText.copy(fontWeight = FontWeight.Bold),
+                    color = colors.onSurface,
+                    modifier = if (scrollTitle) titleModifier.basicMarquee(iterations = Int.MAX_VALUE) else titleModifier,
+                    maxLines = 1, softWrap = false,
+                    overflow = if (scrollTitle) TextOverflow.Clip else TextOverflow.Ellipsis)
+                if (chat.isMuted) {
+                    Icon(MiuixIcons.Regular.VolumeOff, "已静音", Modifier.size(12.dp), tint = colors.onSurfaceVariantActions)
+                }
+            }
+            ChatListCardDelivery(chat, chat.lastMessage)
+            chat.lastMessage?.let {
+                Text(chatListTime(it.date), style = rowText.copy(fontSize = 11.sp),
+                    color = colors.onSurfaceVariantActions, maxLines = 1)
+            }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 68.dp, end = 10.dp).offset(y = if (tags.isEmpty()) 34.dp else 30.dp),
-            verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 64.dp, end = 5.dp).offset(y = 27.dp).height(37.dp),
+            verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(chat.lastMessage?.let { (if (it.outgoing) "你：" else "") + messagePreview(it) } ?: "暂无消息",
-                style = rowTextStyle, color = colors.onSurfaceVariantSummary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (chat.unreadCount > 0 || chat.markedUnread) ChatBadge(chat.unreadCount.takeIf { it > 0 })
-            else if (snapshot.activeList in chat.pinnedLists) {
-                Icon(MiuixIcons.Regular.Pin, "已置顶", Modifier.size(16.dp), tint = colors.onSurfaceVariantActions)
+                style = rowText.copy(lineHeight = 17.sp), color = colors.onSurfaceVariantSummary,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            val badge = Modifier.align(Alignment.Bottom)
+            if (chat.unreadCount > 0 || chat.markedUnread) {
+                UnreadBadge(chat.unreadCount.takeIf { it > 0 }, modifier = badge, compact = true)
+            } else if (snapshot.activeList in chat.pinnedLists) {
+                Icon(MiuixIcons.Regular.Pin, "已置顶", badge.size(15.dp), tint = colors.onSurfaceVariantActions)
             }
         }
         if (tags.isNotEmpty()) ChatFolderTagStrip(tags,
-            Modifier.fillMaxWidth().padding(start = 68.dp, end = 15.dp).offset(y = 52.dp), selected = isSelected)
+            Modifier.fillMaxWidth().padding(start = 64.dp, end = 6.dp).offset(y = 64.dp), selected = isSelected)
     }
+}
+
+@Composable
+private fun ChatListCardDelivery(chat: ChatItem, message: ChatMessage?) {
+    if (message?.outgoing != true) return
+    val read = message.id > 0 && message.id <= chat.lastReadOutboxId
+    val (glyph, label) = when (message.delivery) {
+        MessageDelivery.PENDING -> "…" to "等待发送"
+        MessageDelivery.FAILED -> "!" to "发送失败"
+        MessageDelivery.SENT -> if (read) "✓✓" to "已读" else "✓" to "已发送"
+    }
+    val colors = MiuixTheme.colorScheme
+    Text(glyph, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        color = when (message.delivery) {
+            MessageDelivery.FAILED -> colors.error
+            MessageDelivery.PENDING -> colors.onSurfaceVariantActions
+            MessageDelivery.SENT -> if (read) colors.primary else colors.onSurfaceVariantActions
+        }, modifier = Modifier.clearAndSetSemantics { contentDescription = label })
 }

@@ -14,6 +14,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -94,6 +95,28 @@ internal fun LoginEmailSetupPage(
     onExit: () -> Unit = {},
     ready: Boolean = true,
 ) {
+    val rows = rememberLoginEmailSetupRows(snapshot, actions, kind, active, onClose, onStop, onExit, ready)
+    val scroll = rememberScrollState()
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val scrolling = if (constraints.hasBoundedHeight) Modifier.verticalScroll(scroll) else Modifier
+        Column(Modifier.fillMaxWidth().then(scrolling).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("设置登录邮箱", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            rows.forEach { row -> key(row.key) { row.content() } }
+        }
+    }
+}
+
+@Composable
+internal fun rememberLoginEmailSetupRows(
+    snapshot: LoginEmailSnapshot,
+    actions: LoginEmailActions,
+    kind: LoginEmailEntryKind,
+    active: Boolean,
+    onClose: () -> Unit = {},
+    onStop: () -> Unit = {},
+    onExit: () -> Unit = {},
+    ready: Boolean = true,
+): List<SettingsListRow> {
     var restart by remember(snapshot.generation, kind) { mutableStateOf(0L) }
     var notice by remember(snapshot.generation, kind) { mutableStateOf<String?>(null) }
     val epoch = snapshot.suggestions.epoch(kind)
@@ -188,43 +211,48 @@ internal fun LoginEmailSetupPage(
         }
     }
 
-    val scroll = rememberScrollState()
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val scrolling = if (constraints.hasBoundedHeight) Modifier.verticalScroll(scroll) else Modifier
-        Column(Modifier.fillMaxWidth().then(scrolling).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("设置登录邮箱", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            SettingsNote(if (kind == LoginEmailEntryKind.MANDATORY)
-                "Telegram 要求先设置登录邮箱，才能继续使用。" else "使用可以访问的邮箱接收 Telegram 登录验证码。")
-            notice?.let { SettingsNote(it) }
-            when {
-                !ready -> SettingsNote("正在连接 Telegram……")
-                !owned -> SettingsNote("正在读取登录邮箱设置……")
-                phase == LoginEmailPhase.COMPLETE -> {
+    return buildList {
+        add(settingsPrivacyNote("description", if (kind == LoginEmailEntryKind.MANDATORY)
+            "Telegram 要求先设置登录邮箱，才能继续使用。" else "使用可以访问的邮箱接收 Telegram 登录验证码。"))
+        notice?.let { add(settingsPrivacyNote("notice", it)) }
+        when {
+            !ready -> add(settingsPrivacyNote("connecting", "正在连接 Telegram……"))
+            !owned -> add(settingsPrivacyNote("loading", "正在读取登录邮箱设置……"))
+            phase == LoginEmailPhase.COMPLETE -> {
+                add(SettingsListRow("done", interactive = false) {
                     Text(if (snapshot.fulfilledElsewhere) "原生邮箱要求已满足" else "登录邮箱已设置", fontWeight = FontWeight.SemiBold)
-                }
-                phase == LoginEmailPhase.PROOF_PENDING -> {
-                    SettingsNote(if (snapshot.verificationAccepted) "验证码已接受，正在核对实际登录邮箱状态。"
-                        else "正在核对实际登录邮箱状态。")
-                    SettingsNote("状态确认前，不能再次提交验证码。")
+                })
+            }
+            phase == LoginEmailPhase.PROOF_PENDING -> {
+                add(settingsPrivacyNote("proof", if (snapshot.verificationAccepted) "验证码已接受，正在核对实际登录邮箱状态。"
+                    else "正在核对实际登录邮箱状态。"))
+                add(settingsPrivacyNote("proof-wait", "状态确认前，不能再次提交验证码。"))
+                add(SettingsListRow("proof-refresh", interactive = !nativeBusy && active) {
                     ChatButton("刷新验证状态", enabled = !nativeBusy && active) {
                         token?.takeIf(::current)?.let { latestActions.refreshProof(it) }
                     }
-                }
-                snapshot.availability == LoginEmailAvailability.ALLOWED -> when (phase) {
-                    LoginEmailPhase.EMAIL -> {
+                })
+            }
+            snapshot.availability == LoginEmailAvailability.ALLOWED -> when (phase) {
+                LoginEmailPhase.EMAIL -> {
+                    add(SettingsListRow("email-input", card = false) {
                         TextField(form.email, { value ->
                             if (value.text.length <= LOGIN_EMAIL_ADDRESS_LIMIT) form.editEmail(value)
                         }, label = "邮箱地址", enabled = enabled, singleLine = true, modifier = Modifier.fillMaxWidth(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { submitEmail() }))
+                    })
+                    add(SettingsListRow("email-submit", interactive = enabled) {
                         ChatButton("发送验证码", Modifier.fillMaxWidth(), enabled = enabled && form.email.text.isNotBlank(),
                             primary = true, onClick = ::submitEmail)
-                    }
-                    LoginEmailPhase.CODE -> {
-                        val info = snapshot.codeInfo.takeIf { challenge != null }
-                        SettingsNote(if (info != null) "验证码已发送至 ${info.pattern.ifBlank { "你的邮箱" }}。"
-                            else "验证码信息暂不可用，请返回邮箱地址重新开始。")
-                        if (info?.length == 0) SettingsNote("填写邮件中的验证码后，点击验证。")
+                    })
+                }
+                LoginEmailPhase.CODE -> {
+                    val info = snapshot.codeInfo.takeIf { challenge != null }
+                    add(settingsPrivacyNote("code-info", if (info != null) "验证码已发送至 ${info.pattern.ifBlank { "你的邮箱" }}。"
+                        else "验证码信息暂不可用，请返回邮箱地址重新开始。"))
+                    if (info?.length == 0) add(settingsPrivacyNote("code-help", "填写邮件中的验证码后，点击验证。"))
+                    add(SettingsListRow("code-input", card = false) {
                         TextField(form.code, { value ->
                             if (value.text.length <= LOGIN_EMAIL_CODE_LIMIT) {
                                 val before = form.code
@@ -236,54 +264,56 @@ internal fun LoginEmailSetupPage(
                             modifier = Modifier.fillMaxWidth(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { submitCode() }))
+                    })
+                    add(SettingsListRow("code-verify", interactive = enabled && challenge != null && info != null) {
                         ChatButton("验证", Modifier.fillMaxWidth(), enabled = enabled && challenge != null && info != null && form.code.text.isNotBlank(),
                             primary = true, onClick = ::submitCode)
-                        ChatButton("重新发送验证码", enabled = enabled && challenge != null) {
-                            val codeOwner = challenge ?: return@ChatButton
-                            if (latestSnapshot.challenge != codeOwner) return@ChatButton
-                            request({ done -> latestActions.resend(codeOwner, done) }) { outcome ->
-                                if (outcome.challenge?.owner == token && outcome.codeInfo != null) {
-                                    form.code = TextFieldValue(); form.revision++
-                                    notice = "验证码已重新发送。"
-                                }
+                    })
+                    add(settingsListAction("code-resend", "重新发送验证码", enabled = enabled && challenge != null) {
+                        val codeOwner = challenge ?: return@settingsListAction
+                        if (latestSnapshot.challenge != codeOwner) return@settingsListAction
+                        request({ done -> latestActions.resend(codeOwner, done) }) { outcome ->
+                            if (outcome.challenge?.owner == token && outcome.codeInfo != null) {
+                                form.code = TextFieldValue(); form.revision++
+                                notice = "验证码已重新发送。"
                             }
                         }
-                        SettingsAction("返回邮箱地址", enabled = active && owned) { restartEmail() }
-                    }
-                    else -> Unit
+                    })
+                    add(settingsListAction("code-back", "返回邮箱地址", enabled = active && owned) { restartEmail() })
                 }
-                snapshot.availability == LoginEmailAvailability.NOT_REQUIRED -> {
-                    SettingsNote(if (kind == LoginEmailEntryKind.MANDATORY) "原生要求已变化，仍需核对实际登录邮箱状态。"
-                        else "当前不需要设置登录邮箱。")
-                    ChatButton("刷新验证状态", enabled = active && !nativeBusy) {
-                        token?.takeIf(::current)?.let { latestActions.refreshProof(it) }
-                    }
-                }
-                snapshot.availability == LoginEmailAvailability.FAILED -> {
-                    SettingsNote("无法确认登录邮箱设置是否可用，请检查连接后重试。", error = true)
-                    ChatButton("重试读取邮箱设置", enabled = active && !nativeBusy) {
-                        token?.takeIf(::current)?.let { latestActions.refreshProof(it) }
-                    }
-                }
-                else -> SettingsNote("正在核对登录邮箱设置条件……")
+                else -> Unit
             }
-            if (owned && (nativeBusy || form.busy)) SettingsNote("正在提交……")
-            (form.error ?: snapshot.issue.takeIf { owned })?.let { SettingsNote(loginEmailIssueText(it), error = true) }
-            if (kind == LoginEmailEntryKind.OPTIONAL) {
-                SettingsAction("关闭邮箱设置", enabled = active) { retire(); onClose() }
-                if (snapshot.suggestions.optionalPresent && !snapshot.suggestions.requiredPresent)
-                    SettingsAction("稍后提醒", enabled = active && !nativeBusy && !form.busy) {
-                        if (latestActive && latestPage === page && latestSnapshot.generation == page.generation &&
-                            latestSnapshot.suggestions.contains(LoginEmailEntryKind.OPTIONAL, page.epoch) &&
-                            !latestSnapshot.suggestions.requiredPresent) {
-                            latestActions.hideOptional(page.generation, page.epoch)
-                            notice = "已请求稍后提醒，等待原生确认。"
-                        }
-                    }
-            } else {
-                SettingsAction("停止连接", enabled = active) { retire(); onStop() }
-                SettingsAction("退出应用", enabled = active) { retire(); onExit() }
+            snapshot.availability == LoginEmailAvailability.NOT_REQUIRED -> {
+                add(settingsPrivacyNote("not-required", if (kind == LoginEmailEntryKind.MANDATORY) "原生要求已变化，仍需核对实际登录邮箱状态。"
+                    else "当前不需要设置登录邮箱。"))
+                add(settingsListAction("refresh", "刷新验证状态", enabled = active && !nativeBusy) {
+                    token?.takeIf(::current)?.let { latestActions.refreshProof(it) }
+                })
             }
+            snapshot.availability == LoginEmailAvailability.FAILED -> {
+                add(settingsPrivacyNote("unavailable", "无法确认登录邮箱设置是否可用，请检查连接后重试。", error = true))
+                add(settingsListAction("retry", "重试读取邮箱设置", enabled = active && !nativeBusy) {
+                    token?.takeIf(::current)?.let { latestActions.refreshProof(it) }
+                })
+            }
+            else -> add(settingsPrivacyNote("checking", "正在核对登录邮箱设置条件……"))
+        }
+        if (owned && (nativeBusy || form.busy)) add(settingsPrivacyNote("busy", "正在提交……"))
+        (form.error ?: snapshot.issue.takeIf { owned })?.let { add(settingsPrivacyNote("error", loginEmailIssueText(it), error = true)) }
+        if (kind == LoginEmailEntryKind.OPTIONAL) {
+            add(settingsListAction("close", "关闭邮箱设置", enabled = active) { retire(); onClose() })
+            if (snapshot.suggestions.optionalPresent && !snapshot.suggestions.requiredPresent)
+                add(settingsListAction("later", "稍后提醒", enabled = active && !nativeBusy && !form.busy) {
+                    if (latestActive && latestPage === page && latestSnapshot.generation == page.generation &&
+                        latestSnapshot.suggestions.contains(LoginEmailEntryKind.OPTIONAL, page.epoch) &&
+                        !latestSnapshot.suggestions.requiredPresent) {
+                        latestActions.hideOptional(page.generation, page.epoch)
+                        notice = "已请求稍后提醒，等待原生确认。"
+                    }
+                })
+        } else {
+            add(settingsListAction("stop", "停止连接", enabled = active) { retire(); onStop() })
+            add(settingsListAction("exit", "退出应用", enabled = active) { retire(); onExit() })
         }
     }
 }

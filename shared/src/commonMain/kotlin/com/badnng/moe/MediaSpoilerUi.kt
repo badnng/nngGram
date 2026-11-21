@@ -16,6 +16,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import com.badnng.moe.chat.*
+import com.badnng.moe.media.LocalWindowActivity
+import com.badnng.moe.media.whileMediaVisible
+import com.badnng.moe.media.windowActivityAllowsAnimation
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -36,7 +39,7 @@ internal class MediaSpoilerState(initiallyRevealed: Boolean) {
 @Composable
 internal fun rememberMediaSpoilerState(identity: Any, hasSpoiler: Boolean, active: Boolean): MediaSpoilerState {
     val state = remember(identity, hasSpoiler) { MediaSpoilerState(!hasSpoiler) }
-    val focused = LocalWindowInfo.current.isWindowFocused
+    val focused = windowActivityAllowsAnimation() && LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(state, state.revealed, active, focused) {
         val target = if (state.revealed) 1f else 0f
         if (active && focused && state.revealed) {
@@ -56,7 +59,7 @@ internal val LocalMediaSpoilerFrameObserver = staticCompositionLocalOf<((Long, F
 internal expect fun MediaSpoilerThumbnail(path: String, loadAllowed: Boolean, modifier: Modifier, contentScale: ContentScale)
 
 @Composable
-internal expect fun MediaSpoilerParticleMask(timeMillis: Long, progress: Float, loadAllowed: Boolean, modifier: Modifier): Boolean
+internal expect fun MediaSpoilerParticleMask(timeMillis: () -> Long, progress: () -> Float, loadAllowed: Boolean, modifier: Modifier): Boolean
 
 /** Only a TDLib thumbnail may be requested for a concealed image; a ready full photo may be reused. */
 @Composable
@@ -82,19 +85,23 @@ internal fun MediaSpoilerOverlay(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
 ) {
-    if (state.progress >= 1f) return
-    val thumbnail = spoilerThumbnailPath(media, snapshot, features, visible)
-    val focused = LocalWindowInfo.current.isWindowFocused
-    val running = mediaSpoilerFramesActive(visible, active, focused, state.progress)
+    val coverVisible by remember(state) { derivedStateOf { state.progress < 1f } }
+    if (!coverVisible) return
+    val activity = LocalWindowActivity.current
+    val window = LocalWindowInfo.current
+    val loadAllowed = visible && windowActivityAllowsAnimation() && window.isWindowFocused
+    val thumbnail = spoilerThumbnailPath(media, snapshot, features, loadAllowed)
     var timeMillis by remember(state) { mutableLongStateOf(0L) }
     val background = MiuixTheme.colorScheme.surfaceContainer
     Box(modifier.graphicsLayer { alpha = 1f - state.progress }.chatSquircleClip(cornerRadius)
         .background(background).semantics { contentDescription = "包含剧透的媒体" }
         .then(if (!state.revealed) Modifier.clickable(enabled = visible, onClickLabel = "显示剧透媒体") { state.reveal() } else Modifier)) {
-        if (thumbnail != null) MediaSpoilerThumbnail(thumbnail, visible, Modifier.fillMaxSize(), contentScale)
-        val maskReady = MediaSpoilerParticleMask(timeMillis, state.progress, visible, Modifier.fillMaxSize())
-        LaunchedEffect(state, running, maskReady) {
-            if (running && maskReady) {
+        if (thumbnail != null) MediaSpoilerThumbnail(thumbnail, loadAllowed, Modifier.fillMaxSize(), contentScale)
+        val maskReady = MediaSpoilerParticleMask({ timeMillis }, { state.progress }, loadAllowed, Modifier.fillMaxSize())
+        LaunchedEffect(state, activity, window, visible, active, maskReady) {
+            if (maskReady && visible && active) whileMediaVisible(activity, {
+                mediaSpoilerFramesActive(visible, active, window.isWindowFocused, state.progress)
+            }) {
                 var previous = withFrameNanos { it }
                 var accumulated = timeMillis
                 while (isActive) {

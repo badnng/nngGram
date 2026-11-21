@@ -57,6 +57,7 @@ kotlin {
             implementation(libs.compose.foundation)
             api(libs.kotlinx.collections.immutable)
             implementation(libs.miuix.ui)
+            implementation(libs.miuix.preference)
             implementation(libs.miuix.blur)
             implementation(libs.miuix.material)
             implementation(libs.miuix.icons)
@@ -81,6 +82,7 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(libs.kotlinx.coroutinesTest)
+            runtimeOnly(libs.kotlinx.coroutinesSwing)
         }
     }
 }

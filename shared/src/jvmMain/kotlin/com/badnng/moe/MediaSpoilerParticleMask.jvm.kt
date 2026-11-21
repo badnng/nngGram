@@ -143,7 +143,7 @@ private class MediaSpoilerMaskHolder : AutoCloseable {
 }
 
 @Composable
-internal actual fun MediaSpoilerParticleMask(timeMillis: Long, progress: Float, loadAllowed: Boolean, modifier: Modifier): Boolean {
+internal actual fun MediaSpoilerParticleMask(timeMillis: () -> Long, progress: () -> Float, loadAllowed: Boolean, modifier: Modifier): Boolean {
     val density = LocalDensity.current.density
     val tile = (IMAGE_SPOILER_TILE_DP * density).roundToInt().coerceIn(1, MEDIA_SPOILER_MASK_MAX_TILE)
     val holder = remember(tile) { MediaSpoilerMaskHolder() }
@@ -158,13 +158,16 @@ internal actual fun MediaSpoilerParticleMask(timeMillis: Long, progress: Float, 
         }
     }
     Canvas(modifier.semantics { if (ready) contentDescription = "剧透粒子遮罩" }) {
-        observer?.invoke(timeMillis, progress)
+        val reveal = progress()
+        if (reveal >= 1f) return@Canvas
+        val time = timeMillis()
+        observer?.invoke(time, reveal)
         if (ready) {
             val targetTile = IMAGE_SPOILER_TILE_DP * density
             val columns = ceil(size.width / targetTile).toInt()
             val rows = ceil(size.height / targetTile).toInt()
             drawIntoCanvas { canvas ->
-                for (y in 0 until rows) for (x in 0 until columns) holder.draw(canvas.skiaCanvas, timeMillis,
+                for (y in 0 until rows) for (x in 0 until columns) holder.draw(canvas.skiaCanvas, time,
                     Rect.makeXYWH(x * targetTile, y * targetTile, targetTile, targetTile))
             }
         } else drawRect(ComposeColor.Black.copy(alpha = 32f / 255f))

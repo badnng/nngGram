@@ -47,80 +47,95 @@ internal fun deviceFolderUnread(snapshot: ChatSnapshot, list: ChatListRef): Int?
     else snapshot.unreadChats[list]
 }
 
-/** Composed inside the notifications page's existing independent scroll owner. */
 @Composable
 internal fun SettingsDeviceNotificationsContent(
     snapshot: DeviceNotificationsSnapshot = LocalDeviceNotifications.current,
     actions: DeviceNotificationActions = LocalDeviceNotificationActions.current,
 ) {
+    SettingsPageRows(settingsDeviceNotificationRows(snapshot, actions))
+}
+
+@Composable
+internal fun settingsDeviceNotificationRows(
+    snapshot: DeviceNotificationsSnapshot = LocalDeviceNotifications.current,
+    actions: DeviceNotificationActions = LocalDeviceNotificationActions.current,
+): SettingsRows.() -> Unit {
     val preferences = snapshot.preferences
     val enabled = LocalSettingsPageActive.current && snapshot.enabled
+    var volume by remember(snapshot.generation, preferences.volumePercent) { mutableStateOf(preferences.volumePercent.toFloat()) }
+    val volumeEnabled = enabled && preferences.soundEnabled
     fun save(value: DeviceNotificationPreferences) { if (enabled) actions.save(snapshot.generation, value) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        SettingsGroup("置顶消息提醒") {
-            SettingsToggle("当有人置顶消息时提醒我", preferences.notifyAboutPinned, enabled) {
+    return {
+        group("notifications:pinned", "置顶消息提醒", listOf(
+            settingsListToggle("pinned", "当有人置顶消息时提醒我", preferences.notifyAboutPinned, enabled) {
                 save(preferences.copy(notifyAboutPinned = it))
-            }
-            SettingsNote("此设置只影响此设备。关闭后，置顶消息按照普通消息的静音和预览规则处理；桌面通知、声音和任务栏闪烁仍由各自开关控制。")
-        }
-        SettingsGroup("此设备") {
-            SettingsToggle(if (preferences.useWindowsNotifications && snapshot.windows.status == WindowsDeviceNotificationStatus.ENABLED)
-                "显示通知" else "应用内通知", preferences.desktopEnabled, enabled) { save(preferences.copy(desktopEnabled = it)) }
-            SettingsToggle("声音通知", preferences.soundEnabled, enabled) { save(preferences.copy(soundEnabled = it)) }
-            SettingsToggle("闪烁任务栏窗口", preferences.flashEnabled, enabled) { save(preferences.copy(flashEnabled = it)) }
-            var volume by remember(preferences.volumePercent) { mutableStateOf(preferences.volumePercent.toFloat()) }
-            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("通知音量：${volume.roundToInt()}%", fontSize = 14.sp)
-                Slider(value = volume, onValueChange = { if (it.isFinite()) volume = it.coerceIn(0f, 100f) },
-                    valueRange = 0f..100f, enabled = enabled && preferences.soundEnabled,
-                    modifier = Modifier.fillMaxWidth().semantics {
-                        contentDescription = "通知音量"
-                        setProgress { value ->
-                            if (!enabled || !preferences.soundEnabled || !value.isFinite()) false
-                            else { save(preferences.copy(volumePercent = value.roundToInt().coerceIn(0, 100))); true }
-                        }
-                    }, onValueChangeFinished = { save(preferences.copy(volumePercent = volume.roundToInt())) })
-                SettingsNote("默认铃声使用应用内置提示音。账号中选择的自定义铃声尚未接入播放，不会用默认音替代。")
-            }
-        }
-        SettingsGroup("通知预览") {
-            SettingsToggle("显示聊天名称", preferences.showSender, enabled) { save(preferences.copy(showSender = it)) }
-            SettingsToggle("显示消息内容", preferences.showPreview, enabled) { save(preferences.copy(showPreview = it)) }
-        }
-        SettingsGroup("未读计数") {
-            SettingsToggle("计算未读消息数", preferences.unreadMode == UnreadCounterMode.MESSAGES, enabled) {
+            },
+            notificationNoteRow("info", "此设置只影响此设备。关闭后，置顶消息按照普通消息的静音和预览规则处理；桌面通知、声音和任务栏闪烁仍由各自开关控制。"),
+        ))
+        group("notifications:device", "此设备", listOf(
+            settingsListToggle("desktop", if (preferences.useWindowsNotifications &&
+                snapshot.windows.status == WindowsDeviceNotificationStatus.ENABLED) "显示通知" else "应用内通知",
+                preferences.desktopEnabled, enabled) { save(preferences.copy(desktopEnabled = it)) },
+            settingsListToggle("sound", "声音通知", preferences.soundEnabled, enabled) { save(preferences.copy(soundEnabled = it)) },
+            settingsListToggle("flash", "闪烁任务栏窗口", preferences.flashEnabled, enabled) { save(preferences.copy(flashEnabled = it)) },
+            SettingsListRow("volume", interactive = volumeEnabled) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsValueLayout("通知音量", "${volume.roundToInt()}%")
+                    Slider(value = volume, onValueChange = { if (it.isFinite()) volume = it.coerceIn(0f, 100f) },
+                        valueRange = 0f..100f, enabled = volumeEnabled,
+                        modifier = Modifier.fillMaxWidth().semantics {
+                            contentDescription = "通知音量"
+                            setProgress { value ->
+                                if (!volumeEnabled || !value.isFinite()) false
+                                else { save(preferences.copy(volumePercent = value.roundToInt().coerceIn(0, 100))); true }
+                            }
+                        }, onValueChangeFinished = { save(preferences.copy(volumePercent = volume.roundToInt())) })
+                }
+            },
+            notificationNoteRow("sound-info", "默认铃声使用应用内置提示音。账号中选择的自定义铃声尚未接入播放，不会用默认音替代。"),
+        ))
+        group("notifications:device-preview", "通知预览", listOf(
+            settingsListToggle("sender", "显示聊天名称", preferences.showSender, enabled) { save(preferences.copy(showSender = it)) },
+            settingsListToggle("preview", "显示消息内容", preferences.showPreview, enabled) { save(preferences.copy(showPreview = it)) },
+        ))
+        group("notifications:unread", "未读计数", listOf(
+            settingsListToggle("messages", "计算未读消息数", preferences.unreadMode == UnreadCounterMode.MESSAGES, enabled) {
                 save(preferences.copy(unreadMode = if (it) UnreadCounterMode.MESSAGES else UnreadCounterMode.CHATS))
-            }
-            SettingsToggle("包括已静音的聊天", preferences.includeMuted, enabled) { save(preferences.copy(includeMuted = it)) }
-            SettingsToggle("文件夹计数包括已静音的聊天", preferences.includeMutedFolders, enabled) { save(preferences.copy(includeMutedFolders = it)) }
-            SettingsRow("账号未读计数", snapshot.accountBadge()?.toString() ?: "尚未收到完整原生计数")
+            },
+            settingsListToggle("muted", "包括已静音的聊天", preferences.includeMuted, enabled) { save(preferences.copy(includeMuted = it)) },
+            settingsListToggle("folder-muted", "文件夹计数包括已静音的聊天", preferences.includeMutedFolders, enabled) {
+                save(preferences.copy(includeMutedFolders = it))
+            },
+            settingsListRow("account", "账号未读计数", snapshot.accountBadge()?.toString() ?: "尚未收到完整原生计数"),
+        ))
+        if (snapshot.windows.status != WindowsDeviceNotificationStatus.ENABLED) {
+            group("notifications:layout", "应用内通知布局", buildList {
+                DeviceNotificationCorner.entries.forEach { corner ->
+                    add(settingsListRow("corner:${corner.name}", corner.label(), if (preferences.corner == corner) "已选中" else null,
+                        enabled = enabled && preferences.desktopEnabled) { save(preferences.copy(corner = corner)) })
+                }
+                (1..5).forEach { count ->
+                    add(settingsListRow("count:$count", "最多显示 $count 条", if (preferences.maximumVisible == count) "已选中" else null,
+                        enabled = enabled && preferences.desktopEnabled) { save(preferences.copy(maximumVisible = count)) })
+                }
+            })
         }
-        if (snapshot.windows.status != WindowsDeviceNotificationStatus.ENABLED) SettingsGroup("应用内通知布局") {
-            DeviceNotificationCorner.entries.forEach { corner ->
-                SettingsRow(corner.label(), if (preferences.corner == corner) "已选中" else null,
-                    enabled = enabled && preferences.desktopEnabled) { save(preferences.copy(corner = corner)) }
-            }
-            (1..5).forEach { count ->
-                SettingsRow("最多显示 $count 条", if (preferences.maximumVisible == count) "已选中" else null,
-                    enabled = enabled && preferences.desktopEnabled) { save(preferences.copy(maximumVisible = count)) }
-            }
-        }
-        SettingsGroup("Windows 系统集成") {
+        group("notifications:windows", "Windows 系统集成", buildList {
             val windows = snapshot.windows
             val pending = windows.status == WindowsDeviceNotificationStatus.ENABLING
             if (windows.status == WindowsDeviceNotificationStatus.UNAVAILABLE) {
-                SettingsRow("Windows 原生桌面通知", "仅发布版 EXE 可用",
-                    "当前环境使用应用内通知。系统通知需要具有稳定可执行路径的 Native Image 发布版及本应用的系统注册。")
-                if (preferences.useWindowsNotifications) SettingsAction("使用应用内通知", enabled) {
+                add(settingsListRow("availability", "Windows 原生桌面通知", "仅发布版 EXE 可用",
+                    "当前环境使用应用内通知。系统通知需要具有稳定可执行路径的 Native Image 发布版及本应用的系统注册。"))
+                if (preferences.useWindowsNotifications) add(settingsListAction("in-app", "使用应用内通知", enabled) {
                     actions.windowsNotifications(snapshot.generation, false)
-                }
+                })
             } else {
-                SettingsToggle("Windows 原生桌面通知", preferences.useWindowsNotifications, enabled && !pending) {
+                add(settingsListToggle("enabled", "Windows 原生桌面通知", preferences.useWindowsNotifications, enabled && !pending) {
                     actions.windowsNotifications(snapshot.generation, it)
-                }
-                SettingsNote("首次启用会为当前应用创建专属开始菜单快捷方式及通知激活注册。关闭后回到应用内通知；系统注册可单独移除。")
-                windows.executable?.let { SettingsRow("通知程序", summary = it) }
-                SettingsRow("Windows 通知状态", when (windows.status) {
+                })
+                add(notificationNoteRow("info", "首次启用会为当前应用创建专属开始菜单快捷方式及通知激活注册。关闭后回到应用内通知；系统注册可单独移除。"))
+                windows.executable?.let { add(settingsListRow("executable", "通知程序", summary = it)) }
+                add(settingsListRow("status", "Windows 通知状态", when (windows.status) {
                     WindowsDeviceNotificationStatus.UNAVAILABLE -> "当前环境不可用"
                     WindowsDeviceNotificationStatus.DISABLED -> "尚未启用"
                     WindowsDeviceNotificationStatus.REGISTERED -> "已注册，当前使用应用内通知"
@@ -128,34 +143,41 @@ internal fun SettingsDeviceNotificationsContent(
                     WindowsDeviceNotificationStatus.ENABLED -> "系统通知后端已就绪"
                     WindowsDeviceNotificationStatus.FAILED -> "运行失败，使用应用内通知"
                     WindowsDeviceNotificationStatus.CONFLICT -> "注册冲突，既有项目保持不变"
-                })
-                SettingsToggle("遵循 Windows 勿扰与专注助手", preferences.respectWindowsFocusAssist,
+                }))
+                add(settingsListToggle("respect-focus", "遵循 Windows 勿扰与专注助手", preferences.respectWindowsFocusAssist,
                     enabled && !pending && windows.status == WindowsDeviceNotificationStatus.ENABLED) {
                     save(preferences.copy(respectWindowsFocusAssist = it))
-                }
-                SettingsNote("此选项控制应用播放的声音与任务栏闪烁；Windows 仍决定系统通知是否显示。")
-                if (windows.status == WindowsDeviceNotificationStatus.ENABLED) SettingsRow("Windows 专注助手", when (windows.focusBlocked) {
-                    true -> "当前阻止提醒"
-                    false -> "当前允许此应用提醒"
-                    null -> "尚未读取或当前无法读取"
                 })
+                add(notificationNoteRow("focus-info", "此选项控制应用播放的声音与任务栏闪烁；Windows 仍决定系统通知是否显示。"))
+                if (windows.status == WindowsDeviceNotificationStatus.ENABLED)
+                    add(settingsListRow("focus", "Windows 专注助手", when (windows.focusBlocked) {
+                        true -> "当前阻止提醒"
+                        false -> "当前允许此应用提醒"
+                        null -> "尚未读取或当前无法读取"
+                    }))
                 if (windows.registered || windows.status == WindowsDeviceNotificationStatus.CONFLICT)
-                    SettingsAction("移除本应用通知注册", enabled && !pending, destructive = true) {
-                        actions.removeWindowsRegistration(snapshot.generation)
-                    }
+                    add(SettingsListRow("remove-registration", enabled && !pending) {
+                        SettingsAction("移除本应用通知注册", enabled && !pending, destructive = true) {
+                            actions.removeWindowsRegistration(snapshot.generation)
+                        }
+                    })
             }
+        })
+        snapshot.error?.takeUnless { it == DeviceNotificationError.MODE_COMMITTED_SAVE_FAILED }?.let { error ->
+            item("notifications:device-error") { SettingsNote(when (error) {
+                DeviceNotificationError.SAVE_FAILED -> "设备通知偏好保存失败，保留原设置。"
+                DeviceNotificationError.MODE_COMMITTED_SAVE_FAILED -> "当前通知方式尚未保存，重启后可能使用其他通知方式。请重试保存。"
+                DeviceNotificationError.NATIVE_FAILED -> "原生通知请求失败，请重新启用对应选项重试。"
+                DeviceNotificationError.CUSTOM_SOUND_UNAVAILABLE -> "该提示音暂时无法播放，可在声音设置中重新选择。"
+                DeviceNotificationError.SOUND_VOLUME_UNAVAILABLE -> "通知音量暂时无法读取，请在声音设置中重试。"
+                DeviceNotificationError.OUTPUT_FAILED -> "系统通知、声音或任务栏闪烁不可用，请重试。"
+            }, error = true) }
         }
-        snapshot.error?.takeUnless { it == DeviceNotificationError.MODE_COMMITTED_SAVE_FAILED }?.let { error -> SettingsNote(when (error) {
-            DeviceNotificationError.SAVE_FAILED -> "设备通知偏好保存失败，保留原设置。"
-            DeviceNotificationError.MODE_COMMITTED_SAVE_FAILED -> "当前通知方式尚未保存，重启后可能使用其他通知方式。请重试保存。"
-            DeviceNotificationError.NATIVE_FAILED -> "原生通知请求失败，请重新启用对应选项重试。"
-            DeviceNotificationError.CUSTOM_SOUND_UNAVAILABLE -> "该提示音暂时无法播放，可在声音设置中重新选择。"
-            DeviceNotificationError.SOUND_VOLUME_UNAVAILABLE -> "通知音量暂时无法读取，请在声音设置中重试。"
-            DeviceNotificationError.OUTPUT_FAILED -> "系统通知、声音或任务栏闪烁不可用，请重试。"
-        }, error = true) }
         if (snapshot.modeSavePending) {
-            SettingsNote("当前通知方式尚未保存，重启后可能使用其他通知方式。请重试保存。", error = true)
-            SettingsAction("重试保存通知偏好", enabled) { save(preferences) }
+            item("notifications:device-save-pending") {
+                SettingsNote("当前通知方式尚未保存，重启后可能使用其他通知方式。请重试保存。", error = true)
+            }
+            item("notifications:device-save-retry") { SettingsAction("重试保存通知偏好", enabled) { save(preferences) } }
         }
     }
 }

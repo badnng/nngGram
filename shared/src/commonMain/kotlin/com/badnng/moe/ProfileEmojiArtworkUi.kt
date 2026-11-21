@@ -17,6 +17,9 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import com.badnng.moe.media.LocalWindowActivity
+import com.badnng.moe.media.whileMediaVisible
+import com.badnng.moe.media.windowActivityAllowsAnimation
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -70,12 +73,12 @@ private fun nextProfileArtworkOwner(): Long {
 }
 
 /** The callback can arrive from a worker. Epoch/active checks precede installation on the composition scope. */
-private class ProfileArtworkOwner {
+private class ProfileArtworkOwner(private val windowActive: () -> Boolean) {
     private val live = MutableStateFlow(true)
     private val eligible = MutableStateFlow(false)
     private val animationReady = MutableStateFlow(false)
     private val leases = mutableSetOf<ProfileEmojiArtworkLease>()
-    fun active() = live.value && eligible.value
+    fun active() = live.value && eligible.value && windowActive()
     fun animationActive() = active() && animationReady.value
     fun updateAnimationReady(ready: Boolean) { animationReady.value = ready }
     fun update(active: Boolean) { eligible.value = active }
@@ -94,12 +97,15 @@ private data class PreparedArtworkState(val value: ProfileEmojiArtwork? = null, 
 private fun rememberProfileArtwork(client: ProfileEmojiArtworkClient, id: Long, expected: SettingsBackgroundEmoji?,
     role: ProfileEmojiArtworkRole, physicalSize: Int, active: Boolean, revision: Long = 0): PreparedArtworkState {
     val scope = rememberCoroutineScope()
+    val activity = LocalWindowActivity.current
     val identity = LocalProfileEmojiArtworkIdentity.current
     val ownerId = remember(client, identity, id, expected, role, physicalSize, revision) { nextProfileArtworkOwner() }
     var frameTime by remember(ownerId) { mutableStateOf(0L) }
     var state by remember(ownerId) { mutableStateOf(PreparedArtworkState()) }
     var pending by remember(ownerId) { mutableStateOf(false) }
-    val owner = remember(ownerId, active) { ProfileArtworkOwner().also { it.update(active) } }
+    val owner = remember(ownerId, active, activity) {
+        ProfileArtworkOwner { activity?.value != false }.also { it.update(active) }
+    }
     SideEffect { owner.update(active) }
     DisposableEffect(owner) { onDispose { owner.close() } }
     val usable = active && id != 0L && physicalSize in 1..256 && client.accountUserId > 0 &&
@@ -148,12 +154,14 @@ private fun rememberProfileArtwork(client: ProfileEmojiArtworkClient, id: Long, 
             artwork.durationMillis > 0 && artwork.frameDurationMillis > 0) {
             val duration = artwork.durationMillis
             val interval = artwork.frameDurationMillis.coerceAtLeast(16)
-            val start = withFrameNanos { it }
-            while (owner.animationActive()) {
-                val elapsed = withFrameNanos { (it - start) / 1_000_000 }
-                if (!owner.animationActive()) break
-                val next = ((elapsed % duration) / interval) * interval
-                if (!pending && next != frameTime) frameTime = next
+            whileMediaVisible(activity, { true }) {
+                val start = withFrameNanos { it } - frameTime * 1_000_000
+                while (owner.animationActive()) {
+                    val elapsed = withFrameNanos { (it - start) / 1_000_000 }
+                    if (!owner.animationActive()) break
+                    val next = ((elapsed % duration) / interval) * interval
+                    if (!pending && next != frameTime) frameTime = next
+                }
             }
         }
     }
@@ -167,7 +175,8 @@ private fun artworkVisibility(active: Boolean): Pair<Boolean, Modifier> {
     val viewport = window.containerSize
     var bounds by remember { mutableStateOf(Rect.Zero) }
     val visible = bounds.width > 0 && bounds.height > 0 && bounds.overlaps(Rect(0f, 0f, viewport.width.toFloat(), viewport.height.toFloat()))
-    return (active && window.isWindowFocused && visible) to Modifier.onGloballyPositioned { bounds = it.boundsInWindow() }
+    return (active && windowActivityAllowsAnimation() && window.isWindowFocused && visible) to
+        Modifier.onGloballyPositioned { bounds = it.boundsInWindow() }
 }
 
 @Composable
@@ -265,7 +274,7 @@ internal fun officialProfilePatternPlacement(point: ProfileAnimatedPatternPoint,
 @Composable
 internal fun PeerProfilePatternArtwork(customEmojiId: Long, expected: SettingsBackgroundEmoji? = null, tint: Color,
     active: Boolean, modifier: Modifier, avatarRectDp: Rect, progress: Float = 1f, overlay: Boolean = true) {
-    val (eligible, visibility) = artworkVisibility(active)
+    val (eligible, visibility) = artworkVisibility(active && progress > 0f)
     val density = LocalDensity.current.density
     val prepared = rememberProfileArtwork(LocalProfileEmojiArtworkClient.current, customEmojiId, expected,
         ProfileEmojiArtworkRole.PROFILE_MASK, (18 * .910f * density).roundToInt().coerceIn(1,256), eligible)

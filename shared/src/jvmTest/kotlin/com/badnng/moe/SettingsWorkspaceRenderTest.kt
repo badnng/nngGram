@@ -2,10 +2,15 @@ package com.badnng.moe
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,11 +20,13 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import javax.swing.SwingUtilities
 import com.badnng.moe.chat.AccountProfile
 import com.badnng.moe.chat.ChatFolderInfo
 import com.badnng.moe.chat.ChatSnapshot
@@ -55,9 +62,6 @@ import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.math.roundToInt
-import kotlinx.collections.immutable.persistentListOf
-import kotlinx.collections.immutable.toImmutableMap
-import kotlinx.collections.immutable.toPersistentSet
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -69,6 +73,83 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 
 /** Real Compose measurement, rendering, pointer input and in-memory keyboard events only. */
 class SettingsWorkspaceRenderTest {
+    @Test
+    fun groupedSettingsKeepOffscreenRowsUncomposedAndScrollToTheLastRow() {
+        val scroll = LazyListState()
+        val composed = mutableSetOf<Int>()
+        ComposePixelScene(360, 300) {
+            val theme = remember { ThemeController(ColorSchemeMode.Light) }
+            MiuixTheme(controller = theme) {
+                CompositionLocalProvider(LocalSettingsListViewport provides SettingsListViewport(scroll) {}) {
+                    SettingsPageRows {
+                        group("example", "Settings", List(80) { index ->
+                            SettingsListRow("row:$index", false) {
+                                SideEffect { composed += index }
+                                SettingsRow("Example $index")
+                            }
+                        })
+                    }
+                }
+            }
+        }.use { scene ->
+            scene.settledFrame()
+            assertTrue(0 in composed)
+            assertTrue(composed.size < 20)
+            assertFalse(79 in composed)
+            SwingUtilities.invokeAndWait { scroll.requestScrollToItem(80) }
+            scene.settledFrame()
+            assertTrue(79 in composed)
+            assertTrue(scroll.layoutInfo.visibleItemsInfo.any { it.key == "example:row:79" })
+            assertTrue(composed.size < 40)
+        }
+    }
+
+    @Test
+    fun collapsingRowsCanReverseAndAnOrdinaryInsertionStillAnimatesPlacement() {
+        val scroll = LazyListState()
+        var expanded by mutableStateOf(true)
+        var insert by mutableStateOf(false)
+        ComposePixelScene(360, 300) {
+            val theme = remember { ThemeController(ColorSchemeMode.Light) }
+            MiuixTheme(controller = theme) {
+                CompositionLocalProvider(LocalSettingsListViewport provides SettingsListViewport(scroll) {}) {
+                    val reveal = settingsRevealedRows(expanded, List(2) { index ->
+                        SettingsListRow("revealed:$index", false) { Spacer(Modifier.fillMaxWidth().height(48.dp)) }
+                    })
+                    SettingsPageRows {
+                        entries += reveal.entries
+                        suppressPlacementWhile(reveal.moving)
+                        if (insert) item("inserted", bottom = 0.dp) { Spacer(Modifier.fillMaxWidth().height(40.dp)) }
+                        item("follower", bottom = 0.dp, animatePlacement = true) {
+                            Spacer(Modifier.fillMaxWidth().height(24.dp).testTag("settings-reveal-follower"))
+                        }
+                    }
+                }
+            }
+        }.use { scene ->
+            fun position() = scene.semanticsBounds { it.getOrNull(SemanticsProperties.TestTag) == "settings-reveal-follower" }.single().top
+            fun measuredPosition() = scroll.layoutInfo.visibleItemsInfo.single { it.key == "follower" }.offset
+            scene.settledFrame()
+            val initial = position()
+            val viewportInset = initial - measuredPosition()
+            SwingUtilities.invokeAndWait { expanded = false }
+            scene.settledFrame(6, 16)
+            val closing = position()
+            assertTrue(closing in (initial - 96f)..initial && closing < initial,
+                "The following row must move during the clipped collapse.")
+            assertEquals(measuredPosition() + viewportInset, closing,
+                "Placement animation must not add a second displacement during the clipped transition.")
+            SwingUtilities.invokeAndWait { expanded = true }
+            scene.settledFrame()
+            assertEquals(initial, position(), "Reversing the transition must restore the original row positions.")
+            SwingUtilities.invokeAndWait { insert = true }
+            scene.settledFrame(3, 16)
+            assertTrue(position() in initial..(initial + 39f), "Ordinary insertion must regain the placement animation.")
+            scene.settledFrame()
+            assertEquals(initial + 40f, position())
+        }
+    }
+
     @Test
     fun actualWorkspacePagesShareTheCenteredBoundedValueColumns() {
         // Exercise the actual routed pages once; the shared row matrix covers theme/size variants.
@@ -134,7 +215,8 @@ class SettingsWorkspaceRenderTest {
             assertEquals(2, fixture.preferenceChanges.size)
             assertEquals(ColorSchemeMode.Dark, fixture.preferenceChanges.last().theme,
                 "A later row must copy the current preference instead of restoring an earlier theme.")
-            assertTrue(fixture.state.scroll.getValue(SettingsDestination.CHAT).value > 0)
+            val chatScroll = fixture.state.listScroll.getValue(SettingsDestination.CHAT)
+            assertTrue(chatScroll.firstVisibleItemIndex > 0 || chatScroll.firstVisibleItemScrollOffset > 0)
             scene.settledFrame().save("wide-chat-dark-send-key", fixture)
         }
     }

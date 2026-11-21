@@ -125,6 +125,19 @@ internal class SettingsThemeCoordinator(initial: SettingsThemePreferences, syste
         decide(chooseSettingsThemeBrightness(state, dark), owner, save)
     }
 
+    /** Explicit theme radio choices select a mode even when its brightness equals the system. */
+    fun chooseAppearanceTheme(choice: AppearanceThemeChoice, owner: () -> Boolean, save: (SettingsThemePreferences) -> Boolean) {
+        if (!owner()) return
+        if (choice == AppearanceThemeChoice.SYSTEM) {
+            chooseFollow(owner, save)
+        } else {
+            pending = null
+            val dark = choice == AppearanceThemeChoice.DARK
+            val updated = state.preferences.copy(followSystem = false, manualDark = dark)
+            apply(SettingsThemeChange(state, updated, dark), owner, save)
+        }
+    }
+
     private fun decide(decision: SettingsThemeDecision, owner: () -> Boolean, save: (SettingsThemePreferences) -> Boolean) {
         when (decision) {
             SettingsThemeDecision.Unchanged -> Unit
@@ -174,21 +187,18 @@ internal fun SettingsThemeConfirmationDialog(coordinator: SettingsThemeCoordinat
     }
 }
 
-@Composable
-internal fun SettingsSystemThemeControls(
+internal fun settingsSystemThemeRows(
     coordinator: SettingsThemeCoordinator,
     owner: () -> Boolean,
     save: (SettingsThemePreferences) -> Boolean,
-) {
-    val active = LocalSettingsPageActive.current
+    active: Boolean,
+): List<SettingsListRow> {
     val preferences = coordinator.state.preferences
-    SettingsGroup("主题") {
-        SettingsRow("跟随系统", if (preferences.followSystem) "已选中" else null, enabled = active) {
+    return listOf(settingsListRow("system", "跟随系统", if (preferences.followSystem) "已选中" else null, enabled = active) {
             coordinator.chooseFollow(owner, save)
-        }
-        listOf("浅色" to false, "深色" to true).forEach { (label, dark) ->
-            SettingsRow(label, if (!preferences.followSystem && preferences.manualDark == dark) "已选中" else null,
-                enabled = active) { coordinator.chooseBrightness(dark, owner, save) }
-        }
+    }) + listOf("浅色" to false, "深色" to true).map { (label, dark) ->
+        settingsListRow(if (dark) "dark" else "light", label,
+            if (!preferences.followSystem && preferences.manualDark == dark) "已选中" else null,
+            enabled = active) { coordinator.chooseBrightness(dark, owner, save) }
     }
 }

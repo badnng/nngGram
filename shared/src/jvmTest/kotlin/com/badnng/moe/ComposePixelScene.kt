@@ -8,8 +8,12 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.ExecutionException
@@ -68,11 +72,12 @@ internal class ComposePixelScene(
 
     /** Keys stay inside the in-memory scene; no system keyboard input is generated. */
     fun keyStroke(code: Int, character: Char = java.awt.event.KeyEvent.CHAR_UNDEFINED, control: Boolean = false,
-        shift: Boolean = false) = onEventThread {
+        shift: Boolean = false, meta: Boolean = false) = onEventThread {
         checkAsynchronousFailure()
         val source = object : java.awt.Component() {}
         val modifiers = (if (control) java.awt.event.InputEvent.CTRL_DOWN_MASK else 0) or
-            (if (shift) java.awt.event.InputEvent.SHIFT_DOWN_MASK else 0)
+            (if (shift) java.awt.event.InputEvent.SHIFT_DOWN_MASK else 0) or
+            (if (meta) java.awt.event.InputEvent.META_DOWN_MASK else 0)
         fun send(type: Int, keyCode: Int, char: Char) {
             val nativeEvent = java.awt.event.KeyEvent(source, type,
                 timeNanos / 1_000_000, modifiers, keyCode, char)
@@ -83,11 +88,12 @@ internal class ComposePixelScene(
                     java.awt.event.KeyEvent.KEY_RELEASED -> androidx.compose.ui.input.key.KeyEventType.KeyUp
                     else -> androidx.compose.ui.input.key.KeyEventType.Unknown
                 },
-                codePoint = char.code, isCtrlPressed = control, isShiftPressed = shift, nativeEvent = nativeEvent,
+                codePoint = char.code, isCtrlPressed = control, isShiftPressed = shift, isMetaPressed = meta,
+                nativeEvent = nativeEvent,
             ))
         }
         send(java.awt.event.KeyEvent.KEY_PRESSED, code, character)
-        if (character != java.awt.event.KeyEvent.CHAR_UNDEFINED && !control)
+        if (character != java.awt.event.KeyEvent.CHAR_UNDEFINED && !control && !meta)
             send(java.awt.event.KeyEvent.KEY_TYPED, java.awt.event.KeyEvent.VK_UNDEFINED, character)
         send(java.awt.event.KeyEvent.KEY_RELEASED, code, character)
     }
@@ -97,6 +103,11 @@ internal class ComposePixelScene(
 
     /** Resolve current layout on the UI thread; no live semantics/layout nodes escape the scene. */
     fun semanticsBounds(predicate: (SemanticsConfiguration) -> Boolean): List<Rect> = nodeBounds(false, predicate)
+
+    fun buttonBounds(label: String): Rect = semanticsBounds {
+        it.getOrNull(SemanticsProperties.Role) == Role.Button && it.getOrNull(SemanticsActions.OnClick) != null &&
+            it.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == label }
+    }.single { it.width > 0 && it.height > 0 }
 
     /** Inspect actual child image nodes when a clickable surface merges their accessibility data. */
     fun unmergedSemanticsBounds(predicate: (SemanticsConfiguration) -> Boolean): List<Rect> = nodeBounds(true, predicate)

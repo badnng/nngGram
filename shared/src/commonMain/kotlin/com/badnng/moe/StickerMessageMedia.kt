@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.badnng.moe.chat.ChatSnapshot
@@ -26,6 +27,8 @@ import com.badnng.moe.chat.MediaFormat
 import com.badnng.moe.chat.MessageMedia
 import com.badnng.moe.chat.StickerOutline
 import com.badnng.moe.media.MediaPreview
+import com.badnng.moe.media.LocalWindowActivity
+import com.badnng.moe.media.whileMediaVisible
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -85,16 +88,24 @@ internal fun StickerLoadingOutline(outline: StickerOutline?, animate: Boolean, m
     }
     if (path == null || outline == null || outline.width <= 0 || outline.height <= 0) return
     var period by remember(path) { mutableLongStateOf(1_000L) }
-    LaunchedEffect(path, animate) {
+    val activity = LocalWindowActivity.current
+    val window = LocalWindowInfo.current
+    LaunchedEffect(path, animate, activity, window) {
         if (!animate) {
             period = 1_000L
             return@LaunchedEffect
         }
-        while (true) {
-            val current = withFrameNanos { (it / 1_000_000L) % 2_000L }
-            period = current
-            // The official waiting half has no per-frame redraws.
-            if (current >= 1_000L) delay(2_000L - current)
+        whileMediaVisible(activity, { window.isWindowFocused }) {
+            try {
+                while (true) {
+                    val current = withFrameNanos { (it / 1_000_000L) % 2_000L }
+                    period = current
+                    // The official waiting half has no per-frame redraws.
+                    if (current >= 1_000L) delay(2_000L - current)
+                }
+            } finally {
+                period = 1_000L
+            }
         }
     }
     val background = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.14f)

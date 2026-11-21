@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
@@ -353,6 +354,7 @@ class AppSettingsNavigationRenderTest {
         val fixture = Fixture()
         fixture.scene().use { scene ->
             scene.settledFrame()
+            assertTrue(scene.settingsFooterIsInteractive(), "The real settings tab must be available before opening the account menu.")
             scene.await("The initial visible incoming messages must establish active read ownership.") {
                 fixture.visibility.any { it.active && it.ids.isNotEmpty() }
             }
@@ -362,7 +364,10 @@ class AppSettingsNavigationRenderTest {
             val staleCell = scene.description("发送贴纸 🙂")
             assertNotNull(scene.description("贴纸选择面板"))
 
-            scene.openSettings(beforeSettingClick = { fixture.visibility.clear() })
+            scene.openSettings(beforeSettingClick = {
+                assertFalse(scene.settingsFooterIsInteractive(), "The account menu must gate the background settings tab.")
+                fixture.visibility.clear()
+            })
             assertTrue(scene.descriptions("消息输入区域").isEmpty())
             assertTrue(scene.descriptions("贴纸选择面板").isEmpty())
             assertTrue(scene.descriptions("发送贴纸 🙂").isEmpty())
@@ -524,7 +529,7 @@ class AppSettingsNavigationRenderTest {
         click(description("打开账号菜单"))
         settledFrame()
         beforeSettingClick()
-        click(text("设置"))
+        click(buttonBounds("设置"))
         settledFrame()
         assertNotNull(description("返回聊天"), "The actual account-menu row must enter the App settings route.")
     }
@@ -539,6 +544,11 @@ class AppSettingsNavigationRenderTest {
     private fun ComposePixelScene.text(label: String): Rect = assertNotNull(semanticsBounds {
         it.getOrNull(SemanticsProperties.Text).orEmpty().any { value -> value.text == label }
     }.filter { it.width > 0f && it.height > 0f }.singleOrNull(), "Missing actual App text: $label")
+
+    private fun ComposePixelScene.settingsFooterIsInteractive() = semanticsBounds {
+        it.getOrNull(SemanticsProperties.Role) == Role.Tab && it.getOrNull(SemanticsProperties.Disabled) == null &&
+            it.getOrNull(SemanticsProperties.Text).orEmpty().any { value -> value.text == "设置" }
+    }.any { it.width > 0f && it.height > 0f }
 
     private fun ComposePixelScene.editable(value: String): Rect = assertNotNull(semanticsBounds {
         it.getOrNull(SemanticsProperties.EditableText)?.text == value

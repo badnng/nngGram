@@ -58,6 +58,7 @@ internal fun MessageReadersMenuRow(
     }?.readers
     Box(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).chatSquircleSurface(colors.surfaceContainer, 15.dp)
+            .chatHandCursor()
             .onPointerEvent(PointerEventType.Enter) { onHover() }
             .clickable(role = Role.Button, onClickLabel = "查看已读成员", onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),

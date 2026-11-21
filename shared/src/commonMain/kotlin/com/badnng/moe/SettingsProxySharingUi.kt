@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -198,7 +199,7 @@ internal fun SettingsProxySharingHost(
     val textClipboard = LocalAttachmentClipboard.current as? SettingsProxyTextClipboard
     val session = remember(page) { page?.let(::SettingsProxySharingSession) }
     val fallback = remember { MutableStateFlow(SettingsProxySharingState()) }
-    val state by (session?.state ?: fallback).collectAsState()
+    val state by (session?.state ?: fallback).collectAsStateWithLifecycle()
     // Closures from an outgoing dialog must retain the exact rendered request.
     val renderedState = state
     val revoke = remember(session) { { session?.invalidate(); Unit } }
@@ -390,7 +391,6 @@ internal fun SettingsProxyRow(
     enabled: Boolean,
     canAct: () -> Boolean,
     onEnable: () -> Unit,
-    onRemove: () -> Unit,
     share: SettingsProxySharingCallbacks,
 ) {
     val proxy = row.proxy
@@ -419,5 +419,4 @@ internal fun SettingsProxyRow(
             }
         }
     }
-    SettingsAction("删除 ${proxy.server}:${proxy.port}", enabled, destructive = true, onClick = onRemove)
 }

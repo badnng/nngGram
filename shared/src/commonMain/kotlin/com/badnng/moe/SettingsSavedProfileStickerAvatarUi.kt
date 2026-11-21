@@ -3,6 +3,7 @@ package com.badnng.moe
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -57,7 +58,7 @@ internal fun SavedProfileStickerAvatarPreview(
     val window = LocalWindowInfo.current
     val windowActivity = rememberProfileHistoryWindowActivity()
     val activity = remember(windowActivity) { ProfileHistoryAnimationActivity(windowActivity) }
-    val activityState by activity.state.collectAsState()
+    val activityState by activity.state.collectAsStateWithLifecycle()
     DisposableEffect(activity) {
         val observer = windowActivity.observe(activity::inactive, activity::changed)
         onDispose { observer.close(); activity.close() }

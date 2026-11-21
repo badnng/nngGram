@@ -50,17 +50,19 @@ class ChatListHeaderSeamRenderTest {
                 LocalDesktopChatLayout provides DesktopChatLayout(compact = compact, showRail = true)) {
                 MiuixTheme(colors = colors) {
                     ChatListPane(snapshot, onSelect = {}, onRetryLoad = {}, onSelectList = {},
-                        onManageFolders = {}, features = ChatFeatureActions(), modifier = Modifier.fillMaxSize())
+                        onManageFolders = {}, features = ChatFeatureActions(), modifier = Modifier.fillMaxSize(),
+                        chrome = ChatListCardChrome(onStartChat = {}, onOpenSettings = {}, showInlineFolders = true))
                 }
             }
         }.use { scene ->
             val frame = scene.settledFrame()
-            val tabs = scene.semanticsBounds { it.getOrNull(SemanticsProperties.Role) == Role.Tab }
-            assertTrue(tabs.isNotEmpty(), "The fixture must contain the actual folder/filter tabs.")
-            val tabsBottom = tabs.maxOf { it.bottom }
             val firstRow = assertNotNull(scene.semanticsBounds {
                 it.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == first.title }
             }.singleOrNull(), "The real first chat must remain visible below the header.")
+            val tabs = scene.semanticsBounds { it.getOrNull(SemanticsProperties.Role) == Role.Tab }
+                .filter { it.bottom <= firstRow.top }
+            assertTrue(tabs.isNotEmpty(), "The fixture must contain the actual folder/filter tabs above the chat list.")
+            val tabsBottom = tabs.maxOf { it.bottom }
             val gapDp = (firstRow.top - tabsBottom) / density
             assertTrue(gapDp in 14f..19f,
                 "Removing the separator must retain the compact natural gap above the first card: $gapDp")

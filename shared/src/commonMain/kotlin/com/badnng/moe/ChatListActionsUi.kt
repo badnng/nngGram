@@ -1,7 +1,7 @@
 package com.badnng.moe
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -41,6 +41,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.badnng.moe.chat.*
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ListPopupDefaults
 import top.yukonga.miuix.kmp.basic.PopupLayoutPosition
@@ -48,6 +49,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -200,10 +202,11 @@ internal fun ChatListActionsMenu(
                         while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
                     }
                 }.then(if (expanded) Modifier.semantics { paneTitle = "聊天操作" } else Modifier.clearAndSetSemantics {})
-                .verticalScroll(rememberScrollState()).padding(8.dp)) {
+                .animateContentSize(folmeSpring(damping = 0.9f, response = 0.3f))
+                .overScrollVertical().verticalScroll(rememberScrollState()).padding(8.dp)) {
                 if (folders) {
                     ChatListMenuRow("返回", MiuixIcons.Regular.Back, !pending) { folders = false; error = null }
-                    Text("添加到文件夹", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colors.primary,
+                    Text("添加到文件夹", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colors.onSurface,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                     val editable = snapshot.folders.filterNot { it.isShareable }
                     if (editable.isEmpty()) Text("暂无可编辑的文件夹", fontSize = 12.sp, color = colors.onSurfaceVariantSummary,
@@ -255,8 +258,8 @@ internal fun ChatListActionsMenu(
 @Composable
 internal fun ChatListMenuRow(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
     val color = if (enabled) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.disabledOnSurface
-    Row(Modifier.fillMaxWidth().chatSquircleSurface(Color.Transparent, 15.dp)
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(12.dp),
+    Row(Modifier.fillMaxWidth().chatMenuSurface(enabled)
+        .chatMenuClickable(onClick, enabled, Role.Button).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(icon, null, Modifier.size(20.dp), tint = color)
         Text(label, fontSize = 13.sp, color = color, modifier = Modifier.weight(1f))

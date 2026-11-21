@@ -22,4 +22,10 @@ internal val LocalDownloadAccountDataPath = staticCompositionLocalOf<String?> { 
 internal val LocalDownloadAccountUserId = staticCompositionLocalOf<Long?> { null }
 
 @Composable
-internal expect fun SettingsDownloadControls(generation: Long, accountDataPath: String?)
+internal fun SettingsDownloadControls(generation: Long, accountDataPath: String?) {
+    val rows = settingsDownloadRows(generation, accountDataPath)
+    SettingsPageRows(rows)
+}
+
+@Composable
+internal expect fun settingsDownloadRows(generation: Long, accountDataPath: String?): SettingsRows.() -> Unit

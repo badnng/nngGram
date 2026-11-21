@@ -47,6 +47,7 @@ import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import com.badnng.moe.media.windowActivityAllowsAnimation
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -152,7 +153,8 @@ private fun StickerPickerForSelection(
                     }
                 }.then(if (show) Modifier else Modifier.clearAndSetSemantics {})) {
                 // Timeline activity is suspended by this popup's own backdrop ownership.
-                StickerPickerPanel(shown, features, interactive = show, onDismiss = onDismiss, onSent = onSent)
+                StickerPickerPanel(shown, features, interactive = show, onDismiss = onDismiss, onSent = onSent,
+                    animateArtwork = show && visibility.currentState)
             }
             }
         }
@@ -176,7 +178,8 @@ internal class StickerPickerPopupPosition(private val anchor: Rect?, private val
 @Composable
 internal fun StickerPickerPanel(snapshot: ChatSnapshot, features: ChatFeatureActions,
     interactive: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier,
-    gridState: LazyGridState = rememberLazyGridState(), onSent: (ChatToken) -> Unit = {}) {
+    gridState: LazyGridState = rememberLazyGridState(), onSent: (ChatToken) -> Unit = {},
+    animateArtwork: Boolean = interactive) {
     var query by remember(snapshot.token) { mutableStateOf(TextFieldValue()) }
     val sections = remember(snapshot.stickerSections, snapshot.stickers, snapshot.stickerSets,
         snapshot.selectedStickerSetId, snapshot.stickersLoading, snapshot.stickersError) {
@@ -232,7 +235,7 @@ internal fun StickerPickerPanel(snapshot: ChatSnapshot, features: ChatFeatureAct
     LaunchedEffect(footerIndex) {
         if (footer.layoutInfo.visibleItemsInfo.none { it.index == footerIndex }) footer.scrollToItem(footerIndex.coerceAtLeast(0))
     }
-    val focused = LocalWindowInfo.current.isWindowFocused
+    val focused = animateArtwork && windowActivityAllowsAnimation() && LocalWindowInfo.current.isWindowFocused
     val colors = MiuixTheme.colorScheme
     BoxWithConstraints(modifier.fillMaxSize().chatGlassSurface(20.dp, shadow = false).semantics { contentDescription = "贴纸选择面板" }) {
         val available = constraints.maxDpSize(LocalDensity.current)

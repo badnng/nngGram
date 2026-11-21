@@ -7,6 +7,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.dp
 import kotlin.math.sqrt
 
@@ -40,9 +42,11 @@ internal class WorkspaceConversationMotion(
     private val animatedProgress: State<Float>,
 ) {
     val progress: Float get() = if (wide) 0f else animatedProgress.value
-    val running: Boolean get() = !wide && progress != if (open) 1f else 0f
-    val listMounted: Boolean get() = wide || !open || progress < 1f
-    val conversationMounted: Boolean get() = wide || open || progress > 0f
+    private val reachedList by derivedStateOf { progress == 0f }
+    private val reachedConversation by derivedStateOf { progress == 1f }
+    val running: Boolean get() = !wide && !(if (open) reachedConversation else reachedList)
+    val listMounted: Boolean get() = wide || !open || !reachedConversation
+    val conversationMounted: Boolean get() = wide || open || !reachedList
     val listInteractive: Boolean get() = wide || !open && !running
     val conversationInteractive: Boolean get() = wide || open && !running
 }
@@ -55,7 +59,7 @@ internal fun rememberWorkspaceConversationMotion(open: Boolean, wide: Boolean): 
         animateFloatAsState(if (open && !wide) 1f else 0f,
             tween(240, easing = ConversationSlideEasing), label = "workspace list and conversation")
     }
-    return WorkspaceConversationMotion(open, wide, progress)
+    return remember(open, wide, progress) { WorkspaceConversationMotion(open, wide, progress) }
 }
 
 internal fun Modifier.workspaceListMotion(motion: WorkspaceConversationMotion): Modifier = graphicsLayer {
@@ -88,10 +92,13 @@ internal fun Modifier.workspacePageInput(interactive: Boolean): Modifier {
     val focus = LocalFocusManager.current
     var ownsFocus by remember { mutableStateOf(false) }
     LaunchedEffect(interactive) { if (!interactive && ownsFocus) focus.clearFocus(force = true) }
-    return focusProperties { canFocus = interactive }.onFocusChanged { ownsFocus = it.hasFocus }.focusGroup()
+    return focusProperties {
+        canFocus = interactive
+        onEnter = { if (!interactive) cancelFocusChange() }
+    }.onFocusChanged { ownsFocus = it.hasFocus }.focusGroup()
         .onPreviewKeyEvent { !interactive }.pointerInput(interactive) {
             if (!interactive) awaitPointerEventScope {
                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
             }
-        }.then(if (interactive) Modifier else Modifier.clearAndSetSemantics {})
+        }.then(if (interactive) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() })
 }

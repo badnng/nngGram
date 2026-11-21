@@ -64,6 +64,25 @@ class SettingsStoragePolicyUiTest {
     }
 
     @Test
+    fun collapseRevokesTheNativeLeaseBeforeTheOutgoingRowsFinishDrawing() {
+        val fixture = Fixture(policySnapshot(knownValues()), heightDp = 900)
+        fixture.scene().use { scene ->
+            scene.openAndRead(fixture)
+            val lease = fixture.opens.single()
+            val token = fixture.snapshot.token
+            val caret = scene.visibleTexts("收起缓存占用上限和保留期限", fixture).single()
+            scene.moveTo(caret.center.x, caret.center.y)
+            scene.pressAt(caret.center.x, caret.center.y)
+            scene.releaseAt(caret.center.x, caret.center.y)
+            assertFalse(lease(), "The native page witness is revoked without waiting for an animation frame.")
+            scene.settledFrame()
+            assertTrue(token in fixture.closes)
+            assertTrue(scene.descriptions("缓存占用上限").isEmpty())
+            assertTrue(fixture.saves.isEmpty())
+        }
+    }
+
+    @Test
     fun aRetentionChangeSubmitsOnlyItsPatchAndSuccessWaitsForNativeReadback() {
         val values = knownValues(sizeKiB = 455_551, unusedSeconds = 82_800, automatic = false,
             sizeSource = SettingsStoragePolicySource.EXPLICIT, timeSource = SettingsStoragePolicySource.DEFAULT)
@@ -436,6 +455,10 @@ class SettingsStoragePolicyUiTest {
         assertTrue(openingLease(), "The actual page lease remains active while its opening read is pending.")
         assertTrue(fixture.snapshot.opened)
         assertTrue(fixture.snapshot.loading)
+        for (frame in 0 until 25) {
+            if (texts("正在读取当前清理设置…").isNotEmpty()) break
+            settledFrame(2, 16)
+        }
         assertTrue(texts("正在读取当前清理设置…").isNotEmpty())
         assertTrue(texts("保留 30 天").isEmpty(), "Retention controls wait for the explicit native read result.")
         assertTrue(descriptions("缓存占用上限").isEmpty(), "Loading never supplies a guessed slider position.")

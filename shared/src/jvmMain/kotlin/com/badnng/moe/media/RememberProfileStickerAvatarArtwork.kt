@@ -2,7 +2,7 @@ package com.badnng.moe.media
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -27,7 +27,7 @@ internal fun profileStickerAvatarUiDispatcher(uiScope: CoroutineScope) = Profile
 /** Called from the window composition; the UI owns the provider and every rendered pixel. */
 @Composable
 fun rememberProfileStickerAvatarArtwork(engine: TdEngine): ProfileStickerAvatarArtworkProvider? {
-    val environment by engine.profileStickerAvatarMedia.collectAsState()
+    val environment by engine.profileStickerAvatarMedia.collectAsStateWithLifecycle()
     val uiScope = rememberCoroutineScope()
     val ui = remember(uiScope) { profileStickerAvatarUiDispatcher(uiScope) }
     val provider = remember(environment, ui) {

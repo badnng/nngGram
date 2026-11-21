@@ -3,7 +3,6 @@ package com.badnng.moe
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -30,13 +29,11 @@ class UnreadBadgeRenderTest {
     fun cappedUnreadGlyphsAreCenteredInBothBadgeSizes() {
         for (compact in listOf(true, false)) {
             var badgeBounds: Rect? = null
-            var foreground = 0
+            val foreground = WorkspaceUnreadBadgeForeground.toArgb()
             var count by mutableIntStateOf(1_000)
             ComposePixelScene(120, 80) {
                 val controller = remember { ThemeController(ColorSchemeMode.Dark) }
                 MiuixTheme(controller = controller) {
-                    val color = MiuixTheme.colorScheme.onPrimary.toArgb()
-                    SideEffect { foreground = color }
                     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                         UnreadBadge(count, compact = compact,
                             modifier = Modifier.onGloballyPositioned { badgeBounds = it.boundsInRoot() })

@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntSize
 import com.badnng.moe.chat.MediaFormat
 import kotlinx.coroutines.Dispatchers
@@ -29,12 +30,13 @@ internal fun reactionPreviewRasterEdge(displayEdgePx: Int, maxRasterEdge: Int = 
 @Composable
 internal actual fun ReactionMediaPreview(
     staticPath: String?, staticFormat: MediaFormat?, animationPath: String?, animationFormat: MediaFormat?,
-    animate: Boolean, staticFirstFrame: Boolean, modifier: Modifier, placeholder: @Composable () -> Unit,
+    animate: Boolean, staticFirstFrame: Boolean, modifier: Modifier, drawVisible: (() -> Boolean)?,
+    placeholder: @Composable () -> Unit,
 ) {
     var displayEdge by remember { mutableIntStateOf(0) }
     GridMediaPreview(staticPath, staticFormat, animationPath, animationFormat, animate, staticFirstFrame,
         reactionPreviewRasterEdge(displayEdge), modifier.onSizeChanged { displayEdge = max(it.width, it.height) },
-        placeholder, highQuality = true)
+        placeholder, highQuality = true, drawVisible = drawVisible)
 }
 
 @Composable
@@ -51,16 +53,29 @@ internal actual fun ReactionEffectPreview(
     val media = load.media
     val prepared = rememberPreparedMedia(media, viewport, ContentScale.Fit)
     var rendering by remember(load, playbackId) { mutableStateOf(false) }
+    var completed by remember(path, format, playbackId) { mutableStateOf(false) }
     val elapsed = remember(playbackId) { mutableLongStateOf(0) }
+    val windowActive = windowActivityAllowsAnimation()
     val finished by rememberUpdatedState(onFinished)
     val ready by rememberUpdatedState(onReady)
+    fun finish() {
+        if (completed) return
+        completed = true
+        rendering = false
+        ready(false)
+        finished()
+    }
     DisposableEffect(load, playbackId) { onDispose { rendering = false; ready(false) } }
-    LaunchedEffect(load, prepared?.media, playbackId) {
+    LaunchedEffect(load, prepared?.media, playbackId, windowActive) {
+        if (completed) return@LaunchedEffect
+        if (!windowActive) {
+            finish()
+            return@LaunchedEffect
+        }
         if (!load.completed) return@LaunchedEffect
         val decoded = media
         if (decoded == null) {
-            ready(false)
-            finished()
+            finish()
             return@LaunchedEffect
         }
         // Native decode and target-size preparation complete independently. Pending pixels
@@ -84,16 +99,14 @@ internal actual fun ReactionEffectPreview(
                 time = (System.nanoTime() - start).coerceAtLeast(0)
             }
         }
-        rendering = false
-        ready(false)
-        finished()
+        finish()
     }
     val drawObserver = LocalMediaDrawObserver.current
     Canvas(modifier.onSizeChanged {
         displayEdge = max(it.width, it.height)
         viewport = it
     }) {
-        if (!rendering) return@Canvas
+        if (!windowActive || !rendering) return@Canvas
         val drawing = prepared ?: return@Canvas
         drawing.revision
         val decoded = drawing.media
@@ -131,8 +144,11 @@ private fun rememberReactionEffectMedia(path: String, format: MediaFormat, raste
 internal fun GridMediaPreview(
     staticPath: String?, staticFormat: MediaFormat?, animationPath: String?, animationFormat: MediaFormat?,
     animate: Boolean, staticFirstFrame: Boolean, rasterEdge: Int, modifier: Modifier, placeholder: @Composable () -> Unit,
-    highQuality: Boolean = false,
+    highQuality: Boolean = false, drawVisible: (() -> Boolean)? = null,
 ) {
+    val activity = LocalWindowActivity.current
+    val window = LocalWindowInfo.current
+    val visible by rememberUpdatedState(drawVisible)
     var animationRequested by remember(animationPath, animationFormat) { mutableStateOf(false) }
     SideEffect { if (animate) animationRequested = true }
     val still = rememberReactionMedia(staticPath, staticFormat, true, staticFirstFrame, rasterEdge)
@@ -140,9 +156,11 @@ internal fun GridMediaPreview(
         !(staticFirstFrame && staticFormat == MediaFormat.WEBM)
     val animation = if (shared) still else rememberReactionMedia(animationPath, animationFormat, animationRequested, false, rasterEdge)
     val elapsed = remember(animation) { mutableLongStateOf(0) }
-    LaunchedEffect(animation, animate) {
+    LaunchedEffect(animation, animate, activity, window) {
         val schedule = animation?.animationSchedule
-        if (animate && schedule != null) animateMedia(schedule) { elapsed.longValue = it }
+        if (animate && schedule?.animated == true) whileMediaVisible(activity, {
+            window.isWindowFocused && visible?.invoke() != false
+        }) { animateMedia(schedule, elapsed.longValue) { elapsed.longValue = it } }
         else elapsed.longValue = 0
     }
     val media = if (animate) animation ?: still else still ?: animation
@@ -152,6 +170,7 @@ internal fun GridMediaPreview(
     Box(modifier.onSizeChanged { viewport = it }, contentAlignment = Alignment.Center) {
         if (prepared == null) placeholder()
         else Canvas(Modifier.fillMaxSize()) {
+            if (visible?.invoke() == false) return@Canvas
             prepared.revision
             val readyMedia = prepared.media
             drawObserver?.invoke()

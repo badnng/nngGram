@@ -16,6 +16,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
 import com.badnng.moe.chat.ChatItem
 import com.badnng.moe.chat.ChatMessage
+import com.badnng.moe.chat.ChatSearchQuery
 import com.badnng.moe.chat.ChatSearchState
 import com.badnng.moe.chat.ChatSnapshot
 import com.badnng.moe.chat.ChatToken
@@ -148,6 +149,33 @@ class WorkspaceConversationNavigationRenderTest {
     }
 
     @Test
+    fun platformSearchShortcutFromTheFocusedComposerRestoresTheSameConversationOnEscape() {
+        val fixture = Fixture()
+        fixture.scene().use { scene ->
+            scene.settledFrame()
+            val token = fixture.snapshot.token
+            scene.click(scene.field())
+            scene.settledFrame(2)
+            scene.keyStroke(KeyEvent.VK_K, control = !desktopUsesCommandShortcuts, meta = desktopUsesCommandShortcuts)
+            scene.settledFrame()
+            assertNotNull(scene.description("搜索消息"))
+            assertEquals(listOf(ChatSearchQuery()), fixture.searches.toList())
+            scene.assertNoConversationComposer("Global search must take focus from the departing composer.")
+            scene.keyStroke(KeyEvent.VK_T, 't')
+            scene.settledFrame(2)
+            assertEquals(listOf("t"), scene.fields(), "Only the real focused search editor receives the key.")
+            scene.keyStroke(KeyEvent.VK_ESCAPE)
+            scene.settledFrame()
+            assertTrue(scene.descriptions("搜索消息").isEmpty())
+            assertTrue(scene.hasText(MESSAGE_A))
+            assertEquals(listOf(DRAFT_A), scene.fields())
+            assertEquals(token, fixture.snapshot.token)
+            assertTrue(fixture.selections.isEmpty())
+            assertTrue(fixture.sent.isEmpty())
+        }
+    }
+
+    @Test
     fun cancellingAPendingSelectionPreventsItsLateSnapshotFromReopeningTheConversation() {
         val fixture = Fixture()
         fixture.scene().use { scene ->
@@ -214,7 +242,8 @@ class WorkspaceConversationNavigationRenderTest {
             scene.settledFrame()
             assertEquals(listOf(CHAT_B.id), fixture.selections.toList())
             scene.assertNoConversationComposer("A wide pending B request must freeze the old A conversation's input and semantics.")
-            assertEquals(listOf(""), scene.fields(), "The independent list search remains editable while B is pending.")
+            assertEquals(emptyList(), scene.fields(), "A pending selection leaves no active conversation editor.")
+            assertNotNull(scene.description("搜索当前聊天列表"), "The independent search entrance remains available.")
             scene.click(oldComposer)
             scene.keyStroke(KeyEvent.VK_X, 'x')
             assertEquals(DRAFT_A, fixture.drafts[CHAT_A.id]?.text,
@@ -283,9 +312,11 @@ class WorkspaceConversationNavigationRenderTest {
         val drafts = mutableStateMapOf(CHAT_A.id to TextFieldValue(DRAFT_A), CHAT_B.id to TextFieldValue(DRAFT_B))
         val selections = CopyOnWriteArrayList<Long>()
         val searchSelections = CopyOnWriteArrayList<Long>()
+        val searches = CopyOnWriteArrayList<ChatSearchQuery>()
         val sent = CopyOnWriteArrayList<ChatToken>()
         val visibility = CopyOnWriteArrayList<Visibility>()
         private val features = ChatFeatureActions(
+            search = { _, query, more -> if (!more) searches += query },
             selectSearchChat = { _, id -> searchSelections += id },
             visibleMessages = { token, ids, active -> visibility += Visibility(token, ids.toList(), active) },
         )

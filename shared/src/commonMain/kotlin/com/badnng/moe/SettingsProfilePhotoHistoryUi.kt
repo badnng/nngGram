@@ -21,7 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -586,7 +586,7 @@ private fun ProfileHistorySelectedAnimation(
     val window = LocalWindowInfo.current
     val windowActivity = rememberProfileHistoryWindowActivity()
     val activityGate = remember(windowActivity) { ProfileHistoryAnimationActivity(windowActivity) }
-    val activityState by activityGate.state.collectAsState()
+    val activityState by activityGate.state.collectAsStateWithLifecycle()
     val activityRevision = activityState.revision
     DisposableEffect(activityGate) {
         val observer = windowActivity.observe(activityGate::inactive, activityGate::changed)
@@ -683,7 +683,7 @@ private fun ProfileHistoryImage(
     // Only the selected static cover needs its own off-scene activity owner; grid ownership stays unchanged.
     val windowActivity = if (selectionLease != null) rememberProfileHistoryWindowActivity() else null
     val activityGate = remember(windowActivity) { windowActivity?.let(::ProfileHistoryAnimationActivity) }
-    val activityState = activityGate?.state?.collectAsState()?.value
+    val activityState = activityGate?.state?.collectAsStateWithLifecycle()?.value
     val activityRevision = activityState?.revision ?: 0L
     val coverRevision = selection?.coverRevision ?: 0L
     if (activityGate != null && windowActivity != null) DisposableEffect(activityGate) {

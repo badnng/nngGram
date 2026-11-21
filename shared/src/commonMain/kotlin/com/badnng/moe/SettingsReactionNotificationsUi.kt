@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,7 +93,7 @@ internal fun SettingsReactionNotificationsHost(
     snapshot: ReactionNotificationsSnapshot,
     actions: ReactionNotificationsActions,
     active: Boolean,
-    content: @Composable (entry: @Composable () -> Unit) -> Unit,
+    content: @Composable (rows: SettingsRows.() -> Unit) -> Unit,
 ) {
     val pageActive = active && LocalSettingsPageActive.current
     val lease = remember(accountToken, pageActive) {
@@ -134,76 +135,81 @@ internal fun SettingsReactionNotificationsHost(
     val pickerCurrent = target != null && details && editable && target.token == snapshot.token && target.native == snapshot.native
     LaunchedEffect(pickerCurrent) { if (!pickerCurrent) picker = null }
 
-    @Composable fun Status() {
+    fun statusRows() = buildList {
         when {
-            !matches || value == null -> SettingsNote("反应通知设置尚未读取。")
-            snapshot.native.error != null -> SettingsNote("当前反应通知设置暂不可用。", error = true)
-            snapshot.saving || intent.pending != null -> SettingsNote("正在提交更改…")
-            snapshot.awaitingUpdate -> SettingsNote("更改已提交，正在等待当前设置更新。")
-            snapshot.refreshRequired -> SettingsNote("设置已发生变化，请查看当前设置后再更改。", error = true)
+            !matches || value == null -> add(notificationNoteRow("unavailable", "反应通知设置尚未读取。"))
+            snapshot.native.error != null -> add(notificationNoteRow("native-status", "当前反应通知设置暂不可用。", error = true))
+            snapshot.saving || intent.pending != null -> add(notificationNoteRow("saving", "正在提交更改…"))
+            snapshot.awaitingUpdate -> add(notificationNoteRow("readback", "更改已提交，正在等待当前设置更新。"))
+            snapshot.refreshRequired -> add(notificationNoteRow("refresh-required", "设置已发生变化，请查看当前设置后再更改。", error = true))
         }
-        if (matches) (snapshot.error ?: snapshot.native.error)?.let { SettingsNote(settingsErrorText(it), error = true) }
+        if (matches) (snapshot.error ?: snapshot.native.error)?.let { add(notificationNoteRow("error", settingsErrorText(it), error = true)) }
         intent.failed?.let { patch ->
-            SettingsNote("未能提交：${patch.reactionIntentLabel()}。", error = true)
-            SettingsAction("重试反应通知更改", enabled = editable) { send(patch) }
+            add(notificationNoteRow("failed", "未能提交：${patch.reactionIntentLabel()}。", error = true))
+            add(settingsListAction("retry", "重试反应通知更改", editable) { send(patch) })
         }
         if (matches && (value == null || snapshot.refreshRequired || snapshot.error != null || snapshot.native.error != null)) {
-            SettingsAction("查看当前反应设置", enabled = refreshEnabled) {
-                val fresh = current() ?: return@SettingsAction
-                if (fresh.saving || fresh.activeAttempt != null || intent.pending != null) return@SettingsAction
+            add(settingsListAction("refresh", "查看当前反应设置", refreshEnabled) {
+                val fresh = current() ?: return@settingsListAction
+                if (fresh.saving || fresh.activeAttempt != null || intent.pending != null) return@settingsListAction
                 latestActions.refreshFromCache(fresh.token)
-            }
+            })
         }
     }
 
     if (!details) {
-        content {
-            SettingsGroup("反应通知") {
-                ReactionNotificationSplitRow("反应和投票", value?.let {
-                    it.message != ReactionNotificationSource.NONE || it.poll != ReactionNotificationSource.NONE
-                }, value?.let { current -> buildList {
-                    if (current.message != ReactionNotificationSource.NONE) add("消息反应")
-                    if (current.poll != ReactionNotificationSource.NONE) add("投票")
-                }.joinToString("、").ifBlank { "点击更改" } } ?: "尚未读取", editable, matches,
-                    onToggle = { enabled ->
-                        if (details) return@ReactionNotificationSplitRow
-                        val source = if (enabled) ReactionNotificationSource.ALL else ReactionNotificationSource.NONE
-                        send(ReactionNotificationPatch(message = source, poll = source), snapshot.native)
-                    }, onBody = { if (current() != null) details = true })
-                Status()
-            }
+        val entry = SettingsListRow("entry", interactive = matches || editable) {
+            ReactionNotificationSplitRow("反应和投票", value?.let {
+                it.message != ReactionNotificationSource.NONE || it.poll != ReactionNotificationSource.NONE
+            }, value?.let { current -> buildList {
+                if (current.message != ReactionNotificationSource.NONE) add("消息反应")
+                if (current.poll != ReactionNotificationSource.NONE) add("投票")
+            }.joinToString("、").ifBlank { "点击更改" } } ?: "尚未读取", editable, matches,
+                onToggle = { enabled ->
+                    if (details) return@ReactionNotificationSplitRow
+                    val source = if (enabled) ReactionNotificationSource.ALL else ReactionNotificationSource.NONE
+                    send(ReactionNotificationPatch(message = source, poll = source), snapshot.native)
+                }, onBody = { if (current() != null) details = true })
         }
+        content { group("notifications:reactions", "反应通知", listOf(entry) + statusRows()) }
     } else {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            SettingsAction("返回通知设置", enabled = matches) { picker = null; details = false }
-            SettingsGroup("通知我的内容") {
-                ReactionSourceField.entries.forEach { field ->
+        val parent = LocalSettingsListViewport.current
+        val detailState = remember(lease) { LazyListState() }
+        val detail = parent?.let { SettingsListViewport(detailState, it.prefix) }
+        CompositionLocalProvider(LocalSettingsListViewport provides detail) {
+            SettingsPageRows {
+                item("notifications:reactions-back") {
+                    SettingsAction("返回通知设置", enabled = matches) { picker = null; details = false }
+                }
+                group("notifications:reactions-source", "通知我的内容", ReactionSourceField.entries.map { field ->
                     val source = value?.let { if (field == ReactionSourceField.MESSAGE) it.message else it.poll }
                     fun patch(source: ReactionNotificationSource) = if (field == ReactionSourceField.MESSAGE)
                         ReactionNotificationPatch(message = source) else ReactionNotificationPatch(poll = source)
-                    ReactionNotificationSplitRow(if (field == ReactionSourceField.MESSAGE) "消息反应" else "投票",
-                        source?.let { it != ReactionNotificationSource.NONE }, source?.reactionSourceLabel() ?: "尚未读取",
-                        editable, editable,
-                        onToggle = { if (details) send(patch(if (it) ReactionNotificationSource.ALL else ReactionNotificationSource.NONE), snapshot.native) },
-                        onBody = {
-                            if (!details) return@ReactionNotificationSplitRow
-                            val fresh = current() ?: return@ReactionNotificationSplitRow
-                            if (!fresh.reactionEditable() || intent.pending != null || fresh.native != snapshot.native) return@ReactionNotificationSplitRow
-                            if (source == ReactionNotificationSource.NONE) send(patch(ReactionNotificationSource.ALL), fresh.native)
-                            else if (source != null) {
-                                selected = source
-                                picker = ReactionSourcePicker(fresh.token, fresh.native, field)
-                            }
-                        })
-                }
-            }
-            SettingsGroup("反应通知设置") {
-                if (value == null) SettingsRow("显示发送者", "尚未读取")
-                else SettingsToggle("显示发送者", value.showSender, enabled = editable) {
+                    SettingsListRow(field.name, interactive = editable) {
+                        ReactionNotificationSplitRow(if (field == ReactionSourceField.MESSAGE) "消息反应" else "投票",
+                            source?.let { it != ReactionNotificationSource.NONE }, source?.reactionSourceLabel() ?: "尚未读取",
+                            editable, editable,
+                            onToggle = {
+                                if (details) send(patch(if (it) ReactionNotificationSource.ALL else ReactionNotificationSource.NONE), snapshot.native)
+                            },
+                            onBody = {
+                                if (!details) return@ReactionNotificationSplitRow
+                                val fresh = current() ?: return@ReactionNotificationSplitRow
+                                if (!fresh.reactionEditable() || intent.pending != null || fresh.native != snapshot.native) return@ReactionNotificationSplitRow
+                                if (source == ReactionNotificationSource.NONE) send(patch(ReactionNotificationSource.ALL), fresh.native)
+                                else if (source != null) {
+                                    selected = source
+                                    picker = ReactionSourcePicker(fresh.token, fresh.native, field)
+                                }
+                            })
+                    }
+                })
+                val sender = if (value == null) settingsListRow("sender", "显示发送者", "尚未读取")
+                else settingsListToggle("sender", "显示发送者", value.showSender, editable) {
                     if (details) send(ReactionNotificationPatch(showSender = it), snapshot.native)
                 }
-                SettingsNote("在通知中显示发送者和表情。")
-                Status()
+                group("notifications:reactions-sender", "反应通知设置",
+                    listOf(sender, notificationNoteRow("info", "在通知中显示发送者和表情。")) + statusRows())
             }
         }
     }
@@ -216,10 +222,15 @@ internal fun SettingsReactionNotificationsHost(
                     if (picker === target && details) selected = source
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ChatButton("取消", Modifier.weight(1f), onClick = { if (picker === target) picker = null })
-                ChatButton("确定", Modifier.weight(1f), enabled = pickerCurrent, primary = true, onClick = {
-                    if (target == null || picker !== target || !details) return@ChatButton
+            val original = target?.let { candidate ->
+                candidate.native.value?.let { if (candidate.field == ReactionSourceField.MESSAGE) it.message else it.poll }
+            }
+            ChatDialogButtons(
+                confirmLabel = "确定", canConfirm = pickerCurrent, modified = original != selected,
+                onReset = { if (picker === target && original != null) selected = original },
+                onCancel = { if (picker === target) picker = null },
+                onConfirm = {
+                    if (target == null || picker !== target || !details) return@ChatDialogButtons
                     val fresh = current()
                     if (fresh != null && fresh.token == target.token && fresh.native == target.native &&
                         selected != ReactionNotificationSource.NONE) {
@@ -227,8 +238,8 @@ internal fun SettingsReactionNotificationsHost(
                             else ReactionNotificationPatch(poll = selected), target.native)
                     }
                     picker = null
-                })
-            }
+                },
+            )
         }
     }
 }

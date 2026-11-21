@@ -48,8 +48,10 @@ internal expect fun settingsProfileExtrasPageLease(): SettingsProfileExtrasPageL
 internal fun SettingsProfileExtrasContent(
     parentToken: SettingsToken, userId: Long, extras: SettingsProfileExtrasSnapshot, actions: SettingsProfileExtrasActions,
     enabled: Boolean, readEnabled: Boolean = enabled,
-    overview: (@Composable (@Composable () -> Unit) -> Unit)? = null,
+    header: (@Composable () -> Unit)? = null,
+    overview: ((SettingsRows, @Composable () -> Unit) -> Unit)? = null,
     avatar: @Composable (Dp) -> Unit = {},
+    tail: SettingsRows.() -> Unit = {},
 ) {
     val pageActive = LocalSettingsPageActive.current
     val latestActions by rememberUpdatedState(actions)
@@ -141,7 +143,11 @@ internal fun SettingsProfileExtrasContent(
     }
 
     if (historyUi.session != null) {
-        SettingsProfilePhotoHistoryUi(historyUi, extras, actions.history, enabled)
+        SettingsPageRows {
+            if (header != null) item("profile-header", content = header)
+            item("profile-photo-history") { SettingsProfilePhotoHistoryUi(historyUi, extras, actions.history, enabled) }
+            tail()
+        }
         return
     }
 
@@ -182,17 +188,21 @@ internal fun SettingsProfileExtrasContent(
             canEdit = canEdit && currentPhotoUi.opening == null && stickerOpening == null && videoOpening == null && !selectingPhoto,
             onView = openCurrent, onPick = choosePhoto, onSticker = chooseSticker, onHistory = viewHistory)
     }
-    if (overview == null) avatarCard() else overview(avatarCard)
-    SettingsGroup("生日") {
-        SettingsRow("生日", data?.birthdate?.profileDateLabel() ?: if (data == null) "尚未读取" else "未设置",
+    val personalChannel = settingsPersonalChannelRows(parentToken, userId, extras, actions, enabled)
+    SettingsPageRows {
+        if (header != null) item("profile-header", content = header)
+        if (overview == null) item("profile-avatar", content = avatarCard) else overview(this, avatarCard)
+        group("birthday", "生日", buildList {
+        add(settingsListRow("current", "生日", data?.birthdate?.profileDateLabel() ?: if (data == null) "尚未读取" else "未设置",
             enabled = canEdit && !editingBirthday) {
             birthdateExpectedKey = encodeBirthdate(data?.birthdate)
             day = data?.birthdate?.day?.toString().orEmpty()
             month = data?.birthdate?.month?.toString().orEmpty()
             year = data?.birthdate?.year?.takeIf { it != 0 }?.toString().orEmpty()
             birthdaySubmittedAfter = null; editingBirthday = true
-        }
-        if (editingBirthday) Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        })
+        if (editingBirthday) add(SettingsListRow("editor", card = false) {
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             TextField(day, { day = it }, label = "日", singleLine = true, enabled = canEdit,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
             TextField(month, { month = it }, label = "月", singleLine = true, enabled = canEdit,
@@ -209,26 +219,33 @@ internal fun SettingsProfileExtrasContent(
                         actions.saveBirthdate(extras.token, expected, desired)
                     })
             }
-        }
-        if (data?.birthdate != null) SettingsRow("移除生日", enabled = canEdit) {
+            }
+        })
+        if (data?.birthdate != null) add(settingsListRow("remove", "移除生日", enabled = canEdit) {
             birthdateExpectedKey = encodeBirthdate(data.birthdate); removeBirthday = true
+        })
+        })
+        if (extras.loading && current) item("profile-extras:loading") { SettingsNote("正在读取头像和生日……") }
+        if (extras.busy && current) item("profile-extras:busy") {
+            SettingsNote(if (extras.operation == SettingsProfileExtrasOperation.UPLOAD_PHOTO) "正在上传头像……" else "正在保存……")
         }
+        if (extras.error != null && current) {
+            item("profile-extras:error") { SettingsNote(when (extras.error) {
+                SettingsError.CONFLICT -> "资料已在其他位置更改。请刷新后重新确认。"
+                SettingsError.FORBIDDEN -> "此账号暂时无法修改这项资料。"
+                SettingsError.RATE_LIMITED -> "修改过于频繁，请稍后重试。"
+                SettingsError.INVALID_VALUE -> if (extras.operation == SettingsProfileExtrasOperation.UPLOAD_ANIMATION)
+                    "所选视频无效，未提交修改。" else "所选图片或生日无效，未提交修改。"
+                else -> if (extras.acceptedRevision > extras.completedRevision) "修改已提交成功，但最新资料读取失败，请刷新。" else "未能读取或保存资料，内容已保留。"
+            }, error = true) }
+            item("profile-extras:refresh") {
+                ChatButton("刷新头像和生日", enabled = pageActive && !extras.busy && !extras.loading) { actions.refresh(extras.token) }
+            }
+        }
+        personalChannel()
+        item("profile-extras:hint") { SettingsNote("可查看当前头像，也可选择头像历史中的项目查看照片或播放视频。") }
+        tail()
     }
-    if (extras.loading && current) SettingsNote("正在读取头像和生日……")
-    if (extras.busy && current) SettingsNote(if (extras.operation == SettingsProfileExtrasOperation.UPLOAD_PHOTO) "正在上传头像……" else "正在保存……")
-    if (extras.error != null && current) {
-        SettingsNote(when (extras.error) {
-            SettingsError.CONFLICT -> "资料已在其他位置更改。请刷新后重新确认。"
-            SettingsError.FORBIDDEN -> "此账号暂时无法修改这项资料。"
-            SettingsError.RATE_LIMITED -> "修改过于频繁，请稍后重试。"
-            SettingsError.INVALID_VALUE -> if (extras.operation == SettingsProfileExtrasOperation.UPLOAD_ANIMATION)
-                "所选视频无效，未提交修改。" else "所选图片或生日无效，未提交修改。"
-            else -> if (extras.acceptedRevision > extras.completedRevision) "修改已提交成功，但最新资料读取失败，请刷新。" else "未能读取或保存资料，内容已保留。"
-        }, error = true)
-        ChatButton("刷新头像和生日", enabled = pageActive && !extras.busy && !extras.loading) { actions.refresh(extras.token) }
-    }
-    SettingsPersonalChannelControls(parentToken, userId, extras, actions, enabled)
-    SettingsNote("可查看当前头像，也可选择头像历史中的项目查看照片或播放视频。")
 
     SettingsCurrentProfilePhotoDialog(currentPhotoUi, extras, actions.currentPhoto)
 

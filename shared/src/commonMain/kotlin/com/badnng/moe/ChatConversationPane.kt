@@ -30,7 +30,6 @@ import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -53,7 +52,7 @@ import top.yukonga.miuix.kmp.window.WindowDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import com.badnng.moe.media.windowActivityAllowsAnimation
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 /** Explicit offline regression probe; production leaves message geometry inside the conversation. */
@@ -178,7 +177,8 @@ internal fun ConversationPane(
     var pinnedHidden by remember(snapshot.token) { mutableStateOf(false) }
     var appliedJumpRevision by remember(snapshot.token) { mutableStateOf(-1L) }
     val positioning = snapshot.jumpMessageId != null && appliedJumpRevision != snapshot.jumpRevision
-    val mediaActive = active && pageInteractive && !showStickers && !stickerPickerMounted && photoToken == null && voiceToken == null && attachmentToken == null &&
+    val windowAllowsMedia = windowActivityAllowsAnimation()
+    val mediaActive = active && windowAllowsMedia && pageInteractive && !showStickers && !stickerPickerMounted && photoToken == null && voiceToken == null && attachmentToken == null &&
         enlarged == null && menuMessageId == null && saveTarget == null &&
         reactionTarget == null && mutationTarget == null && !conversationMenuOpen && !conversationMenuMounted &&
         !composerMenuOpen && !pinnedListOpen && !positioning && pendingEntryPosition == null
@@ -692,7 +692,7 @@ internal fun ConversationPane(
                 16.dp + ConversationMessageVerticalOffset
             Box(Modifier.matchParentSize().then(if (glassBackdrop != null)
                 Modifier.layerBackdrop(glassBackdrop) else Modifier)) {
-            ConversationWallpaper(Modifier.matchParentSize())
+            ConversationWallpaper(Modifier.matchParentSize(), useChatMode = true)
             if (snapshot.messages.isEmpty()) {
                 Box(Modifier.fillMaxSize().historyWindowMotion(windowMotion)
                     .padding(top = historyTopPadding, bottom = historyBottomPadding), contentAlignment = Alignment.Center) {
@@ -708,7 +708,7 @@ internal fun ConversationPane(
             } else {
                 LazyColumn(Modifier.fillMaxSize().historyWindowMotion(windowMotion)
                     .nestedScroll(latestFollowScrollConnection)
-                    .scrollEndHaptic().overScrollVertical(), state = messageScroll, reverseLayout = true,
+                    .overScrollVertical(), state = messageScroll, reverseLayout = true,
                     contentPadding = PaddingValues(top = historyTopPadding, bottom = historyBottomPadding)) {
                     items(snapshot.messages.asReversed(), key = { it.presentationId }) { message ->
                         IncomingMessageEntrance(incomingEntrancePlans[message.presentationId], incomingAnimations,
@@ -1482,8 +1482,7 @@ internal fun MessageBubble(
                             onRetry = onRetry)
                     } else {
                         val surface = if (unwrapped) Modifier else Modifier
-                            .chatSquircleBackground(if (message.outgoing) lerp(MiuixTheme.colorScheme.surfaceContainer, MiuixTheme.colorScheme.primary, 0.1f)
-                                else MiuixTheme.colorScheme.surfaceContainer, 15.dp)
+                            .chatSquircleBackground(chatModeBubbleColor(message.outgoing), 15.dp)
                             .padding(horizontal = 11.dp, vertical = 8.dp)
                         Column(Modifier.fillMaxWidth().then(surface), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             if (!unwrapped && displaySenderName) Text(sender,

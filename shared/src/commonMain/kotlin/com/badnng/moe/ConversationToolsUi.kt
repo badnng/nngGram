@@ -81,6 +81,7 @@ internal fun ConversationSearchPane(
     session: ConversationSearchSession = remember(snapshot.token.generation) {
         ConversationSearchSession(initialQuery ?: snapshot.search.query, initialQuery == null || initialQuery == snapshot.search.query)
     },
+    headerTrailingContent: (@Composable () -> Unit)? = null,
 ) {
     val state = snapshot.search
     val token = snapshot.token
@@ -131,9 +132,10 @@ internal fun ConversationSearchPane(
     }
     LaunchedEffect(interactive) { if (!interactive) { chooseAuthor = false; chooseDate = false } }
     val scope = query.chatId?.let { id -> snapshot.knownChats.firstOrNull { it.id == id } ?: snapshot.selected?.takeIf { it.id == id } }
-    Column(modifier.background(colors.surface).onPreviewKeyEvent {
+    Column(modifier.background(colors.surfaceContainer).onPreviewKeyEvent {
         if (it.key == Key.Escape && !chooseAuthor && !chooseDate) {
-            if (it.type == KeyEventType.KeyDown) onClose()
+            // The workspace also handles Escape release for pending chat selections.
+            if (it.type == KeyEventType.KeyUp) onClose()
             true
         } else false
     }) {
@@ -141,7 +143,7 @@ internal fun ConversationSearchPane(
             val available = constraints.maxDpSize(LocalDensity.current)
             val stackedFilters = available.width < 320.dp
             LaunchedEffect(interactive) { if (interactive) searchFocus.requestFocus() }
-            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     ToolsIcon(MiuixIcons.Regular.Back, "关闭搜索", onClose)
@@ -163,6 +165,7 @@ internal fun ConversationSearchPane(
                         ToolsIcon(MiuixIcons.Regular.Contacts, "按发送者筛选", { chooseAuthor = true })
                         SearchDateIcon { chooseDate = true }
                     }
+                    headerTrailingContent?.invoke()
                 }
                 if (stackedFilters) {
                     Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 6.dp),

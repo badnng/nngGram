@@ -1,6 +1,5 @@
 package com.badnng.moe
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
@@ -9,8 +8,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -22,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import com.badnng.moe.chat.*
 import top.yukonga.miuix.kmp.basic.FloatingToolbar
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
@@ -95,7 +95,7 @@ internal fun ConversationHeader(
                 }
                 if (showInfoButton) HeaderAction(MiuixIcons.Regular.Sidebar, "展开群信息", onMedia)
                 Box {
-                    HeaderAction(MiuixIcons.Regular.More, "群操作", { onMenuOpen(!menuOpen) })
+                    HeaderAction(MiuixIcons.Regular.More, "群操作", { onMenuOpen(!menuOpen) }, holdDown = menuOpen)
                     ChatShortcutPopup(show = menuOpen, onDismissRequest = { onMenuOpen(false) },
                         onDismissFinished = onMenuDismissFinished) {
                         ConversationOperationRow("查看群组信息", MiuixIcons.ContactsCircle) { onMenuOpen(false); onMedia() }
@@ -120,8 +120,8 @@ internal fun ConversationHeader(
 internal fun ConversationOperationRow(label: String, icon: ImageVector, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val tint = if (enabled) colors.onSurface else colors.disabledOnSecondaryVariant
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).chatSquircleSurface(Color.Transparent, 15.dp)
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).chatMenuSurface(enabled)
+        .chatMenuClickable(onClick, enabled, Role.Button).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(icon, null, Modifier.size(20.dp), tint = tint)
         Text(label, fontSize = 13.sp, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -129,10 +129,11 @@ internal fun ConversationOperationRow(label: String, icon: ImageVector, enabled:
 }
 
 @Composable
-private fun HeaderAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Box(Modifier.size(32.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = label, onClick = onClick),
-        contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurface)
+private fun HeaderAction(icon: ImageVector, label: String, onClick: () -> Unit, holdDown: Boolean = false) {
+    val colors = MiuixTheme.colorScheme
+    IconButton(onClick, Modifier.size(35.dp).clip(CircleShape).chatHandCursor(), holdDownState = holdDown,
+        backgroundColor = colors.secondaryContainer, cornerRadius = 17.5.dp, minWidth = 35.dp, minHeight = 35.dp) {
+        Icon(icon, label, Modifier.size(20.dp), tint = colors.onSecondaryContainer)
     }
 }
 

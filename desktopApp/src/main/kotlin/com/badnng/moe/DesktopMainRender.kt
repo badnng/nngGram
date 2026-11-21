@@ -2,12 +2,11 @@ package com.badnng.moe
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -15,6 +14,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -38,11 +38,11 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 internal fun handleDesktopMainRender(args: Array<String>): Boolean {
     if (args.firstOrNull() != "--desktop-main-render") return false
     require(args.size >= 2 && args.drop(2).all {
-        it in setOf("--slim", "--compact", "--design-size", "--dark", "--unread", "--info-open", "--list-collapsed", "--operations-open", "--admins-open", "--account-menu-open", "--chat-list-menu-open", "--message-menu-open", "--reaction-picker-open", "--sticker-picker-open", "--attachment-menu-open") ||
+        it in setOf("--slim", "--compact", "--design-size", "--reference-size", "--dark", "--unread", "--appearance", "--info-open", "--list-collapsed", "--operations-open", "--admins-open", "--account-menu-open", "--chat-list-menu-open", "--message-menu-open", "--reaction-picker-open", "--sticker-picker-open", "--attachment-menu-open") ||
             it.startsWith("--menu-progress=")
     } && args.drop(2).distinct().size == args.size - 2 &&
-        listOf("--slim", "--compact", "--design-size").count { it in args } <= 1) {
-        "Usage: --desktop-main-render <absolute-new.png> [--slim | --compact | --design-size] [--dark] [--unread] " +
+        listOf("--slim", "--compact", "--design-size", "--reference-size").count { it in args } <= 1) {
+        "Usage: --desktop-main-render <absolute-new.png> [--slim | --compact | --design-size | --reference-size] [--dark] [--unread] [--appearance] " +
             "[--menu-progress=0..1] [--info-open | --list-collapsed | --operations-open | --admins-open | --account-menu-open | --chat-list-menu-open | --message-menu-open | --reaction-picker-open | --sticker-picker-open | --attachment-menu-open]"
     }
     val menuProgress = args.firstOrNull { it.startsWith("--menu-progress=") }?.substringAfter('=')?.toFloatOrNull()
@@ -58,6 +58,8 @@ internal fun handleDesktopMainRender(args: Array<String>): Boolean {
     val slim = "--slim" in args
     val compact = "--compact" in args
     val designSize = "--design-size" in args
+    val referenceSize = "--reference-size" in args
+    val appearance = "--appearance" in args
     val infoOpen = "--info-open" in args
     val listCollapsed = "--list-collapsed" in args
     val operationsOpen = "--operations-open" in args
@@ -68,17 +70,19 @@ internal fun handleDesktopMainRender(args: Array<String>): Boolean {
     val reactionPickerOpen = "--reaction-picker-open" in args
     val stickerPickerOpen = "--sticker-picker-open" in args
     val attachmentMenuOpen = "--attachment-menu-open" in args
-    require(listOf(infoOpen, listCollapsed, operationsOpen, adminsOpen, accountMenuOpen, chatListMenuOpen, messageMenuOpen, reactionPickerOpen, stickerPickerOpen, attachmentMenuOpen).count { it } <= 1) {
+    require(listOf(appearance, infoOpen, listCollapsed, operationsOpen, adminsOpen, accountMenuOpen, chatListMenuOpen, messageMenuOpen, reactionPickerOpen, stickerPickerOpen, attachmentMenuOpen).count { it } <= 1) {
         "Choose only one scene-input fixture."
     }
-    require(!(infoOpen || listCollapsed || operationsOpen || adminsOpen) || !slim && !compact && !designSize && menuProgress == null) {
+    require(!(infoOpen || listCollapsed || operationsOpen || adminsOpen) ||
+        !slim && !compact && !designSize && !referenceSize && menuProgress == null) {
         "Scene-input fixtures use the default 1160x840 layout without a forced account menu."
     }
+    require(!appearance || !slim && !compact && menuProgress == null) { "The appearance fixture uses a wide layout with no open menu." }
     require(!accountMenuOpen || menuProgress == null) { "The account-menu-open fixture uses the real reveal animation." }
     require(!(chatListMenuOpen || messageMenuOpen || reactionPickerOpen || stickerPickerOpen || attachmentMenuOpen) || menuProgress == null) { "Context menus use actual scene input." }
     val dark = "--dark" in args
-    val width = when { slim -> 380; compact -> 780; designSize -> 1494; else -> 1160 }
-    val height = when { compact -> 600; designSize -> 993; else -> 840 }
+    val width = when { slim -> 380; compact -> 780; designSize -> 1494; referenceSize -> 1280; else -> 1160 }
+    val height = when { compact -> 600; designSize -> 993; referenceSize -> 987; else -> 840 }
     dev.nucleusframework.graalvm.GraalVmInitializer.initialize()
     check(!SwingUtilities.isEventDispatchThread()) { "The offline renderer must start outside the event thread." }
     val asynchronousFailure = AtomicReference<Throwable?>()
@@ -99,16 +103,21 @@ internal fun handleDesktopMainRender(args: Array<String>): Boolean {
             ImageComposeScene(width, height) {
                 val controller = remember { ThemeController(if (dark) ColorSchemeMode.Dark else ColorSchemeMode.Light) }
                 MiuixTheme(controller = controller) {
-                    Column(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
-                        // Reserve the host's controls area without fabricating native window buttons.
-                        DesktopTitleContent(ConnectionPhase.READY, Modifier.padding(end = 138.dp), showLabel = !slim)
-                        DesktopTitleDivider()
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            CompositionLocalProvider(LocalAccountMenuPreviewProgress provides menuProgress) {
-                                DesktopMainPreview(windowFocused = true, dark = dark, unread = "--unread" in args,
-                                    startInList = width < 980 && (accountMenuOpen || chatListMenuOpen || menuProgress != null && menuProgress > 0f))
-                            }
+                    val captionHeight = with(LocalDensity.current) { DesktopCaptionHeight.roundToPx() }
+                    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                        CompositionLocalProvider(
+                            LocalAccountMenuPreviewProgress provides menuProgress,
+                            LocalDesktopCaptionHeightPx provides captionHeight,
+                            LocalAppAppearancePreviewDark provides dark.takeIf { appearance },
+                        ) {
+                            DesktopMainPreview(windowFocused = true, dark = dark, unread = "--unread" in args,
+                                startInList = appearance ||
+                                    width < 980 && (accountMenuOpen || chatListMenuOpen || menuProgress != null && menuProgress > 0f),
+                                appearance = appearance)
                         }
+                        // Match the caption overlay while leaving host window controls to Tao.
+                        DesktopTitleContent(ConnectionPhase.READY, Modifier.align(Alignment.TopCenter).padding(end = 138.dp),
+                            showLabel = !slim)
                     }
                 }
             }

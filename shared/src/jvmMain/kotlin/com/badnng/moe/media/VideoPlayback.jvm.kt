@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.badnng.moe.LocalSettingsPageActive
 import com.badnng.moe.ChatButton
 import com.badnng.moe.RichMessageBody
 import com.badnng.moe.MediaLoadingCover
@@ -63,12 +64,14 @@ private class DesktopVideoSession(
         private set
     private var source: ProgressiveVideoSource? = null
     private val presentation = VideoPresentationState()
+    private var disposed = false
     @Volatile private var contentActive = active
     private var fallbackPreferences = VideoPlaybackPreferences(if (initiallyMuted) 0f else 1f, active)
     init { retry(active) }
-    fun retry(active: Boolean) {
+    @Synchronized fun retry(active: Boolean) {
+        if (disposed) return
         val volume = currentPreferences().volume
-        close()
+        releasePlayer()
         val play = active && contentActive && windowIsActive()
         fallbackPreferences = VideoPlaybackPreferences(volume, play)
         if (!play) return
@@ -77,18 +80,19 @@ private class DesktopVideoSession(
         }.getOrNull() else null
         player = runCatching { InlineVideoPlayer(path, autoPlay = play, progressiveSource = source, initialVolume = volume) }.getOrNull()
     }
-    fun setActive(active: Boolean) {
+    @Synchronized fun setActive(active: Boolean) {
+        if (disposed) return
         contentActive = active
         if (!active || !windowIsActive()) suspendPlayback()
         else if (player == null) retry(true)
     }
-    fun suspendPlayback() {
-        if (player?.state?.value?.ready == false) close() else player?.pause()
+    @Synchronized fun suspendPlayback() {
+        if (player?.state?.value?.ready == false) releasePlayer() else player?.pause()
     }
-    override fun enterViewer() {
+    @Synchronized override fun enterViewer() {
         if (!presentation.inViewer) applyPreferences(presentation.enterViewer(currentPreferences(), contentActive && windowIsActive()))
     }
-    override fun leaveViewer() {
+    @Synchronized override fun leaveViewer() {
         if (presentation.inViewer) applyPreferences(presentation.leaveViewer(currentPreferences(), contentActive && windowIsActive()))
     }
     private fun currentPreferences() = player?.playbackPreferences() ?: fallbackPreferences
@@ -96,7 +100,8 @@ private class DesktopVideoSession(
         fallbackPreferences = preferences
         player?.applyPlaybackPreferences(preferences) { contentActive && windowIsActive() }
     }
-    override fun close() { player?.close(); source?.close(); player = null; source = null }
+    private fun releasePlayer() { player?.close(); source?.close(); player = null; source = null }
+    @Synchronized override fun close() { disposed = true; releasePlayer() }
 }
 
 @Composable
@@ -108,12 +113,12 @@ actual fun rememberVideoPlaybackSession(path: String, active: Boolean, streamSiz
     val currentStreamSize by rememberUpdatedState(streamSize)
     val activity = LocalWindowActivity.current
     val currentActivity by rememberUpdatedState(activity)
-    val focused = activity?.collectAsStateWithLifecycle()?.value != false
+    val enabled = active && windowActivityAllowsAnimation() && LocalSettingsPageActive.current
     // Ownership is keyed by the caller's message/file identity, not download progress or layout.
     val session = remember {
         DesktopVideoSession(path, streamSize, if (readPart == null) null else { offset, count, result ->
             currentReadPart?.invoke(offset, count, result)
-        }, active, initiallyMuted, { currentActivity?.value != false },
+        }, enabled, initiallyMuted, { currentActivity?.value != false },
             if (readerFactory == null) null else { { checkNotNull(currentReaderFactory).invoke() } }, { currentStreamSize })
     }
     DisposableEffect(session) { onDispose { session.close() } }
@@ -121,7 +126,7 @@ actual fun rememberVideoPlaybackSession(path: String, active: Boolean, streamSiz
         val observer = activity?.let { observeWindowInactivity(it, { session.suspendPlayback() }) }
         onDispose { observer?.close() }
     }
-    SideEffect { session.setActive(active && focused) }
+    SideEffect { session.setActive(enabled) }
     return session
 }
 
@@ -194,6 +199,8 @@ internal fun PlayerBody(player: InlineVideoPlayer, active: Boolean, expanded: Bo
     allowCaptionCopy: Boolean, canCopyCaptionNow: () -> Boolean, loadingThumbnailPath: String?,
     loadingMinithumbnail: MediaMiniThumbnail?) {
     val state by player.state.collectAsStateWithLifecycle()
+    val activity = LocalWindowActivity.current
+    val pageCanAnimate = windowActivityAllowsAnimation() && LocalSettingsPageActive.current
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     var lastAudibleVolume by remember(player) { mutableFloatStateOf(1f) }
@@ -201,16 +208,18 @@ internal fun PlayerBody(player: InlineVideoPlayer, active: Boolean, expanded: Bo
     val drag = remember(player) { mutableStateOf<Float?>(null) }
     val duration = state.duration.takeIf { it.isFinite() && it > 0 } ?: 0.0
     val currentDuration by rememberUpdatedState(duration)
-    val canSeek = active && state.ready && !state.failed && duration > 0
-    val canPlay = active && state.ready && !state.failed && (!state.loading || state.playing)
+    val canSeek = active && pageCanAnimate && state.ready && !state.failed && duration > 0
+    val canPlay = active && pageCanAnimate && state.ready && !state.failed && (!state.loading || state.playing)
     val togglePlay = { if (state.playing) player.pause() else player.play() }
     val toggleMute = {
         if (state.volume > 0f) { lastAudibleVolume = state.volume; player.setVolume(0f) }
         else player.setVolume(lastAudibleVolume)
     }
-    val sampled = active && state.playing && !state.loading && !state.buffering && !state.failed
-    LaunchedEffect(player, sampled) {
-        if (sampled) while (isActive) withFrameNanos { position.doubleValue = player.currentPosition() }
+    val sampled = active && pageCanAnimate && state.playing && !state.loading && !state.buffering && !state.failed
+    LaunchedEffect(player, sampled, activity) {
+        if (sampled) whileMediaVisible(activity, { true }) {
+            while (isActive) withFrameNanos { position.doubleValue = player.currentPosition() }
+        }
     }
     LaunchedEffect(state.position, sampled) { if (!sampled) position.doubleValue = state.position }
     LaunchedEffect(active) { if (!active) drag.value = null }
@@ -276,7 +285,8 @@ internal fun PlayerBody(player: InlineVideoPlayer, active: Boolean, expanded: Bo
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(playbackTime(state.position), color = Color.White, fontSize = 11.sp)
-                        PlaybackProgressBar(fraction, downloadedFraction, drag, canSeek, seek, Modifier.weight(1f))
+                        PlaybackProgressBar(fraction, downloadedFraction, drag, canSeek, seek, Modifier.weight(1f),
+                            animate = active && pageCanAnimate)
                         Text("−${playbackTime((duration - state.position).coerceAtLeast(0.0))}", color = Color.White, fontSize = 11.sp)
                     }
                 }
@@ -357,9 +367,10 @@ private fun InlineVideoProgressBar(progress: () -> Float, modifier: Modifier = M
 /** Miuix progress bars with draw-phase clipping: smooth progress never recomposes the chat. */
 @Composable
 private fun PlaybackProgressBar(progress: () -> Float, downloaded: Float, drag: MutableState<Float?>,
-    enabled: Boolean, onSeek: (Float) -> Unit, modifier: Modifier = Modifier) {
+    enabled: Boolean, onSeek: (Float) -> Unit, modifier: Modifier = Modifier, animate: Boolean = true) {
     val currentSeek by rememberUpdatedState(onSeek)
-    val buffered = animateFloatAsState(downloaded.coerceIn(0f, 1f), tween(280))
+    val target = downloaded.coerceIn(0f, 1f)
+    val buffered = if (animate) animateFloatAsState(target, tween(280)) else rememberUpdatedState(target)
     Box(modifier.height(22.dp).semantics {
         contentDescription = "视频播放进度；浅色为已下载比例"
         progressBarRangeInfo = ProgressBarRangeInfo(progress(), 0f..1f)

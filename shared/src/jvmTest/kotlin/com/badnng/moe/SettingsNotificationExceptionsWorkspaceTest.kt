@@ -141,6 +141,27 @@ class SettingsNotificationExceptionsWorkspaceTest {
         }
     }
 
+    @Test fun scrolledOutEditorRowsKeepTheDraftAndSaveOnlyTheEditedNativeField() {
+        val f = Fixture(width = 390, height = 420)
+        f.scene().use { scene ->
+            scene.settledFrame()
+            scene.click(scene.reveal("私聊通知例外", f))
+            scene.click(scene.reveal("合成例外会话", f))
+            assertTrue(scene.texts("保存通知例外").isEmpty())
+            scene.click(scene.reveal("消息预览：开启", f))
+            repeat(20) {
+                scene.scrollAt(f.width - 40f, f.height * .6f, deltaY = -32f)
+                scene.settledFrame(4, 32)
+            }
+            assertTrue(scene.texts("消息预览：开启").isEmpty())
+            scene.click(scene.reveal("保存通知例外", f))
+            val saved = f.edits.single()
+            assertEquals(setOf(NotificationExceptionField.PREVIEW), saved.dirty)
+            assertTrue(saved.desired.showPreview)
+            assertEquals(f.peer, saved.expected)
+        }
+    }
+
     private class Fixture(val width: Int, val height: Int = 844) {
         var runtime by mutableStateOf(RuntimeSnapshot(configPath = "synthetic/settings.properties", generation = 17,
             settings = SettingsSnapshot(token = SettingsToken(17), enabled = true,
@@ -157,6 +178,7 @@ class SettingsNotificationExceptionsWorkspaceTest {
         val backs = mutableListOf<NotificationExceptionsToken>()
         val closed = mutableListOf<NotificationExceptionsToken>()
         val reloads = mutableListOf<NotificationExceptionsToken>()
+        val edits = mutableListOf<NotificationExceptionEdit>()
         val staleCalls = mutableListOf<NotificationExceptionsToken>()
         val loads = mutableListOf<SettingsSection>()
         private fun update(value: NotificationExceptionsSnapshot) { runtime = runtime.copy(settings = runtime.settings.copy(notificationExceptions = value)) }
@@ -182,6 +204,7 @@ class SettingsNotificationExceptionsWorkspaceTest {
                 update(exceptions.copy(view = NotificationExceptionsView.LIST, editor = null))
             } },
             reloadEditor = { token -> if (admit(token)) reloads += token },
+            save = { token, _, edit -> if (admit(token)) edits += edit },
         )
         val actions = SettingsActions(notificationExceptions = childActions, load = { _, section -> loads += section })
         fun scene() = ComposePixelScene(width, height) { Content() }

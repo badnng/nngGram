@@ -1,6 +1,5 @@
 package com.badnng.moe.media
 
-import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -33,9 +32,6 @@ class WindowActivityGate(
 
     override fun close() { scope.cancel() }
 }
-
-/** Optional for previews; production always supplies the native window's activity flow. */
-val LocalWindowActivity = staticCompositionLocalOf<StateFlow<Boolean>?> { null }
 
 /** This observer only suspends work. Regaining focus must never undo a user's pause. */
 fun observeWindowInactivity(

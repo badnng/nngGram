@@ -2,6 +2,7 @@ package com.badnng.moe
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
@@ -23,6 +24,44 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 
 /** Actual storage controls and pointer input; the owned handle and snapshots are synthetic. */
 class SettingsStorageVolumeVisitUiTest {
+    @Test
+    fun scrollingAllStorageRowsOutOfTheNarrowViewportKeepsTheNativeVisit() {
+        val f = Fixture(denyFirst = false, publishFirst = true, initial = SettingsStorageSnapshot(token = SettingsStorageToken(17, 0)))
+        val scroll = LazyListState()
+        f.lazyScene(scroll).use { scene ->
+            scene.settledFrame()
+            scene.clickText("管理本地存储")
+            assertTrue(scene.hasDescription(OLD_VOLUME))
+            val visitLease = f.active.single()
+
+            onUi { scroll.requestScrollToItem(21) }
+            scene.settledFrame()
+            val visibleKeys = scroll.layoutInfo.visibleItemsInfo.map { it.key.toString() }
+            assertTrue(visibleKeys.isNotEmpty() && visibleKeys.all { it.startsWith("following:") },
+                "Only the following settings occupy the viewport: $visibleKeys")
+            assertFalse(scene.hasText("管理本地存储"))
+            assertFalse(scene.hasText(OLD_CATEGORY))
+            assertFalse(scene.hasDescription(OLD_VOLUME))
+            assertTrue(visitLease())
+            assertTrue(f.closed.isEmpty())
+            assertTrue(f.volumeRefreshes.isEmpty())
+
+            onUi { scroll.requestScrollToItem(0) }
+            scene.settledFrame()
+            assertTrue(scene.hasText("管理本地存储"))
+            assertTrue(scene.hasDescription(OLD_VOLUME))
+            assertEquals(1, f.attempts)
+            assertSame(visitLease, f.active.single())
+            scene.clickText("刷新设备空间")
+            assertEquals(listOf(OLD.token), f.volumeRefreshes)
+
+            val staleRefresh = scene.captureAction("刷新设备空间")
+            onUi { f.owners.single().set(false); staleRefresh() }
+            assertEquals(listOf(OLD.token), f.volumeRefreshes, "The returned row cannot act once native ownership is revoked.")
+        }
+        assertEquals(listOf(1), f.closed)
+    }
+
     @Test
     fun rejectedOwnedOpenIsAnExplicitFailureAndASecondAttemptCanRecover() {
         val f = Fixture(denyFirst = true, publishFirst = false, initial = OLD)
@@ -290,6 +329,19 @@ class SettingsStorageVolumeVisitUiTest {
                 }
             }
         }
+
+        fun lazyScene(scroll: LazyListState) = ComposePixelScene(350, 300) {
+            MiuixTheme(controller = remember { ThemeController(ColorSchemeMode.Light) }) {
+                CompositionLocalProvider(LocalSettingsSecurityConfirmationHost provides InlineHost,
+                    LocalSettingsListViewport provides SettingsListViewport(scroll, prefix = {})) {
+                    val storage = settingsStorageRows(snapshot, actions, owner, navigationRevision = 0L)
+                    SettingsPageRows {
+                        storage()
+                        repeat(24) { index -> item("following:$index") { SettingsRow("后续设置 ${index + 1}") } }
+                    }
+                }
+            }
+        }
     }
 
     private object InlineHost : SettingsSecurityConfirmationHost {
@@ -322,10 +374,10 @@ class SettingsStorageVolumeVisitUiTest {
 
         fun ComposePixelScene.hasText(label: String): Boolean = semanticsBounds { config ->
             config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label }
-        }.isNotEmpty()
+        }.any { it.width > 0f && it.height > 0f }
         fun ComposePixelScene.hasDescription(label: String): Boolean = semanticsBounds { config ->
             label in config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
-        }.isNotEmpty()
+        }.any { it.width > 0f && it.height > 0f }
         fun ComposePixelScene.clickText(label: String) {
             val bounds: Rect = assertNotNull(semanticsBounds { config ->
                 config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label } &&

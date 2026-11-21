@@ -146,6 +146,14 @@ internal fun SettingsProfileColorsControls(
     accountToken: SettingsToken, profile: SettingsProfile?, snapshot: SettingsProfileColorsSnapshot,
     actions: SettingsProfileColorsActions, active: Boolean = LocalSettingsPageActive.current,
 ) {
+    SettingsPageRows(settingsProfileColorRows(accountToken, profile, snapshot, actions, active))
+}
+
+@Composable
+internal fun settingsProfileColorRows(
+    accountToken: SettingsToken, profile: SettingsProfile?, snapshot: SettingsProfileColorsSnapshot,
+    actions: SettingsProfileColorsActions, active: Boolean,
+): SettingsRows.() -> Unit {
     val pageActive = active && LocalSettingsPageActive.current
     val userId = profile?.userId ?: 0L
     var editing by remember(accountToken, userId) { mutableStateOf(false) }
@@ -202,11 +210,11 @@ internal fun SettingsProfileColorsControls(
     }
 
     val selectedPart = part
-    SettingsGroup("资料颜色") {
+    return {
         if (!editing) {
-            SettingsRow("名字与资料颜色", "选择", summary = "分别设置账号名字颜色、资料背景和背景图案。",
-                enabled = pageActive && userId > 0) { editing = true }
-        } else {
+            group("profile-colors", "资料颜色", listOf(settingsListRow("edit", "名字与资料颜色", "选择",
+                summary = "分别设置账号名字颜色、资料背景和背景图案。", enabled = pageActive && userId > 0) { editing = true }))
+        } else item("profile-colors:editor") { SettingsGroup("资料颜色") {
             TabRowWithContour(tabs = listOf("名字颜色", "资料背景"), selectedTabIndex = selectedPart.ordinal,
                 onTabSelected = { if (lease.active()) part = SettingsProfileColorPart.entries[it] },
                 modifier = Modifier.padding(horizontal = 12.dp), minWidth = 112.dp, maxWidth = 180.dp)
@@ -306,11 +314,10 @@ internal fun SettingsProfileColorsControls(
                 }
                 SettingsAction("取消颜色编辑") { editing = false }
             }
-        }
-    }
+        } }
 
     val frozen = confirmation
-    SecurityConfirmation(show = matches && frozen != null, title = "替换礼物名字外观？", maxWidth = 440.dp,
+    overlay("profile-colors:confirm") { SecurityConfirmation(show = matches && frozen != null, title = "替换礼物名字外观？", maxWidth = 440.dp,
         onDismissRequest = { confirmation = null }) {
         SettingsNote("将以已确认的名字颜色和背景图案替换当前礼物外观。资料背景不受影响。")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -326,6 +333,7 @@ internal fun SettingsProfileColorsControls(
                 confirmation = null
             })
         }
+    } }
     }
 }
 

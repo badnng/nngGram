@@ -3,6 +3,7 @@ package com.badnng.moe.media
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -24,7 +25,7 @@ actual fun VoiceRecordingBar(show: Boolean, pending: Boolean, error: ChatError?,
     val factory = LocalVoiceRecordingFactory.current
     val recorder = remember { factory() }
     DisposableEffect(recorder) { onDispose { recorder.close() } }
-    val state by recorder.state.collectAsState()
+    val state by recorder.state.collectAsStateWithLifecycle()
     val currentDismiss by rememberUpdatedState(onDismiss)
     val currentSend by rememberUpdatedState(onSend)
     var submittedRevision by remember(recorder) { mutableLongStateOf(-1) }

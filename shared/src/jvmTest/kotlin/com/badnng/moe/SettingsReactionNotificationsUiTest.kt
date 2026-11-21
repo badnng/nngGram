@@ -383,7 +383,7 @@ class SettingsReactionNotificationsUiTest {
                                 if (context) listOf("私聊", "群组", "频道").forEach { label ->
                                     SettingsGroup(label) { SettingsRow("通知", "开启"); SettingsRow("提示音", "默认") }
                                 }
-                                entry()
+                                SettingsPageRows(entry)
                             }
                         }
                     }

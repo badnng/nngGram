@@ -25,6 +25,7 @@ import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlurEffect
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
@@ -41,41 +42,66 @@ internal val LocalWorkspaceMenuBackdrop = staticCompositionLocalOf<LayerBackdrop
 internal val ConversationComposerBlurFeather = 24.dp
 
 @Composable
-internal fun rememberChatBackdrop(): LayerBackdrop? {
+internal fun rememberChatBackdrop(surface: Color = MiuixTheme.colorScheme.surface): LayerBackdrop? {
     if (!isRuntimeShaderSupported()) return null
-    val surface = MiuixTheme.colorScheme.surface
-    return rememberLayerBackdrop { drawRect(surface); drawContent() }
+    return rememberLayerBackdrop {
+        drawRect(surface)
+        drawContent()
+    }
 }
+
+/** The wallpaper source already draws its own backing and is shared across panels. */
+@Composable
+internal fun rememberChatWallpaperBackdrop(): LayerBackdrop? =
+    if (isRuntimeShaderSupported()) rememberLayerBackdrop() else null
+
+internal fun Modifier.chatBackdropSource(backdrop: LayerBackdrop?): Modifier =
+    if (backdrop != null) layerBackdrop(backdrop) else this
 
 /**
  * Matches Hypernotesuper's back-button mixing, saturation and soft centered shadow.
  * [downwardShadow] lowers and slightly strengthens that shadow for controls resting on a
  * blurred band, like the official history-down button's separate bottom shadow layer.
+ * An animated reveal can pass `clipContent = false` when its measured outline already clips the surface.
  */
 @Composable
-internal fun Modifier.chatGlassSurface(cornerRadius: Dp, shadow: Boolean = true, circular: Boolean = false,
-    tintAlpha: Float? = null, downwardShadow: Boolean = false): Modifier {
+internal fun Modifier.chatGlassSurface(
+    cornerRadius: Dp,
+    shadow: Boolean = true,
+    circular: Boolean = false,
+    tintAlpha: Float? = null,
+    downwardShadow: Boolean = false,
+    backdrop: LayerBackdrop? = LocalChatBackdrop.current,
+    fallbackSurface: Color = MiuixTheme.colorScheme.surfaceContainer,
+    clipContent: Boolean = true,
+): Modifier {
     val colors = MiuixTheme.colorScheme
-    val backdrop = LocalChatBackdrop.current
     val samplingBackdrop = remember(backdrop) { backdrop?.let(::WindowAlignedChatBackdrop) }
     val dark = colors.surface.luminance() < 0.5f
     val tintOpacity = (tintAlpha ?: if (dark) 0.88f else 0.78f).coerceIn(0f, 1f)
-    val shape: Shape = if (circular) CircleShape else rememberMiuixSquircleShape(cornerRadius)
-    val shade = remember(dark, colors.onSurface, colors.surface, downwardShadow) {
-        val color = if (dark) colors.surface else colors.onSurface
-        if (downwardShadow) Shadow(8.dp, color = color.copy(alpha = if (dark) 0.5f else 0.22f),
-            offset = DpOffset(0.dp, 3.dp))
-        else Shadow(6.dp, color = color.copy(alpha = if (dark) 0.4f else 0.16f), offset = DpOffset.Zero)
+    val shadowModifier = if (shadow) {
+        val shape: Shape = if (circular) CircleShape else rememberMiuixSquircleShape(cornerRadius)
+        val shadowColor = if (dark) colors.surface else colors.onSurface
+        val shade = remember(dark, shadowColor, downwardShadow) {
+            if (downwardShadow) Shadow(8.dp, color = shadowColor.copy(alpha = if (dark) 0.5f else 0.22f),
+                offset = DpOffset(0.dp, 3.dp))
+            else Shadow(6.dp, color = shadowColor.copy(alpha = if (dark) 0.4f else 0.16f), offset = DpOffset.Zero)
+        }
+        Modifier.dropShadow(shape, shade)
+    } else Modifier
+    val clipModifier = when {
+        !clipContent -> Modifier
+        circular -> Modifier.clip(CircleShape)
+        else -> Modifier.chatSquircleClip(cornerRadius)
     }
-    // The outer Miuix clip owns the corner mask; the blur must not multiply its edge alpha.
-    val effect = if (samplingBackdrop != null) Modifier.textureBlur(
-        backdrop = samplingBackdrop, shape = RectangleShape, blurRadius = 12f, noiseCoefficient = 0f,
-        colors = BlurDefaults.blurColors(
-            blendColors = listOf(BlendColorEntry((if (dark) colors.surfaceContainer else Color.White)
-                .copy(alpha = tintOpacity))), saturation = 1.1f),
-    ) else Modifier.background(colors.surfaceContainer)
-    return then(if (shadow) Modifier.dropShadow(shape, shade) else Modifier)
-        .then(if (circular) Modifier.clip(CircleShape) else Modifier.chatSquircleClip(cornerRadius)).then(effect)
+    val surfaceModifier = if (samplingBackdrop != null) {
+        val tint = fallbackSurface.copy(alpha = tintOpacity)
+        val blendColors = remember(tint) { listOf(BlendColorEntry(tint)) }
+        val blurColors = BlurDefaults.blurColors(blendColors = blendColors, saturation = 1.1f)
+        Modifier.textureBlur(backdrop = samplingBackdrop, shape = RectangleShape, blurRadius = 12f,
+            noiseCoefficient = 0f, colors = blurColors)
+    } else Modifier.background(fallbackSurface)
+    return then(shadowModifier).then(clipModifier).then(surfaceModifier)
 }
 
 /** Stretch the reference falloff across the whole background, including its feather. */
@@ -84,12 +110,17 @@ internal fun chatProgressiveGradient(bottom: Boolean): ProgressiveBlur =
         startFraction = 0.15f, endFraction = 1f, curve = 1.25f)
 
 @Composable
-internal fun ChatProgressiveBlur(backdrop: LayerBackdrop?, bottom: Boolean, modifier: Modifier = Modifier) {
-    val colors = MiuixTheme.colorScheme
+internal fun ChatProgressiveBlur(
+    backdrop: LayerBackdrop?,
+    bottom: Boolean,
+    modifier: Modifier = Modifier,
+    surface: Color = MiuixTheme.colorScheme.surface,
+) {
     val gradient = remember(bottom) { chatProgressiveGradient(bottom) }
     val radius = minOf(18f, 52f / LocalDensity.current.density)
-    val tint = BlurDefaults.blurColors(blendColors = listOf(BlendColorEntry(colors.surface.copy(alpha = 0.52f))))
-    Box(if (backdrop == null) modifier.background(colors.surface) else modifier.drawBackdrop(
+    val blendColors = remember(surface) { listOf(BlendColorEntry(surface.copy(alpha = 0.52f))) }
+    val tint = BlurDefaults.blurColors(blendColors = blendColors)
+    Box(if (backdrop == null) modifier.background(surface) else modifier.drawBackdrop(
         backdrop = backdrop, shape = { RectangleShape }, progressiveGradient = gradient,
         effects = { progressiveTextureBlurEffect(blurRadiusX = radius, gradient = gradient,
             noiseCoefficient = 0f, colors = tint) },

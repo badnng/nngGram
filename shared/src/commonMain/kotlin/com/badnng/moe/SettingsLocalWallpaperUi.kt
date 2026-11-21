@@ -38,7 +38,13 @@ import kotlin.math.roundToInt
 /** The controller owns the transaction; this surface only retains the pixels it displays. */
 @Composable
 internal fun SettingsLocalWallpaperControls(owner: () -> Boolean) {
-    val controller = LocalLocalWallpaperController.current ?: return
+    val rows = settingsLocalWallpaperRows(owner)
+    SettingsPageRows { group("local-wallpaper", "本地壁纸", rows) }
+}
+
+@Composable
+internal fun settingsLocalWallpaperRows(owner: () -> Boolean): List<SettingsListRow> {
+    val controller = LocalLocalWallpaperController.current ?: return emptyList()
     val pageActive by rememberUpdatedState(LocalSettingsPageActive.current)
     val currentOwner by rememberUpdatedState(owner)
     // Freeze this visit as well as consulting current composition state: a picker
@@ -51,33 +57,37 @@ internal fun SettingsLocalWallpaperControls(owner: () -> Boolean) {
     LaunchedEffect(controller, pageActive) {
         if (!pageActive) controller.cancel()
     }
-    SettingsGroup("本地壁纸") {
-        SettingsAction("从本机选择图片", enabled) {
+    return buildList {
+        add(settingsListAction("choose", "从本机选择图片", enabled) {
             if (ownsPage() && !controller.busy) controller.pick(ownsPage)
-        }
-        SettingsRow("当前来源", if (controller.committed != null) "本地图片" else "内置壁纸",
+        })
+        add(settingsListRow("source", "当前来源", if (controller.committed != null) "本地图片" else "内置壁纸",
             summary = if (controller.committed != null)
                 "本地图片覆盖上方的内置模式。恢复内置后，仍使用上方选择的跟随主题、白天或夜间模式。"
-            else "仅保存在此设备；支持 JPEG、PNG 和 WebP 图片。")
-        if (controller.busy) Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-            SettingsNote("正在处理本地壁纸……")
-        }
+            else "仅保存在此设备；支持 JPEG、PNG 和 WebP 图片。"))
+        if (controller.busy) add(SettingsListRow("busy", false) {
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { SettingsNote("正在处理本地壁纸……") }
+        })
         controller.error?.let { error ->
-            Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { SettingsNote(error, error = true) }
+            add(SettingsListRow("error", false) {
+                Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) { SettingsNote(error, error = true) }
+            })
         }
         controller.preview?.let { selection ->
-            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SettingsNote("预览尚未应用；明暗切换只影响此处的消息样例。")
-                SettingsLocalWallpaperPreview(selection, controller.previewDark)
-                SettingsToggle("夜间预览", controller.previewDark, enabled) {
-                    if (ownsPage() && !controller.busy) controller.setPreviewDark(it)
+            add(SettingsListRow("preview", false) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SettingsNote("预览尚未应用；明暗切换只影响此处的消息样例。")
+                    SettingsLocalWallpaperPreview(selection, controller.previewDark)
                 }
-                if (selection.frame.blurAvailable) {
-                    SettingsToggle("模糊壁纸", selection.blurred, enabled) {
-                        if (ownsPage() && !controller.busy) controller.setBlurred(it)
-                    }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            })
+            add(settingsListToggle("preview-dark", "夜间预览", controller.previewDark, enabled) {
+                if (ownsPage() && !controller.busy) controller.setPreviewDark(it)
+            })
+            if (selection.frame.blurAvailable) add(settingsListToggle("preview-blur", "模糊壁纸", selection.blurred, enabled) {
+                if (ownsPage() && !controller.busy) controller.setBlurred(it)
+            })
+            add(SettingsListRow("preview-actions", enabled) {
+                FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChatButton("应用本地壁纸", enabled = enabled, primary = true) {
                         if (ownsPage() && !controller.busy) controller.apply(ownsPage)
                     }
@@ -85,11 +95,11 @@ internal fun SettingsLocalWallpaperControls(owner: () -> Boolean) {
                         if (ownsPage()) controller.cancel()
                     }
                 }
-            }
+            })
         }
-        SettingsAction("恢复内置壁纸", enabled && controller.committed != null) {
+        add(settingsListAction("restore", "恢复内置壁纸", enabled && controller.committed != null) {
             if (ownsPage() && !controller.busy) controller.restore(ownsPage)
-        }
+        })
     }
 }
 

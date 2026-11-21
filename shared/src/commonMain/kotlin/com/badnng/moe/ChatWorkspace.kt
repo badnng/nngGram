@@ -1,25 +1,27 @@
 package com.badnng.moe
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.SnapshotStateMap
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -38,13 +40,16 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.window.WindowDialog
 import kotlin.math.roundToInt
 
 /** Only the explicit offline renderer supplies a value; live UI always uses its animated state. */
 val LocalAccountMenuPreviewProgress = staticCompositionLocalOf<Float?> { null }
+internal val LocalWorkspaceWallpaperBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 
 /** App owns this for an engine generation, including while settings replaces the page. */
 internal class ChatWorkspaceSession(snapshot: ChatSnapshot) {
@@ -55,7 +60,7 @@ internal class ChatWorkspaceSession(snapshot: ChatSnapshot) {
     val previousSelectedChatId = mutableStateOf(snapshot.token.chatId)
     val conversationMemory = ConversationSessionMemory()
     val chatListPaneState = ChatListPaneState(snapshot.activeList)
-    val requestedListWidth = mutableStateOf<Dp?>(null)
+    val listResize = ChatListResizeState()
     val searchOpen = mutableStateOf(false)
     val searchReturnToConversation = mutableStateOf(false)
     val initialSearchQuery = mutableStateOf(ChatSearchQuery())
@@ -88,7 +93,7 @@ internal fun ChatWorkspace(
     onSettingsFolderPreferences: ((ChatFolderPreferences) -> Unit)? = null,
     onLockNow: (() -> Unit)? = null,
     onOwnedDarkTheme: ((Boolean, () -> Boolean) -> Unit)? = null,
-) {
+): Unit = key(snapshot.token.generation) {
     fun updateDraft(chatId: Long, value: TextFieldValue) {
         draftRevisions.changed(chatId, drafts[chatId], value)
         drafts[chatId] = value
@@ -98,8 +103,11 @@ internal fun ChatWorkspace(
     var requestedConversationChatId by session.requestedConversationChatId
     var requestedNavigationFailureRevision by session.requestedNavigationFailureRevision
     var retainedConversationSnapshot by session.retainedConversationSnapshot
-    val conversationReady = showConversation && requestedConversationChatId != null &&
-        snapshot.selected?.id == requestedConversationChatId && snapshot.token.chatId == requestedConversationChatId
+    fun requestedConversationReady(): Boolean {
+        val requested = requestedConversationChatId
+        return showConversation && requested != null && snapshot.selected?.id == requested && snapshot.token.chatId == requested
+    }
+    val conversationReady = requestedConversationReady()
     var previousSelectedChatId by session.previousSelectedChatId
     val conversationMemory = session.conversationMemory
     LaunchedEffect(snapshot.token) {
@@ -144,16 +152,23 @@ internal fun ChatWorkspace(
     val currentThemePageActive = rememberUpdatedState(pageActive)
     val accountThemeLease = remember(snapshot.token.generation, pageActive) { ThemePageLease() }
     DisposableEffect(accountThemeLease) { onDispose { accountThemeLease.close() } }
-    val animatedAccountMenuProgress by animateFloatAsState(if (accountMenuOpen) 1f else 0f,
-        tween(240, easing = FastOutSlowInEasing), label = "account menu and backdrop")
-    val accountMenuProgress = LocalAccountMenuPreviewProgress.current ?: animatedAccountMenuProgress
+    val animatedAccountMenuProgress = animateFloatAsState(if (accountMenuOpen) 1f else 0f,
+        folmeSpring(damping = 1f, response = .28f, visibilityThreshold = .001f), label = "account menu and backdrop")
+    val previewMenuProgress = LocalAccountMenuPreviewProgress.current
+    val accountMenuProgress = remember(previewMenuProgress, animatedAccountMenuProgress) {
+        { previewMenuProgress ?: animatedAccountMenuProgress.value }
+    }
+    val accountMenuDrawn by remember(accountMenuProgress) { derivedStateOf { accountMenuProgress() > 0f } }
     val contextMenuBackdrop = remember(snapshot.token.generation) { ContextMenuBackdropState() }
     val workspaceMenuBackdrop = rememberChatBackdrop()
+    val wallpaperBackdrop = rememberChatWallpaperBackdrop()
     val contextMenuProgressState = animateFloatAsState(if (contextMenuBackdrop.hasExpandedBlurOwners) 1f else 0f,
-        tween(180, easing = FastOutSlowInEasing), label = "context menu backdrop")
-    val contextMenuProgress by contextMenuProgressState
+        folmeSpring(damping = 1f, response = .23f, visibilityThreshold = .001f), label = "context menu backdrop")
     val contextMenuBlurProgress = remember(contextMenuProgressState) { { contextMenuProgressState.value } }
-    val workspaceBlurProgress = maxOf(accountMenuProgress, contextMenuProgress)
+    val workspaceBlurProgress = remember(accountMenuProgress, contextMenuBlurProgress) {
+        { maxOf(accountMenuProgress(), contextMenuBlurProgress()) }
+    }
+    val workspaceUnblurred by remember(workspaceBlurProgress) { derivedStateOf { workspaceBlurProgress() == 0f } }
     var showProfile by remember(snapshot.token.generation) { mutableStateOf(false) }
     var showPhone by remember(snapshot.token.generation) { mutableStateOf(false) }
     var searchOpen by session.searchOpen
@@ -171,7 +186,6 @@ internal fun ChatWorkspace(
     var menuAnchor by remember { mutableStateOf<Rect?>(null) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
-    var requestedListWidth by session.requestedListWidth
     LaunchedEffect(pageActive) {
         if (!pageActive) {
             accountMenuOpen = false
@@ -180,17 +194,19 @@ internal fun ChatWorkspace(
             manageFolders = false
         }
     }
+    val hasAvatarBounds by remember { derivedStateOf { avatarBounds != Rect.Zero } }
     val onAccountBounds: (Rect) -> Unit = { avatarBounds = it }
     val onAccount: () -> Unit = {
         if (!accountMenuOpen) menuAnchor = avatarBounds.translate(-rootOrigin)
         accountMenuOpen = !accountMenuOpen
     }
-    LaunchedEffect(accountMenuProgress, accountMenuOpen) {
-        if (!accountMenuOpen && accountMenuProgress == 0f) menuAnchor = null
+    LaunchedEffect(accountMenuDrawn, accountMenuOpen) {
+        if (!accountMenuOpen && !accountMenuDrawn) menuAnchor = null
     }
     CompositionLocalProvider(LocalContextMenuBackdrop provides contextMenuBackdrop,
         LocalContextMenuBlurProgress provides contextMenuBlurProgress,
-        LocalWorkspaceMenuBackdrop provides workspaceMenuBackdrop) {
+        LocalWorkspaceMenuBackdrop provides workspaceMenuBackdrop,
+        LocalWorkspaceWallpaperBackdrop provides wallpaperBackdrop) {
     AccountAvatarPhotos(snapshot) {
     ClipboardPasteHost(snapshot, features,
         composerDraft = { token -> token.chatId?.let { drafts[it] } ?: TextFieldValue() },
@@ -210,37 +226,44 @@ internal fun ChatWorkspace(
         val workspaceHeight = with(density) { constraints.maxHeight.toDp() }
         val layout = desktopChatLayout(workspaceWidth, workspaceHeight)
         val wide = layout.threeColumns
+        val captionInset = desktopCaptionInset()
+        val wideCaptionInset = if (wide) captionInset else 0.dp
         val navigation = rememberWorkspaceConversationMotion(conversationReady, wide)
         val listInteractive = pageActive && navigation.listInteractive
         val conversationInteractive = pageActive && navigation.conversationInteractive && !(showConversation && !conversationReady)
+        val accountModal = accountMenuOpen || accountMenuDrawn
+        val backgroundInteractive = pageActive && !accountModal
+        val listInput = listInteractive && backgroundInteractive
+        val conversationInput = conversationInteractive && backgroundInteractive
         LaunchedEffect(conversationInteractive) {
             if (!conversationInteractive) {
                 infoOpen = false
                 adminsOpen = false
             }
         }
-        val listVisible = wide || !conversationReady
-        val railVisible = listVisible && layout.showRail && folderPreferences.placement == FolderTabPlacement.LEFT
-        val accountAvatarAvailable = pageActive && navigation.listMounted &&
-            (layout.showRail && folderPreferences.placement == FolderTabPlacement.LEFT || !searchOpen)
+        val railVisible = layout.showRail && folderPreferences.placement == FolderTabPlacement.LEFT
+        val railWidth = if (railVisible) layout.railWidth else 0.dp
+        val accountAvatarAvailable = pageActive && navigation.listMounted
         LaunchedEffect(accountAvatarAvailable, navigation.listInteractive) {
             if (!accountAvatarAvailable || !navigation.listInteractive) accountMenuOpen = false
         }
-        val maximumListWidth = maximumChatListWidth(workspaceWidth, if (railVisible) layout.railWidth else 0.dp,
-            if (wide && snapshot.selected != null) infoPaneWidth else 0.dp)
-        val currentListWidth = constrainedChatListWidth(requestedListWidth ?: layout.listWidth, maximumListWidth)
-        val collapsedList = wide && currentListWidth < CollapsedChatListThreshold
+        val embeddedInfo = wide &&
+            maximumChatListWidth(workspaceWidth, railWidth, WorkspaceInformationWidth) >= MinimumExpandedChatListWidth
+        val maximumListWidth = { maximumChatListWidth(workspaceWidth, railWidth, if (embeddedInfo) infoPaneWidth else 0.dp) }
+        val listResize = session.listResize
+        val currentListWidth = { listResize.width(layout.listWidth, maximumListWidth()) }
+        val collapsedList = wide && listResize.collapsed
         val setListWidth: (Dp) -> Unit = {
-            requestedListWidth = constrainedChatListWidth(it, maximumListWidth)
-            if (searchOpen && it < CollapsedChatListThreshold) {
+            listResize.resizeTo(it, maximumListWidth())
+            if (searchOpen && listResize.collapsed) {
                 searchOpen = false
                 features.closeSearch(snapshot.token)
             }
         }
         val selectList: (ChatListRef) -> Unit = { searchOpen = false; features.closeSearch(snapshot.token); features.selectList(snapshot.token, it) }
         val openSearchQuery: (ChatSearchQuery) -> Unit = { query ->
-            if (wide && currentListWidth < 260.dp) setListWidth(260.dp)
-            searchReturnToConversation = query.chatId != null && snapshot.selected != null && (wide || showConversation)
+            if (wide) listResize.setAvatarOnly(false)
+            searchReturnToConversation = !wide && conversationReady
             initialSearchQuery = query
             searchOpenRevision++
             session.searchPaneSession = ConversationSearchSession(query, query == snapshot.search.query)
@@ -258,43 +281,69 @@ internal fun ChatWorkspace(
         }
         val adminsPopup: @Composable (Boolean) -> Unit = { fromInfo ->
             if (adminsFromInfo == fromInfo) ConversationAdminsPopup(
-                show = adminsOpen && conversationInteractive, snapshot = snapshot, features = features,
+                show = adminsOpen && conversationInput, snapshot = snapshot, features = features,
                 onDismissRequest = { if (adminsFromInfo == fromInfo) adminsOpen = false },
                 onDismissFinished = { if (adminsFromInfo == fromInfo && !adminsOpen) adminsMounted = false })
         }
         LaunchedEffect(infoOpen, snapshot.token, conversationInteractive) {
             if (infoOpen && conversationInteractive) features.loadChatDetails(snapshot.token)
         }
+        val shortcutFocus = remember { FocusRequester() }
+        var workspaceHasFocus by remember { mutableStateOf(false) }
+        val shortcutAvailable = backgroundInteractive && windowFocused &&
+            !contextMenuBackdrop.hasMountedMenus && !manageFolders && !showProfile && !adminsOpen &&
+            (!infoOpen || embeddedInfo)
+        LaunchedEffect(shortcutAvailable, searchOpen, workspaceHasFocus) {
+            if (shortcutAvailable && !searchOpen && !workspaceHasFocus) shortcutFocus.requestFocus()
+        }
         CompositionLocalProvider(LocalDesktopChatLayout provides layout) {
-            Column(Modifier.fillMaxSize().focusProperties {
-                canFocus = accountMenuProgress == 0f && !contextMenuBackdrop.hasExpandedBlurOwners
+            Box(Modifier.fillMaxSize().workspacePageInput(backgroundInteractive).focusProperties {
+                canFocus = backgroundInteractive && !contextMenuBackdrop.hasExpandedBlurOwners
             }
                 .onPreviewKeyEvent {
-                    if (accountMenuProgress > 0f) {
-                        if (it.key == Key.Escape && it.type == KeyEventType.KeyUp) accountMenuOpen = false
-                        true
-                    } else if (!wide && showConversation && !conversationReady &&
+                    if (!wide && showConversation && !requestedConversationReady() &&
                         it.key == Key.Escape && it.type == KeyEventType.KeyUp) {
                         showConversation = false
                         true
+                    } else if (shortcutAvailable && isWorkspaceSearchShortcut(it)) {
+                        if (it.type == KeyEventType.KeyDown && !searchOpen) openSearch(null)
+                        true
                     } else false
-                }.graphicsLayer {
+                }.onFocusChanged { workspaceHasFocus = it.hasFocus }.focusRequester(shortcutFocus).focusable()
+                .graphicsLayer {
                 clip = true
-                val radius = 14.dp.toPx() * workspaceBlurProgress
+                val radius = 14.dp.toPx() * workspaceBlurProgress()
                 renderEffect = if (radius > 0.01f) BlurEffect(radius, radius) else null
             }.then(if (workspaceMenuBackdrop != null) Modifier.layerBackdrop(workspaceMenuBackdrop) else Modifier)) {
+                Box(Modifier.matchParentSize().chatBackdropSource(wallpaperBackdrop)) {
+                    ConversationWallpaper(Modifier.matchParentSize(), darkTheme,
+                        artwork = ConversationWallpaperArtwork.WORKSPACE)
+                }
+                val listCaptionColor = MiuixTheme.colorScheme.surfaceContainer
+                val listCaptionFill = if (wideCaptionInset > 0.dp) Modifier.drawBehind {
+                    drawRect(listCaptionColor, size = Size(size.width, wideCaptionInset.toPx().coerceAtMost(size.height)))
+                } else Modifier
                 val listContent: @Composable (Modifier) -> Unit = { modifier ->
-                    Row(modifier.workspacePageInput(listInteractive)) {
+                    Row(modifier.workspacePageInput(listInput)) {
                         // The rail belongs to the departing list, including compact widths with a rail.
-                        val mountedRail = layout.showRail && folderPreferences.placement == FolderTabPlacement.LEFT
+                        val mountedRail = railVisible
                         if (mountedRail) {
                             ChatFolderRail(snapshot, onSelect = selectList,
                                 modifier = Modifier.width(layout.railWidth).fillMaxHeight(),
                                 features = features, accountMenuOpen = accountMenuOpen,
                                 onAccountBounds = { if (navigation.listInteractive) onAccountBounds(it) },
-                                onAccount = onAccount, preferences = folderPreferences, hideAccountAvatar = true)
+                                onAccount = onAccount, preferences = folderPreferences, hideAccountAvatar = true,
+                                showAccount = false, onManageFolders = { manageFolders = true },
+                                contentTopInset = wideCaptionInset)
+                            Spacer(Modifier.width(WorkspaceColumnGap))
                         }
-                        WorkspaceSearchTransition(searchOpen, Modifier.weight(1f).fillMaxHeight()) { searching, interactive ->
+                        WorkspaceSearchTransition(searchOpen, Modifier.weight(1f).fillMaxHeight().chatSquircleClip(20.dp)
+                            .then(listCaptionFill).padding(top = wideCaptionInset)) { searching, interactive ->
+                            val accountAnchor: @Composable () -> Unit = {
+                                AccountAvatarButton(snapshot, features, accountMenuOpen,
+                                    onBounds = { if (interactive && listInteractive) onAccountBounds(it) },
+                                    onClick = onAccount, hideContent = true)
+                            }
                             if (searching) key(searchOpenRevision) {
                                 ConversationSearchPane(if (searchOpen) snapshot else retainedSearchSnapshot, features,
                                     onSelectChat = { chatId -> requestConversation(chatId) { features.selectSearchChat(snapshot.token, chatId) } },
@@ -309,26 +358,31 @@ internal fun ChatWorkspace(
                                             showConversation = true
                                         }
                                     }, modifier = Modifier.fillMaxSize(), initialQuery = initialSearchQuery,
-                                    interactive = interactive && listInteractive,
-                                    session = checkNotNull(session.searchPaneSession))
+                                    interactive = interactive && listInput,
+                                    session = checkNotNull(session.searchPaneSession),
+                                    headerTrailingContent = accountAnchor)
                             } else {
                                 val listSnapshot = snapshot
                                 ChatListPane(listSnapshot,
                                     onSelect = { chatId -> requestConversation(chatId) { onSelectChat(listSnapshot.token, chatId) } },
                                     onRetryLoad = { onLoadChats(snapshot.token) },
                                     onSelectList = selectList, onManageFolders = { manageFolders = true },
-                                    leadingContent = if (!mountedRail) ({
-                                        AccountAvatarButton(snapshot, features, accountMenuOpen,
-                                            onBounds = { if (navigation.listInteractive && listSnapshot.activeList == snapshot.activeList) onAccountBounds(it) },
-                                            onClick = onAccount, hideContent = true)
-                                    }) else null,
+                                    leadingContent = accountAnchor,
                                     modifier = Modifier.fillMaxSize(), collapsed = collapsedList, state = chatListPaneState,
-                                    pageInteractive = listInteractive,
+                                    pageInteractive = interactive && listInput,
                                     features = features, onSearch = { openSearch(null) }, onLockNow = onLockNow,
                                     folderTabs = if (folderPreferences.placement == FolderTabPlacement.TOP) ({
                                         ChatFolderTopTabs(listSnapshot, selectList, folderPreferences,
                                             state = chatListPaneState.topTabsState)
-                                    }) else null)
+                                    }) else null,
+                                    chrome = ChatListCardChrome(
+                                        onStartChat = { openSearch(null) },
+                                        onOpenSettings = onSettings,
+                                        onToggleCollapsed = if (wide) ({
+                                            listResize.setAvatarOnly(!listResize.collapsed)
+                                        }) else null,
+                                        showInlineFolders = !mountedRail && folderPreferences.placement != FolderTabPlacement.TOP,
+                                    ))
                             }
                         }
                     }
@@ -336,11 +390,11 @@ internal fun ChatWorkspace(
                 val conversationContent: @Composable (Modifier) -> Unit = { modifier ->
                     val paneSnapshot = if (wide || conversationReady) snapshot else retainedConversationSnapshot
                     val selectedChat = paneSnapshot.selected
-                    Box(modifier.workspacePageInput(conversationInteractive)) {
+                    Box(modifier.workspacePageInput(conversationInput)) {
                         if (selectedChat == null) {
-                            Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
-                                ConversationWallpaper(Modifier.matchParentSize())
-                            }
+                            if (wide) EmptyConversationAppearance(
+                                modifier = Modifier.fillMaxSize(), darkTheme = darkTheme, onOpenAppearance = onSettings,
+                            )
                         } else ConversationLatestTransition(paneSnapshot, features.returnToLatest) { shownSnapshot, interactive, returnToLatest ->
                             key(shownSnapshot.token.generation, shownSnapshot.token.selection, selectedChat.id) {
                                 ConversationPane(shownSnapshot, shownSnapshot.selected ?: selectedChat, drafts[selectedChat.id] ?: TextFieldValue(),
@@ -354,9 +408,9 @@ internal fun ChatWorkspace(
                                     },
                                     onRetry = { onRetryMessage(shownSnapshot.token, it) },
                                     onMarkRead = { onMarkRead(shownSnapshot.token) },
-                                    features = features, pageInteractive = conversationInteractive && interactive,
-                                    active = conversationInteractive && interactive && windowFocused &&
-                                        !manageFolders && workspaceBlurProgress == 0f && !LocalClipboardPasteActive.current &&
+                                    features = features, pageInteractive = conversationInput && interactive,
+                                    active = conversationInput && interactive && windowFocused &&
+                                        !manageFolders && workspaceUnblurred && !LocalClipboardPasteActive.current &&
                                         !contextMenuBackdrop.hasMountedMenus && !showProfile && !adminsOpen && !adminsMounted && snapshot.folderEditorId == null,
                                     onSearch = { openSearch(selectedChat.id) }, onAdmins = { openAdmins(false) },
                                     onSearchSender = { openSearchQuery(ChatSearchQuery(chatId = selectedChat.id, senderId = it)) },
@@ -389,28 +443,51 @@ internal fun ChatWorkspace(
                         }
                     }
                 }
-                if (wide) Row(Modifier.fillMaxWidth().weight(1f)) {
-                    val railWidth = if (railVisible) layout.railWidth else 0.dp
-                    listContent(Modifier.width(currentListWidth + railWidth).fillMaxHeight())
-                    ChatListDivider(currentListWidth, maximumListWidth,
-                        onDelta = { delta -> setListWidth(constrainedChatListWidth(requestedListWidth ?: currentListWidth, maximumListWidth) + delta) },
-                        onSetWidth = setListWidth)
-                    conversationContent(Modifier.weight(1f).fillMaxHeight())
-                    snapshot.selected?.let { selectedChat ->
-                        ConversationInfoTransition(infoOpen && conversationInteractive, onWidthChanged = { infoPaneWidth = it }) {
-                            ConversationInfoPane(selectedChat, snapshot, features,
-                                onJump = {}, onAdmins = { openAdmins(true) }, onClose = { infoOpen = false },
-                                modifier = Modifier.fillMaxSize(), adminsPopup = { adminsPopup(true) })
+                val panelArea = Modifier.fillMaxSize().padding(
+                    start = WorkspaceColumnGap,
+                    top = (if (wide) 0.dp else captionInset) + WorkspaceColumnGap,
+                    end = WorkspaceColumnGap,
+                    bottom = WorkspaceColumnGap,
+                )
+                if (wide) WorkspaceColumns(
+                    modifier = panelArea,
+                    railWidth = railWidth,
+                    listWidth = { informationWidth ->
+                        listResize.width(layout.listWidth, maximumChatListWidth(workspaceWidth, railWidth, informationWidth))
+                    },
+                    list = { listContent(Modifier.fillMaxSize()) },
+                    divider = {
+                        Box(Modifier.fillMaxSize().padding(top = wideCaptionInset)) {
+                            ChatListDivider(currentListWidth, maximumListWidth,
+                                onDelta = { delta -> listResize.resizeBy(delta, layout.listWidth, maximumListWidth()) },
+                                onSetWidth = setListWidth)
                         }
-                    }
-                } else Box(Modifier.fillMaxWidth().weight(1f).graphicsLayer { clip = true }.workspaceNavigationShade(navigation)) {
+                    },
+                    conversation = {
+                        conversationContent(Modifier.fillMaxSize().padding(top = wideCaptionInset).chatSquircleClip(20.dp))
+                    },
+                    information = {
+                        Row(Modifier.padding(top = wideCaptionInset)) {
+                            if (embeddedInfo) snapshot.selected?.let { selectedChat ->
+                                ConversationInfoTransition(infoOpen && conversationInteractive, onWidthChanged = { infoPaneWidth = it }) {
+                                    ConversationInfoPane(selectedChat, snapshot, features,
+                                        onJump = {}, onAdmins = { openAdmins(true) }, onClose = { infoOpen = false },
+                                        modifier = Modifier.fillMaxSize().chatSquircleClip(20.dp), adminsPopup = { adminsPopup(true) })
+                                }
+                            }
+                        }
+                    },
+                ) else Box(panelArea.graphicsLayer { clip = true }.workspaceNavigationShade(navigation)) {
                     if (navigation.listMounted) listContent(Modifier.fillMaxSize().workspaceListMotion(navigation))
-                    if (navigation.conversationMounted) conversationContent(Modifier.fillMaxSize().workspaceConversationMotion(navigation))
+                    if (navigation.conversationMounted) conversationContent(Modifier.fillMaxSize()
+                        .workspaceConversationMotion(navigation).chatSquircleClip(20.dp))
                 }
             }
             MessageMenuClearSourceOverlay()
-            if (accountMenuProgress > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.10f * accountMenuProgress)))
-            if (accountMenuProgress > 0f && avatarBounds != Rect.Zero && viewport != IntSize.Zero) {
+            if (accountMenuDrawn) Box(Modifier.fillMaxSize().drawBehind {
+                drawRect(Color.Black.copy(alpha = 0.10f * accountMenuProgress()))
+            })
+            if (accountModal && hasAvatarBounds && viewport != IntSize.Zero) {
                 val selfChat = snapshot.account?.let { account -> snapshot.knownChats.firstOrNull { it.privateUserId == account.userId } }
                 AccountMenuOverlay(snapshot, features, connection, menuAnchor ?: avatarBounds.translate(-rootOrigin), viewport,
                     darkTheme, { dark ->
@@ -430,25 +507,27 @@ internal fun ChatWorkspace(
                     },
                     onManageFolders = { accountMenuOpen = false; manageFolders = true },
                     onSettings = { accountMenuOpen = false; onSettings() },
-                    onDismiss = { accountMenuOpen = false }, progress = accountMenuProgress,
+                    onDismiss = { accountMenuOpen = false }, progressProvider = accountMenuProgress,
                     interactive = pageActive && accountMenuOpen, showAvatar = false)
             }
-            if (accountAvatarAvailable && avatarBounds != Rect.Zero) {
+            if (accountAvatarAvailable && hasAvatarBounds) {
                 // One persistent photo/interaction instance stays above blur, dimming and the
                 // menu backdrop. Opening/closing only changes its pressed state, never its decoder.
-                val triggerAnchor = menuAnchor ?: avatarBounds.translate(-rootOrigin)
                 AccountAvatarButton(snapshot, features, accountMenuOpen, onBounds = {}, onClick = onAccount,
-                    modifier = Modifier.offset { IntOffset(triggerAnchor.left.roundToInt(), triggerAnchor.top.roundToInt()) }
+                    modifier = Modifier.offset {
+                        val triggerAnchor = menuAnchor ?: avatarBounds.translate(-rootOrigin)
+                        IntOffset(triggerAnchor.left.roundToInt(), triggerAnchor.top.roundToInt())
+                    }
                         .workspaceListMotion(navigation).workspacePageInput(listInteractive)
                         .graphicsLayer {
-                            val radius = 14.dp.toPx() * contextMenuProgress
+                            val radius = 14.dp.toPx() * contextMenuBlurProgress()
                             renderEffect = if (radius > 0.01f) BlurEffect(radius, radius) else null
                         })
             }
-            WindowDialog(infoOpen && conversationInteractive && !wide && snapshot.selected != null, title = "会话信息", maxWidth = 420.dp,
+            WindowDialog(infoOpen && conversationInteractive && !embeddedInfo && snapshot.selected != null, title = "会话信息", maxWidth = 420.dp,
                 onDismissRequest = { infoOpen = false }) {
                 snapshot.selected?.let { selectedChat ->
-                    ConversationInfoContent(infoOpen && !wide) {
+                    ConversationInfoContent(infoOpen && !embeddedInfo) {
                         ConversationInfoPane(selectedChat, snapshot, features,
                             onJump = { infoOpen = false }, onAdmins = { openAdmins(true) },
                             onClose = { infoOpen = false }, modifier = Modifier.fillMaxWidth().heightIn(max = 600.dp),
@@ -494,7 +573,7 @@ internal fun ChatButton(
     primary: Boolean = false,
     onClick: () -> Unit,
 ) {
-    Button(onClick = onClick, modifier = modifier, enabled = enabled,
+    Button(onClick = onClick, modifier = modifier.chatHandCursor(enabled), enabled = enabled,
         colors = if (primary) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
         cornerRadius = 15.dp, minHeight = 35.dp, minWidth = 0.dp, insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
         Text(text, fontSize = 12.sp)

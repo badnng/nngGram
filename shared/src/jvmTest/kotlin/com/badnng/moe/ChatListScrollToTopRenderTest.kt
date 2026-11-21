@@ -63,7 +63,8 @@ class ChatListScrollToTopRenderTest {
                     LocalDesktopChatLayout provides DesktopChatLayout(compact = narrow, showRail = !narrow)) {
                     MiuixTheme(colors = colors) {
                         ChatListPane(snapshot, onSelect = { selected++ }, onRetryLoad = {}, onSelectList = {},
-                            onManageFolders = {}, features = ChatFeatureActions(), modifier = Modifier.fillMaxSize())
+                            onManageFolders = {}, features = ChatFeatureActions(), modifier = Modifier.fillMaxSize(),
+                            chrome = ChatListCardChrome(onStartChat = {}, onOpenSettings = {}))
                     }
                 }
             }.use { scene ->
@@ -83,9 +84,16 @@ class ChatListScrollToTopRenderTest {
                 assertTrue(from >= 5f, "Real wheel input must move several of the forty native list rows: $density/$narrow/$from")
                 val opened = scene.settledFrame()
                 val button = assertNotNull(scene.topButtonBounds().singleOrNull(), "The scrolled list must expose one real return action.")
+                val startChat = assertNotNull(scene.rowBounds("打开聊天").singleOrNull())
+                val navigation = assertNotNull(scene.semanticsBounds {
+                    it.getOrNull(SemanticsProperties.Role) == Role.Tab &&
+                        it.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == "聊天" }
+                }.singleOrNull())
                 assertTrue(button.left >= 8 * density && button.top >= 8 * density &&
                     button.right <= width - 8 * density && button.bottom <= height - 8 * density,
                     "The button's actual exterior needs room inside the pane: $button")
+                assertTrue(button.bottom < navigation.top && button.right < startChat.left,
+                    "The return action must clear the real navigation and the start-chat action.")
                 assertShadow(opened, button, density, "before click")
 
                 scene.moveTo(button.center.x, button.center.y)

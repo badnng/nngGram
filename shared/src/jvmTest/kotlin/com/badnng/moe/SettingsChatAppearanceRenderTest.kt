@@ -2,11 +2,13 @@ package com.badnng.moe
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +36,14 @@ import com.badnng.moe.chat.MessageEntity
 import com.badnng.moe.chat.MessageEntityKind
 import com.badnng.moe.chat.MessageReaction
 import com.badnng.moe.chat.RichMessageText
+import com.badnng.moe.settings.SettingsSnapshot
+import com.badnng.moe.settings.SettingsToken
+import com.badnng.moe.status.AuthorizationPhase
+import com.badnng.moe.status.ClientStatus
+import com.badnng.moe.status.ConnectionPhase
+import com.badnng.moe.status.EnginePhase
+import com.badnng.moe.status.ProxyStatus
+import com.badnng.moe.status.RuntimeSnapshot
 import java.awt.image.BufferedImage
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -58,6 +68,132 @@ import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 /** Native Miuix tone generation and real message/control consumers, with synthetic content only. */
 class SettingsChatAppearanceRenderTest {
+    @Test
+    fun centeredGuideFitsBothThemesAndDensitiesAndRetainsTheTipWhenClosed() {
+        for (dark in listOf(false, true)) for (density in listOf(1f, 1.25f)) {
+            val guide = AppearanceGuideState()
+            var openedSettings = 0
+            val actions = AppearanceGuideActions(guide, { true }, {}, {}) { openedSettings++ }
+            guideScene(640, 640, density, dark, actions).use { scene ->
+                val frame = scene.settledFrame()
+                val card = scene.appearanceCard()
+                val previous = scene.appearanceAction("Previous Tip")
+                val next = scene.appearanceAction("Next Tip")
+                val close = scene.appearanceAction("Close tips")
+                assertTrue(abs(card.width / density - 340f) < 1f)
+                assertTrue(abs(card.center.x - frame.width / 2f) <= 1f)
+                assertTrue(previous.top > card.bottom && next.top > card.bottom && previous.right < next.left)
+                assertTrue(close.right < frame.width && close.bottom < card.top)
+                val minimalist = scene.appearanceAction("Minimalist")
+                val colorful = scene.appearanceAction("Colorful")
+                assertTrue(card.left < minimalist.left && minimalist.right < colorful.left && colorful.right < card.right)
+                assertTrue(scene.isAppearanceChoiceSelected("Colorful"))
+                assertNotEquals(frame[card.center.x.roundToInt(), card.top.roundToInt() + 3], frame[20, 20])
+                frame.save("appearance-guide-$dark-$density")
+                scene.click(next)
+                scene.settledFrame()
+                assertEquals("Chat Folders", guide.title)
+                scene.click(scene.appearanceAction("Close tips"))
+                scene.settledFrame()
+                assertFalse(guide.visible)
+                scene.click(scene.appearanceAction("Show tips"))
+                scene.settledFrame()
+                assertEquals("Chat Folders", guide.title)
+                scene.click(scene.appearanceAction("Previous Tip"))
+                scene.settledFrame()
+                scene.click(scene.appearanceAction("Open Appearance settings"))
+                scene.settledFrame()
+                assertEquals(1, openedSettings)
+            }
+        }
+    }
+
+    @Test
+    fun lowGuideCanScrollToTheActionsWhileCloseStaysAtTheTop() {
+        val guide = AppearanceGuideState()
+        val actions = AppearanceGuideActions(guide, { true }, {}, {}, {})
+        guideScene(276, 240, 1.25f, true, actions).use { scene ->
+            val initial = scene.settledFrame()
+            val close = scene.appearanceAction("Close tips")
+            fun visibleNext() = scene.appearanceActions("Next Tip").firstOrNull { it.height >= 43f && it.bottom < initial.height }
+            assertEquals(null, visibleNext())
+            repeat(4) {
+                if (visibleNext() == null) {
+                    scene.scrollAt(initial.width / 2f, initial.height * .7f, deltaY = 12f)
+                    scene.settledFrame()
+                }
+            }
+            val next = assertNotNull(visibleNext())
+            assertEquals(close, scene.appearanceAction("Close tips"))
+            scene.click(next)
+            scene.settledFrame()
+            assertEquals("Chat Folders", guide.title)
+        }
+    }
+
+    @Test
+    fun actualWorkspaceSavesThreeWayThemeAndChatModeAndLinksToAppearanceSettings() {
+        val store = object : SettingsPreferencesAccess {
+            var saved = SettingsPreferences()
+            override fun load() = saved
+            override fun save(preferences: SettingsPreferences): Boolean {
+                saved = preferences
+                return true
+            }
+        }
+        val system = object : SettingsSystemThemeObservation {
+            @Composable override fun current(): Boolean? = false
+        }
+        val chat = ChatItem(7, "Synthetic appearance test")
+        var chats by mutableStateOf(ChatSnapshot(enabled = true, token = ChatToken(2, 1, null),
+            items = persistentListOf(chat), knownChats = persistentListOf(chat), listEnd = true, historyEnd = true))
+        ComposePixelScene(1_180, 760) {
+            CompositionLocalProvider(LocalSettingsPreferencesAccess provides store, LocalSettingsSystemThemeObservation provides system) {
+                App(
+                    runtime = RuntimeSnapshot(configPath = "synthetic-appearance", generation = 2, clientActive = true,
+                        status = ClientStatus(EnginePhase.INITIALIZED, AuthorizationPhase.READY, ConnectionPhase.READY),
+                        proxy = ProxyStatus.DIRECT, chats = chats,
+                        settings = SettingsSnapshot(token = SettingsToken(2), enabled = true)),
+                    persistUiPreferences = false,
+                    windowFocused = true,
+                )
+            }
+        }.use { scene ->
+            scene.settledFrame()
+            assertTrue(scene.isAppearanceChoiceSelected("System"))
+            for ((label, mode) in listOf("Light" to ColorSchemeMode.Light, "Dark" to ColorSchemeMode.Dark,
+                "System" to ColorSchemeMode.System)) {
+                scene.click(scene.appearanceAction(label))
+                scene.settledFrame()
+                assertEquals(mode, store.saved.theme)
+                assertTrue(scene.isAppearanceChoiceSelected(label))
+            }
+            scene.click(scene.appearanceAction("Minimalist"))
+            scene.settledFrame()
+            assertEquals(SettingsChatMode.MINIMALIST, store.saved.chatMode)
+            assertTrue(scene.isAppearanceChoiceSelected("Minimalist"))
+            scene.click(scene.appearanceAction("Open Appearance settings"))
+            scene.settledFrame()
+            scene.textBounds("聊天模式")
+            assertTrue(scene.isAppearanceChoiceSelected("Minimalist"))
+            scene.click(scene.appearanceAction("Colorful"))
+            scene.settledFrame()
+            assertEquals(SettingsChatMode.COLORFUL, store.saved.chatMode)
+            scene.click(scene.appearanceAction("返回聊天"))
+            scene.settledFrame()
+            assertTrue(scene.isAppearanceChoiceSelected("Colorful"))
+            scene.click(scene.appearanceAction("Close tips"))
+            scene.settledFrame()
+            chats = chats.copy(token = ChatToken(2, 2, chat.id), selected = chat)
+            scene.settledFrame()
+            chats = chats.copy(token = ChatToken(2, 3, null), selected = null)
+            scene.settledFrame()
+            scene.click(scene.appearanceAction("Show tips"))
+            scene.settledFrame()
+            assertTrue(scene.isAppearanceChoiceSelected("Colorful"))
+        }
+    }
+
     @Test
     fun defaultPaletteStaysExactAndEveryExplicitSeedUsesReadableNativeLightDarkAndSystemTones() {
         for ((mode, dark) in listOf(ColorSchemeMode.Light to false, ColorSchemeMode.Dark to true,
@@ -264,6 +400,39 @@ class SettingsChatAppearanceRenderTest {
         pressAt(bounds.center.x, bounds.center.y)
         releaseAt(bounds.center.x, bounds.center.y)
     }
+
+    private fun ComposePixelScene.appearanceCard(): Rect =
+        assertNotNull(semanticsBounds { it.getOrNull(SemanticsProperties.TestTag) == "appearance-guide" }.singleOrNull())
+
+    private fun ComposePixelScene.appearanceAction(label: String): Rect =
+        assertNotNull(appearanceActions(label).firstOrNull { it.width > 0 && it.height > 0 }, label)
+
+    private fun ComposePixelScene.appearanceActions(label: String): List<Rect> = semanticsBounds {
+        it.getOrNull(SemanticsActions.OnClick) != null && (label in it.getOrNull(SemanticsProperties.ContentDescription).orEmpty() ||
+            it.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == label })
+    }
+
+    private fun ComposePixelScene.isAppearanceChoiceSelected(label: String): Boolean = semanticsBounds {
+        it.getOrNull(SemanticsProperties.Selected) == true && (label in it.getOrNull(SemanticsProperties.ContentDescription).orEmpty() ||
+            it.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == label })
+    }.any { it.width > 0 && it.height > 0 }
+
+    private fun guideScene(width: Int, height: Int, density: Float, dark: Boolean, actions: AppearanceGuideActions) =
+        ComposePixelScene((width * density).roundToInt(), (height * density).roundToInt()) {
+            val controller = rememberSettingsThemeController(ColorSchemeMode.System, SettingsAccentColor.DEFAULT, dark)
+            CompositionLocalProvider(LocalDensity provides Density(density), LocalWorkspaceAppearanceActions provides actions) {
+                MiuixTheme(controller = controller) {
+                    val backdrop = rememberChatWallpaperBackdrop()
+                    CompositionLocalProvider(LocalWorkspaceWallpaperBackdrop provides backdrop) {
+                        Box(Modifier.fillMaxSize()) {
+                            BuiltInConversationWallpaper(dark, Modifier.matchParentSize().chatBackdropSource(backdrop),
+                                ConversationWallpaperArtwork.WORKSPACE)
+                            EmptyConversationAppearance(darkTheme = dark, onOpenAppearance = {})
+                        }
+                    }
+                }
+            }
+        }
 
     private fun ComposePixelFrame.countColor(rect: Rect, color: Color): Int {
         val target = color.toArgb()

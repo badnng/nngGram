@@ -95,6 +95,18 @@ internal class SettingsStorageVisit {
 internal fun SettingsStorageControls(snapshot: SettingsStorageSnapshot, actions: SettingsStorageActions,
     pageOwner: SettingsStoragePageOwner = remember { SettingsStoragePageOwner() }, navigationRevision: Long = 0L,
 ) {
+    val rows = settingsStorageRows(snapshot, actions, pageOwner, navigationRevision)
+    SettingsPageRows(rows)
+}
+
+/** The native visit and its confirmation belong to the page while rows enter and leave the viewport. */
+@Composable
+internal fun settingsStorageRows(
+    snapshot: SettingsStorageSnapshot,
+    actions: SettingsStorageActions,
+    pageOwner: SettingsStoragePageOwner,
+    navigationRevision: Long,
+): SettingsRows.() -> Unit {
     val active = LocalSettingsPageActive.current
     var requested by remember(snapshot.token.generation, navigationRevision) { mutableStateOf(false) }
     var openFailed by remember(snapshot.token.generation, navigationRevision) { mutableStateOf(false) }
@@ -148,8 +160,9 @@ internal fun SettingsStorageControls(snapshot: SettingsStorageSnapshot, actions:
             }
         }
     }
+    val canOpen = active && !(snapshot.clearing && (!observed || volumeOwner))
     val openStorage = {
-        if (active && ownerRevision == pageOwner.revision && !(snapshot.clearing && (!observed || volumeOwner))) {
+        if (canOpen && ownerRevision == pageOwner.revision) {
             requested = true
             openFailed = false
             val next = SettingsStorageVisit()
@@ -174,16 +187,18 @@ internal fun SettingsStorageControls(snapshot: SettingsStorageSnapshot, actions:
             }
         }
     }
-    SettingsAction("管理本地存储", enabled = active && !(snapshot.clearing && (!observed || volumeOwner)), onClick = openStorage)
-    if (!requested || !active) return
-    if (openFailed) {
-        SettingsGroup("本地存储") {
-            SettingsRow("无法打开本地存储", summary = "请重新打开后再读取缓存和设备空间。")
-            SettingsAction("重试打开本地存储", onClick = openStorage)
-        }
-        return
+    val managementRow: SettingsRows.() -> Unit = {
+        group("storage", "", listOf(settingsListAction("open", "管理本地存储", canOpen, onClick = openStorage)))
     }
-    if (!ownsVisit()) return
+    if (!requested || !active) return managementRow
+    if (openFailed) return {
+        managementRow()
+        group("storage-open-failed", "本地存储", listOf(
+            settingsListRow("error", "无法打开本地存储", summary = "请重新打开后再读取缓存和设备空间。"),
+            settingsListAction("retry", "重试打开本地存储", onClick = openStorage),
+        ))
+    }
+    if (!ownsVisit()) return managementRow
     // Legacy previews retain their cache fixture, but cannot imply an accepted native volume.
     val cacheOwner = !observed || volumeOwner
     val busy = snapshot.loading || snapshot.clearing || !cacheOwner
@@ -195,16 +210,18 @@ internal fun SettingsStorageControls(snapshot: SettingsStorageSnapshot, actions:
         settingsStorageSelection(savedSelection, details, snapshot.completedClearRevision) else null
     SideEffect { if (selection != null && savedSelection != selection) savedSelection = selection }
     val summary = settingsStorageSummary(if (loaded) details else null, selection?.selected.orEmpty())
-    SettingsStorageVolumeGroup(if (volumeOwner) snapshot.volume else if (observed) SettingsStorageVolume.Loading else SettingsStorageVolume.Unavailable,
+    val volumeRows = settingsStorageVolumeRows(if (volumeOwner) snapshot.volume else if (observed) SettingsStorageVolume.Loading else SettingsStorageVolume.Unavailable,
         enabled = active && ownsVisit() && volumeOwner,
         onRefresh = { if (ownsVisit() && acceptedToken == snapshot.token) actions.refreshVolume(snapshot.token) })
-    SettingsGroup("本地媒体缓存") {
+    val cacheRows = buildList {
         when {
-            !cacheOwner -> SettingsRow("正在打开本地存储…")
-            snapshot.clearing -> SettingsRow("正在清理所选缓存…")
-            snapshot.loading -> SettingsRow("正在读取实际缓存统计…")
+            !cacheOwner -> add(settingsListRow("status", "正在打开本地存储…"))
+            snapshot.clearing -> add(settingsListRow("status", "正在清理所选缓存…"))
+            snapshot.loading -> add(settingsListRow("status", "正在读取实际缓存统计…"))
         }
-        if (cacheOwner && snapshot.refreshAfterClearFailed) SettingsRow("缓存清理已完成", summary = "清理后的统计读取失败；下方是上次读取值，请刷新。")
+        if (cacheOwner && snapshot.refreshAfterClearFailed) {
+            add(settingsListRow("refresh-after-clear-failed", "缓存清理已完成", summary = "清理后的统计读取失败；下方是上次读取值，请刷新。"))
+        }
         if (cacheOwner) snapshot.lastClearError?.let { error ->
             val reason = when (error) {
                 SettingsError.FORBIDDEN -> "没有权限完成清理。"
@@ -216,49 +233,77 @@ internal fun SettingsStorageControls(snapshot: SettingsStorageSnapshot, actions:
                 SettingsError.REQUEST_FAILED -> "清理结果未确认。"
                 SettingsError.RESULT_UNKNOWN -> "请求已提交，结果尚未确认；请刷新缓存统计"
             }
-            SettingsRow("上次缓存清理未完成", summary = "$reason 部分文件可能已清理，请以重新读取的统计为准。")
+            add(settingsListRow("clear-error", "上次缓存清理未完成", summary = "$reason 部分文件可能已清理，请以重新读取的统计为准。"))
         }
         if (cacheOwner) snapshot.error?.let {
-            SettingsRow("缓存操作未完成", summary = when (it) {
+            add(settingsListRow("error", "缓存操作未完成", summary = when (it) {
                 SettingsError.CONFLICT -> "统计或选择已变化，请重新读取并确认清理范围。"
                 SettingsError.NOT_READY -> "账号或页面已失效，请重新打开。"
                 SettingsError.RATE_LIMITED -> "操作过于频繁，请稍后重试。"
                 else -> if (snapshot.refreshAfterClearFailed) "无法读取最新缓存统计。" else "未能读取或清理缓存，请检查连接后重试。"
-            })
+            }))
         }
         if (loaded) {
-            SettingsRow("缓存总量", summary.totalBytes?.let(::formatSettingsBytes) ?: "未知",
-                summary.totalCount?.let { "$it 个文件 · 实际统计" } ?: "统计无效，请刷新。")
-            SettingsStorageSelectionSummary(summary)
+            add(settingsListRow("total", "缓存总量", summary.totalBytes?.let(::formatSettingsBytes) ?: "未知",
+                summary.totalCount?.let { "$it 个文件 · 实际统计" } ?: "统计无效，请刷新。"))
+            addAll(settingsStorageSelectionSummaryRows(summary))
             if (selection != null) details.categories.filter { it.count > 0 || it.bytes > 0 }.forEach { category ->
-                if (category.type.removable) SettingsToggle(
-                    "${category.type.label} · ${formatSettingsBytes(category.bytes)} · ${category.count} 个",
-                    category.type in selection.selected, enabled = !busy && category.count > 0,
-                ) { enabled ->
-                    if (ownsVisit()) savedSelection = settingsStorageSelection(savedSelection, details,
-                        snapshot.completedClearRevision).toggle(category.type, enabled)
+                val key = "category:${category.type.name}"
+                if (category.type.removable) {
+                    add(settingsListToggle(key, "${category.type.label} · ${formatSettingsBytes(category.bytes)} · ${category.count} 个",
+                        category.type in selection.selected, enabled = !busy && category.count > 0) { enabled ->
+                        if (ownsVisit()) savedSelection = settingsStorageSelection(savedSelection, details,
+                            snapshot.completedClearRevision).toggle(category.type, enabled)
+                    })
+                } else {
+                    add(settingsListRow(key, category.type.label, formatSettingsBytes(category.bytes), "${category.count} 个；TDLib 不允许清除此类型。"))
                 }
-                else SettingsRow(category.type.label, formatSettingsBytes(category.bytes), "${category.count} 个；TDLib 不允许清除此类型。")
             }
             val chosen = details.categories.filter { it.type in selection?.selected.orEmpty() && it.type.removable && it.count > 0 }
-            SettingsAction("清理所选缓存", enabled = !busy && !snapshot.refreshAfterClearFailed && !snapshot.needsFreshStatistics && chosen.isNotEmpty(), destructive = true) {
-                if (ownsVisit() && !snapshot.needsFreshStatistics && selection != null) {
-                    val current = settingsStorageSelection(savedSelection, details, snapshot.completedClearRevision)
-                    val frozen = details.categories.filter { it.type in current.selected && it.type.removable && it.count > 0 }
-                    if (frozen.isNotEmpty()) confirmation = SettingsStorageCleanup(snapshot.token, snapshot.revision, frozen.toList())
+            val canClear = !busy && !snapshot.refreshAfterClearFailed && !snapshot.needsFreshStatistics && chosen.isNotEmpty()
+            add(SettingsListRow("clear", canClear) {
+                SettingsAction("清理所选缓存", enabled = canClear, destructive = true) {
+                    if (ownsVisit() && !snapshot.needsFreshStatistics && selection != null) {
+                        val current = settingsStorageSelection(savedSelection, details, snapshot.completedClearRevision)
+                        val frozen = details.categories.filter { it.type in current.selected && it.type.removable && it.count > 0 }
+                        if (frozen.isNotEmpty()) confirmation = SettingsStorageCleanup(snapshot.token, snapshot.revision, frozen.toList())
+                    }
                 }
-            }
+            })
         } else if (cacheOwner && !snapshot.loading && !snapshot.clearing) {
-            SettingsRow("缓存总量", "未知", "尚无可用统计。")
-            SettingsStorageSelectionSummary(summary)
+            add(settingsListRow("total", "缓存总量", "未知", "尚无可用统计。"))
+            addAll(settingsStorageSelectionSummaryRows(summary))
         }
-        SettingsAction("刷新缓存统计", enabled = snapshot.opened && !busy && cacheOwner) {
+        add(settingsListAction("refresh", "刷新缓存统计", enabled = snapshot.opened && !busy && cacheOwner) {
             if (ownsVisit() && cacheOwner) actions.refresh(snapshot.token)
-        }
-        SettingsNote("清理所选类型的本地文件，不删除云端消息。保存在缓存目录中的副本或附件也可能被清理。")
+        })
+        add(SettingsListRow("cleanup-note", false) {
+            SettingsNote("清理所选类型的本地文件，不删除云端消息。保存在缓存目录中的副本或附件也可能被清理。")
+        })
     }
     val target = confirmation
-    LocalSettingsSecurityConfirmationHost.current.Content(active && target != null, title = "清理所选缓存", summary = null, maxWidth = 520.dp, onDismissRequest = { if (!busy) confirmation = null }) {
+    return {
+        managementRow()
+        group("storage-volume", "文件目录所在位置", volumeRows)
+        group("storage-cache", "本地媒体缓存", cacheRows)
+        overlay("storage:confirm-clear") {
+            SettingsStorageClearConfirmation(active, busy, target, snapshot, ownsVisit, actions, onDismiss = { confirmation = null })
+        }
+    }
+}
+
+@Composable
+private fun SettingsStorageClearConfirmation(
+    active: Boolean,
+    busy: Boolean,
+    target: SettingsStorageCleanup?,
+    snapshot: SettingsStorageSnapshot,
+    ownsVisit: () -> Boolean,
+    actions: SettingsStorageActions,
+    onDismiss: () -> Unit,
+) {
+    LocalSettingsSecurityConfirmationHost.current.Content(active && target != null, title = "清理所选缓存", summary = null, maxWidth = 520.dp,
+        onDismissRequest = { if (!busy) onDismiss() }) {
         if (target != null) Column(
             Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -267,13 +312,13 @@ internal fun SettingsStorageControls(snapshot: SettingsStorageSnapshot, actions:
             target.categories.forEach { SettingsRow(it.type.label, formatSettingsBytes(it.bytes), "${it.count} 个文件") }
             SettingsRow("所选范围", formatSettingsBytes(target.bytes), "${target.count} 个文件")
             SettingsNote("云端消息保留；文件能否重新下载取决于其来源。需要长期保留的副本请存放在缓存目录之外。")
-            ChatButton("取消", enabled = !busy, onClick = { confirmation = null })
+            ChatButton("取消", enabled = !busy, onClick = onDismiss)
             ChatButton("确认清理所选缓存", enabled = !busy && !snapshot.needsFreshStatistics && !snapshot.refreshAfterClearFailed &&
                 snapshot.token == target.token && snapshot.revision == target.revision,
                 onClick = {
                     if (ownsVisit() && !snapshot.needsFreshStatistics && !snapshot.refreshAfterClearFailed &&
                         snapshot.token == target.token && snapshot.revision == target.revision) {
-                        confirmation = null
+                        onDismiss()
                         actions.clear(target.token, target.revision, target.types)
                     }
                 })
@@ -281,34 +326,30 @@ internal fun SettingsStorageControls(snapshot: SettingsStorageSnapshot, actions:
     }
 }
 
-@Composable
-private fun SettingsStorageVolumeGroup(value: SettingsStorageVolume, enabled: Boolean, onRefresh: () -> Unit) {
+private fun settingsStorageVolumeRows(value: SettingsStorageVolume, enabled: Boolean, onRefresh: () -> Unit): List<SettingsListRow> {
     val actual = (value as? SettingsStorageVolume.Available)?.takeIf(::validSettingsStorageVolume)
-    SettingsGroup("文件目录所在位置") {
-        SettingsRow("系统报告总容量", actual?.totalBytes?.let(::formatSettingsBytes) ?: "未知")
-        SettingsRow("当前用户可用", actual?.usableBytes?.let(::formatSettingsBytes) ?: "未知")
-        if (value is SettingsStorageVolume.Unavailable || value is SettingsStorageVolume.Available && actual == null)
-            SettingsNote("无法读取文件目录所在位置的系统空间。")
+    return buildList {
+        add(settingsListRow("total", "系统报告总容量", actual?.totalBytes?.let(::formatSettingsBytes) ?: "未知"))
+        add(settingsListRow("usable", "当前用户可用", actual?.usableBytes?.let(::formatSettingsBytes) ?: "未知"))
+        if (value is SettingsStorageVolume.Unavailable || value is SettingsStorageVolume.Available && actual == null) {
+            add(SettingsListRow("error", false) { SettingsNote("无法读取文件目录所在位置的系统空间。") })
+        }
         if (actual != null) {
             val available = formatSettingsBytes(actual.usableBytes)
             val total = formatSettingsBytes(actual.totalBytes)
             val fraction = (actual.usableBytes.toDouble() / actual.totalBytes.toDouble()).toFloat()
-            val modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
-                .semantics { contentDescription = "文件目录所在位置，系统报告总容量 $total，当前用户可用 $available" }
-            if (fraction == 0f) Box(modifier.height(6.dp)
-                .chatSquircleBackground(MiuixTheme.colorScheme.secondaryContainer, 3.dp)
-                .semantics { progressBarRangeInfo = ProgressBarRangeInfo(0f, 0f..1f) })
-            else LinearProgressIndicator(modifier = modifier, progress = fraction)
+            add(SettingsListRow("progress", false) {
+                SettingsStorageProgress(fraction, "文件目录所在位置，系统报告总容量 $total，当前用户可用 $available")
+            })
         }
-        SettingsNote("采样值会随存储和用户配额变化。")
+        add(SettingsListRow("sample-note", false) { SettingsNote("采样值会随存储和用户配额变化。") })
         val loading = value is SettingsStorageVolume.Loading
-        SettingsAction(if (loading) "正在等待设备空间结果…" else if (actual == null) "重试设备空间" else "刷新设备空间",
-            enabled = enabled && !loading, onClick = onRefresh)
+        add(settingsListAction("refresh", if (loading) "正在等待设备空间结果…" else if (actual == null) "重试设备空间" else "刷新设备空间",
+            enabled = enabled && !loading, onClick = onRefresh))
     }
 }
 
-@Composable
-private fun SettingsStorageSelectionSummary(summary: SettingsStorageSummary) {
+private fun settingsStorageSelectionSummaryRows(summary: SettingsStorageSummary): List<SettingsListRow> = buildList {
     val selected = summary.selectedBytes
     val percent = summary.percentTenths
     val description = when {
@@ -317,19 +358,23 @@ private fun SettingsStorageSelectionSummary(summary: SettingsStorageSummary) {
         percent != null -> "${summary.selectedCount} 个文件 · 约 ${percent / 10}.${percent % 10}%"
         else -> "占比未知"
     }
-    SettingsRow("已选缓存", selected?.let(::formatSettingsBytes) ?: "未知", description)
+    add(settingsListRow("selection", "已选缓存", selected?.let(::formatSettingsBytes) ?: "未知", description))
     val fraction = summary.fraction
     if (fraction != null) {
         val accessibility = "已选缓存 ${formatSettingsBytes(checkNotNull(selected))}，缓存总量 ${formatSettingsBytes(checkNotNull(summary.totalBytes))}，$description"
-        val modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
-            .semantics { contentDescription = accessibility }
-        // The Miuix indicator draws a minimum foreground dot at zero. A plain track
-        // preserves the meaningful distinction between no selected bytes and some.
-        if (fraction == 0f) Box(modifier.height(6.dp)
-            .chatSquircleBackground(MiuixTheme.colorScheme.secondaryContainer, 3.dp)
-            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(0f, 0f..1f) })
-        else LinearProgressIndicator(modifier = modifier, progress = fraction)
+        add(SettingsListRow("selection-progress", false) { SettingsStorageProgress(fraction, accessibility) })
     }
+}
+
+@Composable
+private fun SettingsStorageProgress(fraction: Float, description: String) {
+    val modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+        .semantics { contentDescription = description }
+    // A zero sample has an empty track because the Miuix indicator adds a foreground dot.
+    if (fraction == 0f) Box(modifier.height(6.dp)
+        .chatSquircleBackground(MiuixTheme.colorScheme.secondaryContainer, 3.dp)
+        .semantics { progressBarRangeInfo = ProgressBarRangeInfo(0f, 0f..1f) })
+    else LinearProgressIndicator(modifier = modifier, progress = fraction)
 }
 
 internal interface SettingsStoragePageLease { fun active(): Boolean; fun close() }

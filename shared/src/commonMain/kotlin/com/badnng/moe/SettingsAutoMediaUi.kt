@@ -223,6 +223,16 @@ internal fun SettingsAutoMediaControls(
     active: Boolean = LocalSettingsPageActive.current,
     hoistedDraft: AutoMediaEditorDraftSession? = null,
 ) {
+    SettingsPageRows(settingsAutoMediaRows(settings, onSave, active, hoistedDraft))
+}
+
+@Composable
+internal fun settingsAutoMediaRows(
+    settings: AutoMediaSettings,
+    onSave: (Long, AutoMediaPolicy, (Boolean) -> Unit, (Boolean) -> Unit) -> Unit,
+    active: Boolean,
+    hoistedDraft: AutoMediaEditorDraftSession?,
+): SettingsRows.() -> Unit {
     val localDraft = remember { AutoMediaEditorDraftSession() }
     val draftSession = hoistedDraft ?: localDraft
     var saved by remember(settings.accountUserId) { mutableStateOf(false) }
@@ -239,9 +249,10 @@ internal fun SettingsAutoMediaControls(
     fun current(): Boolean = form != null && latestActive && latestSettings.loaded && !latestSettings.saving &&
         latestSettings.accountUserId == form.accountUserId && latestSettings.revision == form.revision && !form.pending && !form.conflict
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    return {
         val copyNotice = settings.copyNotice ?: if (settings.copyError) AutoMediaCopyNotice.FAILED else null
-        copyNotice?.let { notice ->
+        if (copyNotice != null) item("auto-media:copy-notice") {
+            val notice = copyNotice
             SettingsNote(when (notice) {
                 AutoMediaCopyNotice.FAILED -> "自动文件副本保存失败，原生缓存仍保留。"
                 AutoMediaCopyNotice.RECORD_PENDING -> "文件已写入下载目录，保存记录尚未提交；不会自动另建第二份。"
@@ -250,86 +261,96 @@ internal fun SettingsAutoMediaControls(
             }, error = true)
         }
         if (form == null) {
-            SettingsGroup("自动媒体") {
+            group("auto-media", "自动媒体", buildList {
                 AutoMediaSource.entries.forEach { source ->
-                    SettingsRow(source.label, if (!settings.loaded) "未读取" else if (settings.policy.rules(source).enabled) "已开启" else "已关闭")
+                    add(settingsListRow(source.name, source.label,
+                        if (!settings.loaded) "未读取" else if (settings.policy.rules(source).enabled) "已开启" else "已关闭"))
                 }
-                SettingsAction("编辑自动媒体规则", available && !settings.saving) {
+                add(settingsListAction("edit", "编辑自动媒体规则", available && !settings.saving) {
                     if (latestActive && latestSettings.loaded && !latestSettings.saving && latestSettings.accountUserId != null) {
                         draftSession.open(latestSettings)
                         saved = false
                     }
-                }
+                })
+            })
+            if (!settings.loaded) item("auto-media:load") {
+                SettingsNote(if (settings.error) "自动媒体规则读取失败，暂不新增自动下载。" else "正在读取自动媒体规则……", settings.error)
             }
-            if (!settings.loaded) SettingsNote(if (settings.error) "自动媒体规则读取失败，暂不新增自动下载。" else "正在读取自动媒体规则……", settings.error)
-            if (saved) SettingsNote("自动媒体规则已保存。")
+            if (saved) item("auto-media:saved") { SettingsNote("自动媒体规则已保存。") }
         } else {
-            if (form.pending || settings.saving) SettingsNote("正在保存自动媒体规则……")
-            if (form.failed) SettingsNote("自动媒体设置未保存，草稿已保留，请重试。", error = true)
+            if (form.pending || settings.saving) item("auto-media:saving") { SettingsNote("正在保存自动媒体规则……") }
+            if (form.failed) item("auto-media:failed") { SettingsNote("自动媒体设置未保存，草稿已保留，请重试。", error = true) }
             if (form.conflict) {
-                SettingsNote("自动媒体规则已变化，草稿已保留。请放弃草稿后载入当前规则。", error = true)
-                SettingsAction("放弃草稿并载入当前规则", available && !settings.saving && !form.pending) {
-                    if (latestActive && latestSettings.loaded && !latestSettings.saving && latestSettings.accountUserId == form.accountUserId)
-                        form.reload(latestSettings)
+                item("auto-media:conflict") { SettingsNote("自动媒体规则已变化，草稿已保留。请放弃草稿后载入当前规则。", error = true) }
+                item("auto-media:reload") {
+                    SettingsAction("放弃草稿并载入当前规则", available && !settings.saving && !form.pending) {
+                        if (latestActive && latestSettings.loaded && !latestSettings.saving && latestSettings.accountUserId == form.accountUserId)
+                            form.reload(latestSettings)
+                    }
                 }
             }
             val child = form.child
             if (child == null) {
-                SettingsGroup("自动媒体规则") {
+                group("auto-media:rules", "自动媒体规则", buildList {
                     AutoMediaSource.entries.forEach { source ->
-                        SettingsToggle("${source.label}自动媒体", form.policy.rules(source).enabled, mutable) {
+                        add(settingsListToggle(source.name, "${source.label}自动媒体", form.policy.rules(source).enabled, mutable) {
                             if (current()) form.source(source, it)
+                        })
+                        add(settingsListAction("edit-${source.name}", "编辑${source.label}规则", mutable) { if (current()) form.edit(source) })
+                    }
+                })
+                item("auto-media:limits") { SettingsNote("照片与文件共享下载上限；视频与 GIF 共享自动播放上限。更改仅在保存后生效。") }
+                autoMediaUnsupportedRows()
+                item("auto-media:save") {
+                    SettingsAction("保存自动媒体规则", mutable) {
+                        if (current()) form.begin()?.let { submission ->
+                            latestSave(form.revision, submission.policy,
+                                { accepted -> draftSession.reportAdmission(form, submission.identity, accepted) },
+                                { succeeded -> draftSession.reportCompletion(form, submission.identity, succeeded) })
                         }
-                        SettingsAction("编辑${source.label}规则", mutable) { if (current()) form.edit(source) }
                     }
                 }
-                SettingsNote("照片与文件共享下载上限；视频与 GIF 共享自动播放上限。更改仅在保存后生效。")
-                AutoMediaUnsupportedContent()
-                SettingsAction("保存自动媒体规则", mutable) {
-                    if (current()) form.begin()?.let { submission ->
-                        latestSave(form.revision, submission.policy,
-                            { accepted -> draftSession.reportAdmission(form, submission.identity, accepted) },
-                            { succeeded -> draftSession.reportCompletion(form, submission.identity, succeeded) })
+                item("auto-media:cancel") {
+                    SettingsAction("取消自动媒体更改", available && !settings.saving && !form.pending) {
+                        if (latestActive && latestSettings.accountUserId == form.accountUserId && !form.pending && !latestSettings.saving)
+                            draftSession.discard(form)
                     }
-                }
-                SettingsAction("取消自动媒体更改", available && !settings.saving && !form.pending) {
-                    if (latestActive && latestSettings.accountUserId == form.accountUserId && !form.pending && !latestSettings.saving)
-                        draftSession.discard(form)
                 }
             } else {
-                SettingsGroup("${child.source.label}自动媒体规则") {
-                    SettingsToggle("自动下载照片", child.enabled(AutoMediaType.PHOTO), mutable) {
-                        if (current()) child.toggle(AutoMediaType.PHOTO, it)
-                    }
-                    SettingsToggle("自动下载文件", child.enabled(AutoMediaType.FILE), mutable) {
-                        if (current()) child.toggle(AutoMediaType.FILE, it)
-                    }
-                    AutoMediaSizeControl("自动下载大小上限", child.downloadLimit, mutable) { if (current()) child.size(true, it) }
-                    SettingsToggle("自动播放视频", child.enabled(AutoMediaType.VIDEO), mutable) {
-                        if (current()) child.toggle(AutoMediaType.VIDEO, it)
-                    }
-                    SettingsToggle("自动播放 GIF", child.enabled(AutoMediaType.GIF), mutable) {
-                        if (current()) child.toggle(AutoMediaType.GIF, it)
-                    }
-                    AutoMediaSizeControl("自动播放大小上限", child.playLimit, mutable) { if (current()) child.size(false, it) }
+                fun toggle(type: AutoMediaType, label: String) =
+                    settingsListToggle(type.name, label, child.enabled(type), mutable) { if (current()) child.toggle(type, it) }
+                group("auto-media:${child.source.name}", "${child.source.label}自动媒体规则", listOf(
+                    toggle(AutoMediaType.PHOTO, "自动下载照片"),
+                    toggle(AutoMediaType.FILE, "自动下载文件"),
+                    SettingsListRow("download-limit", mutable) {
+                        AutoMediaSizeControl("自动下载大小上限", child.downloadLimit, mutable) { if (current()) child.size(true, it) }
+                    },
+                    toggle(AutoMediaType.VIDEO, "自动播放视频"),
+                    toggle(AutoMediaType.GIF, "自动播放 GIF"),
+                    SettingsListRow("play-limit", mutable) {
+                        AutoMediaSizeControl("自动播放大小上限", child.playLimit, mutable) { if (current()) child.size(false, it) }
+                    },
+                ))
+                autoMediaUnsupportedRows()
+                item("auto-media:apply-source") {
+                    SettingsAction("应用${child.source.label}规则", mutable) { if (current()) form.applyChild() }
                 }
-                AutoMediaUnsupportedContent()
-                SettingsAction("应用${child.source.label}规则", mutable) { if (current()) form.applyChild() }
-                SettingsAction("取消${child.source.label}规则", available && !form.pending && !settings.saving) {
-                    if (latestActive && latestSettings.accountUserId == form.accountUserId) form.cancelChild()
+                item("auto-media:cancel-source") {
+                    SettingsAction("取消${child.source.label}规则", available && !form.pending && !settings.saving) {
+                        if (latestActive && latestSettings.accountUserId == form.accountUserId) form.cancelChild()
+                    }
                 }
             }
         }
     }
 }
 
-@Composable
-private fun AutoMediaUnsupportedContent() {
-    SettingsGroup("其他媒体与例外") {
-        SettingsRow("语音与音乐按需流式加载", summary = "当前页面不提供自动下载开关。")
-        SettingsRow("圆视频自动播放暂未支持", summary = "现有规则值会保留，当前不能在此启用。")
-        SettingsRow("聊天例外暂未支持编辑", summary = "尚未接入真实聊天选择器；已保存的例外会保留。")
-    }
+private fun SettingsRows.autoMediaUnsupportedRows() {
+    group("auto-media:other", "其他媒体与例外", listOf(
+        settingsListRow("audio", "语音与音乐按需流式加载", summary = "当前页面不提供自动下载开关。"),
+        settingsListRow("video-note", "圆视频自动播放暂未支持", summary = "现有规则值会保留，当前不能在此启用。"),
+        settingsListRow("exceptions", "聊天例外暂未支持编辑", summary = "尚未接入真实聊天选择器；已保存的例外会保留。"),
+    ))
 }
 
 @Composable

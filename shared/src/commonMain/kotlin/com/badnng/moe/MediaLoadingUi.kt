@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.badnng.moe.chat.ChatSnapshot
 import com.badnng.moe.chat.MessageMedia
 import com.badnng.moe.chat.MediaMiniThumbnail
+import com.badnng.moe.media.windowActivityAllowsAnimation
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -62,7 +63,7 @@ internal fun MediaLoadingCover(
 /** The reference is Miuix's moving arc and gray track; unmount it when its owner cannot animate. */
 @Composable
 internal fun MediaLoadingIndicator(active: Boolean, description: String, modifier: Modifier = Modifier) {
-    if (!active || !LocalWindowInfo.current.isWindowFocused) return
+    if (!active || !windowActivityAllowsAnimation() || !LocalWindowInfo.current.isWindowFocused) return
     CircularProgressIndicator(
         progress = null,
         size = 30.dp,

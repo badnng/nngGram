@@ -1,17 +1,21 @@
 package com.badnng.moe
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -50,11 +54,13 @@ class SettingsFontUiTest {
     fun narrowLowLightAndDarkPagesCanScrollToTheActualSaveAndCancelActions() {
         for (dark in listOf(false, true)) {
             val fixture = Fixture()
-            fixture.scene(320, 240, dark).use { scene ->
+            fixture.scene(320, 240, dark, workspaceList = true).use { scene ->
                 scene.click("字体家族")
-                scene.reveal("系统默认", 320f, 240f)
+                assertNotNull(fixture.session.editor, "The actual family button must open the font editor.")
+                scene.reveal("系统默认")
                 scene.click("系统默认")
-                scene.reveal("保存字体", 320f, 240f)
+                assertEquals(SettingsChatFont(SettingsChatFontMode.SYSTEM_DEFAULT), fixture.session.editor!!.draft)
+                scene.reveal("保存字体")
                 scene.click("保存字体")
                 assertEquals(SettingsChatFont(SettingsChatFontMode.SYSTEM_DEFAULT), fixture.preferences.chatFont)
                 assertNull(fixture.session.editor)
@@ -135,18 +141,23 @@ class SettingsFontUiTest {
                 else -> SettingsFontLoad(font, SettingsFontLoadStatus.READY, FontFamily.Serif)
             }
         }
-        fun scene(width: Int = 600, height: Int = 1000, dark: Boolean = true) = ComposePixelScene(width, height) {
+        fun scene(width: Int = 600, height: Int = 1000, dark: Boolean = true, workspaceList: Boolean = false) = ComposePixelScene(width, height) {
             val controller = rememberSettingsThemeController(if (dark) ColorSchemeMode.Dark else ColorSchemeMode.Light, SettingsAccentColor.GREEN)
             MiuixTheme(controller = controller) {
                 CompositionLocalProvider(LocalSettingsFontService provides service) {
                     SettingsFontHost(preferences, service = service) {
-                        Column(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)
-                            .verticalScroll(rememberScrollState()).padding(10.dp)) {
+                        val content: @Composable () -> Unit = {
                             if (mounted) SettingsFontControl(preferences, onSave = { font ->
                                 writes += font
                                 if (allowSave) preferences = preferences.copy(chatFont = font)
                                 allowSave
                             }, enabled = enabled, session = session)
+                        }
+                        Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                            if (workspaceList) {
+                                val list = rememberLazyListState()
+                                CompositionLocalProvider(LocalSettingsListViewport provides SettingsListViewport(list) {}, content = content)
+                            } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp)) { content() }
                         }
                     }
                 }
@@ -169,13 +180,29 @@ class SettingsFontUiTest {
         settledFrame()
     }
 
-    private fun ComposePixelScene.reveal(label: String, width: Float, height: Float) {
-        repeat(18) {
-            settledFrame()
-            val bounds = texts(label).firstOrNull()
-            if (bounds != null && bounds.top >= 0f && bounds.bottom <= height && bounds.height > 0f) return
-            // Small wheel steps keep a short viewport from jumping past the target.
-            scrollAt(width - 4f, height / 2f, deltaY = 1f)
+    private fun ComposePixelScene.reveal(label: String) {
+        var direction = 1f
+        repeat(36) {
+            settledFrame(6, 64)
+            val ranges = mutableListOf<ScrollAxisRange>()
+            val viewports = semanticsBounds { config ->
+                config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.let { ranges += it; true } ?: false
+            }
+            val (range, viewport) = assertNotNull(ranges.zip(viewports).maxByOrNull { it.second.height },
+                "The actual font settings list must provide a scroll viewport.")
+            if (texts(label).any { it.left >= viewport.left && it.top >= viewport.top &&
+                    it.right <= viewport.right && it.bottom <= viewport.bottom && it.height >= 12f }) return
+            val offset = range.value()
+            if (offset >= range.maxValue()) direction = -1f
+            if (offset <= 0f) direction = 1f
+            // Use the list body rather than the scrollbar or the nested font-family list.
+            val x = viewport.center.x
+            val inner = viewports.filter { it != viewport }
+            val y = listOf(viewport.top + 8f, viewport.bottom - 8f, viewport.center.y).first { candidate ->
+                inner.none { candidate in it.top..it.bottom }
+            }
+            moveTo(x, y)
+            scrollAt(x, y, deltaY = direction)
         }
         error("$label must be reachable in the narrow settings viewport")
     }

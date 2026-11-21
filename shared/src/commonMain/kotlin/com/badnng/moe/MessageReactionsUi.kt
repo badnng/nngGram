@@ -599,11 +599,13 @@ internal fun ReactionArtwork(key: ReactionKey, snapshot: ChatSnapshot, features:
     val animation = visual?.selectAnimation
     val animatedFile = animation?.file?.let { snapshot.mediaFiles[it.id] ?: it }
     val animationPath = animatedFile?.localPath?.takeIf { animatedFile.downloaded }
+    val visible = { !hidden && hiddenWhile?.invoke() != true }
     Box(modifier.clearAndSetSemantics {}.graphicsLayer {
-        alpha = if (hidden || hiddenWhile?.invoke() == true) 0f else 1f
+        alpha = if (visible()) 1f else 0f
     }, contentAlignment = Alignment.Center) {
         ReactionMediaPreview(stillPath, visual?.staticIcon?.format, animationPath, animation?.format,
             animate = animate, modifier = Modifier.fillMaxSize().padding(if (fontSize <= 16) 0.dp else 2.dp),
+            drawVisible = visible,
             placeholder = { ReactionFallbackGlyph(key, fontSize, foreground) })
     }
 }

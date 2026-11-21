@@ -203,7 +203,7 @@ internal fun ComposerActionIcon(icon: ImageVector, label: String, enabled: Boole
     color: Color = Color.Unspecified, modifier: Modifier = Modifier) {
     val interactions = remember { MutableInteractionSource() }
     val colors = MiuixTheme.colorScheme
-    Box(modifier.size(32.dp).clip(CircleShape).semantics {
+    Box(modifier.size(32.dp).clip(CircleShape).chatHandCursor(enabled).semantics {
         contentDescription = label
         role = Role.Button
         if (!enabled) disabled()
@@ -218,8 +218,8 @@ internal fun ComposerActionIcon(icon: ImageVector, label: String, enabled: Boole
 private fun ComposerMenuItem(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 40.dp).chatSquircleSurface(Color.Transparent, 15.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 40.dp).chatMenuSurface(enabled)
+            .chatMenuClickable(onClick, enabled, Role.Button).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

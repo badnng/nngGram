@@ -1,10 +1,8 @@
 package com.badnng.moe
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +42,15 @@ internal class PrivacyCommonUiState {
 internal fun PrivacyCommonContent(parent: SettingsToken, snapshot: PrivacyCommonSnapshot, actions: PrivacyCommonActions,
     state: PrivacyCommonUiState, enabled: Boolean,
 ) {
+    val content = rememberPrivacyCommonRows(parent, snapshot, actions, state, enabled)
+    SettingsPageRows(content.rows)
+    content.overlay()
+}
+
+@Composable
+internal fun rememberPrivacyCommonRows(parent: SettingsToken, snapshot: PrivacyCommonSnapshot, actions: PrivacyCommonActions,
+    state: PrivacyCommonUiState, enabled: Boolean,
+): SettingsPrivacyRows {
     val pageActive = LocalSettingsPageActive.current
     val latestActions by rememberUpdatedState(actions)
     val latestToken by rememberUpdatedState(snapshot.token)
@@ -76,83 +83,94 @@ internal fun PrivacyCommonContent(parent: SettingsToken, snapshot: PrivacyCommon
             } else if (snapshot.failedRevision > state.submittedAfter) state.submittedDays = null
         }
     }
-    if (snapshot.loading && current) SettingsNote("正在读取更多隐私设置……")
-    if (snapshot.busy && current) SettingsNote("正在保存隐私设置……")
-    snapshot.errors.takeIf { current }?.forEach { (field, error) ->
-        SettingsNote("${field.commonLabel()}：${settingsErrorText(error)}", error = true)
-    }
-    if (current && snapshot.refreshRequired.isNotEmpty()) SettingsNote("部分设置显示上次读取的值，请先刷新再修改。未提交的草稿仍保留。", error = true)
-    if (current && snapshot.acceptedRevision > 0 && !snapshot.loading && !snapshot.busy) {
-        SettingsNote(if (snapshot.refreshRequired.isEmpty()) "隐私设置已保存。" else "设置已被接受，但最新值读取失败，请刷新。")
-    }
-    SettingsGroup("常用联系人") {
-        val value = data.topPeersEnabled
-        if (value == null) SettingsRow("建议常用联系人", "尚未读取")
-        else SettingsToggle("建议常用联系人", value, canEdit && PrivacyCommonField.TOP_PEERS in snapshot.loaded &&
-            PrivacyCommonField.TOP_PEERS !in snapshot.refreshRequired) { desired ->
-            actions.setTopPeers(snapshot.token, value, desired)
-        }
-        SettingsNote("在搜索中建议经常联系的人。关闭会清除常用联系人排名，不会删除你的联系人或最近搜索。设置由 Telegram 同步。")
-    }
-    SettingsGroup("来自陌生人的新聊天") {
-        val value = data.archive
-        if (value == null) SettingsRow("归档并静音", "尚未读取")
-        else SettingsToggle("归档并静音", value.archiveAndMuteNewChats,
-            canEdit && PrivacyCommonField.ARCHIVE in snapshot.loaded && PrivacyCommonField.ARCHIVE !in snapshot.refreshRequired &&
-                (value.archiveAndMuteNewChats || data.archiveCapability == PrivacyArchiveCapability.ALLOWED)) { desired ->
-            actions.setArchive(snapshot.token, value, value.copy(archiveAndMuteNewChats = desired))
-        }
-        SettingsNote(when (data.archiveCapability) {
-            PrivacyArchiveCapability.ALLOWED -> "新的陌生人聊天会由 Telegram 自动归档并静音，已有聊天不变。"
-            PrivacyArchiveCapability.DENIED -> "此账号当前无法开启这项功能。已开启时仍可关闭。"
-            PrivacyArchiveCapability.UNKNOWN -> "正在等待 Telegram 确认此账号是否可以开启。已开启时仍可关闭。"
-        })
-    }
-    SettingsGroup("自动删除账号") {
-        SettingsRow("若离线时间超过", data.accountTtlDays?.let { "$it 天" } ?: "尚未读取",
-            summary = "达到此离线时长后，Telegram 会删除你的账号及云端消息和联系人。", enabled = ttlEditable) {
-            state.ttlExpected = data.accountTtlDays
-            state.ttlDays = data.accountTtlDays ?: return@SettingsRow
-            state.choosingTtl = true
-        }
-        if (state.choosingTtl) Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            (listOf(30, 90, 180, 365, 548, 720) + state.ttlDays + listOfNotNull(state.ttlExpected)).distinct().sorted().forEach { days ->
-                SettingsAccountChoice("$days 天", state.ttlDays == days, ttlEditable) { state.ttlDays = days }
-            }
-            if (state.ttlExpected != data.accountTtlDays) SettingsNote("账号删除期限已变化，草稿仍保留。请取消后重新选择。", error = true)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ChatButton("取消", Modifier.weight(1f), onClick = { state.choosingTtl = false })
-                ChatButton("保存", Modifier.weight(1f), enabled = ttlEditable && state.ttlExpected == data.accountTtlDays &&
-                    state.ttlDays != data.accountTtlDays, primary = true) {
-                    val source = state.ttlExpected ?: return@ChatButton
-                    state.confirmingTtl = source to state.ttlDays
-                }
-            }
-        }
-    }
-    SettingsAction("刷新更多隐私设置", pageActive && current && !snapshot.loading && !snapshot.busy) { actions.refresh(snapshot.token) }
     val frozen = state.confirmingTtl
-    SecurityConfirmation(show = pageActive && current && frozen != null, title = "更改自动删除规则？", maxWidth = 440.dp,
-        onDismissRequest = { state.confirmingTtl = null }) {
-        SecurityDialogBody {
-            SettingsNote("持续离线 ${frozen?.second ?: 0} 天后，Telegram 将自动删除你的账号及云端消息和联系人。")
-            if (frozen?.first != data.accountTtlDays) SettingsNote("账号删除期限已变化，请取消后重新选择。", error = true)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ChatButton("取消", Modifier.weight(1f), onClick = { state.confirmingTtl = null })
-                ChatButton("确认", Modifier.weight(1f), enabled = ttlEditable && frozen?.first == data.accountTtlDays, primary = true) {
-                    val chosen = frozen ?: return@ChatButton
-                    val actual = latestSnapshot
-                    if (!currentPage || actual.token != snapshot.token || actual.loading || actual.busy ||
-                        PrivacyCommonField.ACCOUNT_TTL in actual.refreshRequired || actual.data.accountTtlDays != chosen.first) return@ChatButton
-                    state.submittedOwner = snapshot.token
-                    state.submittedAfter = maxOf(snapshot.acceptedRevision, snapshot.failedRevision)
-                    state.submittedDays = chosen.second
-                    state.confirmingTtl = null
-                    actions.setAccountTtl(snapshot.token, chosen.first, chosen.second)
+    val overlay: @Composable () -> Unit = {
+        SecurityConfirmation(show = pageActive && current && frozen != null, title = "更改自动删除规则？", maxWidth = 440.dp,
+            onDismissRequest = { state.confirmingTtl = null }) {
+            SecurityDialogBody {
+                SettingsNote("持续离线 ${frozen?.second ?: 0} 天后，Telegram 将自动删除你的账号及云端消息和联系人。")
+                if (frozen?.first != data.accountTtlDays) SettingsNote("账号删除期限已变化，请取消后重新选择。", error = true)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ChatButton("取消", Modifier.weight(1f), onClick = { state.confirmingTtl = null })
+                    ChatButton("确认", Modifier.weight(1f), enabled = ttlEditable && frozen?.first == data.accountTtlDays, primary = true) {
+                        val chosen = frozen ?: return@ChatButton
+                        val actual = latestSnapshot
+                        if (!currentPage || actual.token != snapshot.token || actual.loading || actual.busy ||
+                            PrivacyCommonField.ACCOUNT_TTL in actual.refreshRequired || actual.data.accountTtlDays != chosen.first) return@ChatButton
+                        state.submittedOwner = snapshot.token
+                        state.submittedAfter = maxOf(snapshot.acceptedRevision, snapshot.failedRevision)
+                        state.submittedDays = chosen.second
+                        state.confirmingTtl = null
+                        actions.setAccountTtl(snapshot.token, chosen.first, chosen.second)
+                    }
                 }
             }
         }
     }
+    val rows: SettingsRows.() -> Unit = {
+        if (snapshot.loading && current) item("privacy-common:loading") { SettingsNote("正在读取更多隐私设置……") }
+        if (snapshot.busy && current) item("privacy-common:busy") { SettingsNote("正在保存隐私设置……") }
+        snapshot.errors.takeIf { current }?.forEach { (field, error) ->
+            item("privacy-common:error:${field.name}") { SettingsNote("${field.commonLabel()}：${settingsErrorText(error)}", error = true) }
+        }
+        if (current && snapshot.refreshRequired.isNotEmpty()) item("privacy-common:stale") {
+            SettingsNote("部分设置显示上次读取的值，请先刷新再修改。未提交的草稿仍保留。", error = true)
+        }
+        if (current && snapshot.acceptedRevision > 0 && !snapshot.loading && !snapshot.busy) item("privacy-common:saved") {
+            SettingsNote(if (snapshot.refreshRequired.isEmpty()) "隐私设置已保存。" else "设置已被接受，但最新值读取失败，请刷新。")
+        }
+        val topPeers = data.topPeersEnabled
+        group("privacy-top-peers", "常用联系人", listOf(
+            if (topPeers == null) settingsListRow("toggle", "建议常用联系人", "尚未读取")
+            else settingsListToggle("toggle", "建议常用联系人", topPeers, canEdit && PrivacyCommonField.TOP_PEERS in snapshot.loaded &&
+                PrivacyCommonField.TOP_PEERS !in snapshot.refreshRequired) { desired -> actions.setTopPeers(snapshot.token, topPeers, desired) },
+            settingsPrivacyNote("description", "在搜索中建议经常联系的人。关闭会清除常用联系人排名，不会删除你的联系人或最近搜索。设置由 Telegram 同步。"),
+        ))
+        val archive = data.archive
+        group("privacy-archive", "来自陌生人的新聊天", listOf(
+            if (archive == null) settingsListRow("toggle", "归档并静音", "尚未读取")
+            else settingsListToggle("toggle", "归档并静音", archive.archiveAndMuteNewChats,
+                canEdit && PrivacyCommonField.ARCHIVE in snapshot.loaded && PrivacyCommonField.ARCHIVE !in snapshot.refreshRequired &&
+                    (archive.archiveAndMuteNewChats || data.archiveCapability == PrivacyArchiveCapability.ALLOWED)) { desired ->
+                actions.setArchive(snapshot.token, archive, archive.copy(archiveAndMuteNewChats = desired))
+            },
+            settingsPrivacyNote("description", when (data.archiveCapability) {
+                PrivacyArchiveCapability.ALLOWED -> "新的陌生人聊天会由 Telegram 自动归档并静音，已有聊天不变。"
+                PrivacyArchiveCapability.DENIED -> "此账号当前无法开启这项功能。已开启时仍可关闭。"
+                PrivacyArchiveCapability.UNKNOWN -> "正在等待 Telegram 确认此账号是否可以开启。已开启时仍可关闭。"
+            }),
+        ))
+        group("privacy-account-ttl", "自动删除账号", buildList {
+            add(settingsListRow("open", "若离线时间超过", data.accountTtlDays?.let { "$it 天" } ?: "尚未读取",
+                summary = "达到此离线时长后，Telegram 会删除你的账号及云端消息和联系人。", enabled = ttlEditable) {
+                val days = data.accountTtlDays ?: return@settingsListRow
+                state.ttlExpected = days
+                state.ttlDays = days
+                state.choosingTtl = true
+            })
+            if (state.choosingTtl) {
+                (listOf(30, 90, 180, 365, 548, 720) + state.ttlDays + listOfNotNull(state.ttlExpected)).distinct().sorted().forEach { days ->
+                    add(settingsPrivacyChoice("days:$days", "$days 天", state.ttlDays == days, ttlEditable) { state.ttlDays = days })
+                }
+                if (state.ttlExpected != data.accountTtlDays)
+                    add(settingsPrivacyNote("stale", "账号删除期限已变化，草稿仍保留。请取消后重新选择。", error = true))
+                add(SettingsListRow("actions") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ChatButton("取消", Modifier.weight(1f), onClick = { state.choosingTtl = false })
+                        ChatButton("保存", Modifier.weight(1f), enabled = ttlEditable && state.ttlExpected == data.accountTtlDays &&
+                            state.ttlDays != data.accountTtlDays, primary = true) {
+                            val source = state.ttlExpected ?: return@ChatButton
+                            state.confirmingTtl = source to state.ttlDays
+                        }
+                    }
+                })
+            }
+        })
+        item("privacy-common:refresh") {
+            SettingsAction("刷新更多隐私设置", pageActive && current && !snapshot.loading && !snapshot.busy) { actions.refresh(snapshot.token) }
+        }
+    }
+    return SettingsPrivacyRows(rows, overlay)
 }
 
 private fun PrivacyCommonField.commonLabel() = when (this) {

@@ -66,7 +66,7 @@ class SettingsLocalDeviceNameAppUiTest {
                 }
             }.use { scene ->
                 scene.settledFrame(); scene.clickDescription("打开账号菜单")
-                scene.clickText("设置"); scene.clickText("聊天设置")
+                scene.click(scene.buttonBounds("设置")); scene.settledFrame(); scene.clickText("聊天设置")
                 scene.clickText("按 Ctrl+Enter 键发送消息")
                 assertEquals(SettingsSendKey.CTRL_ENTER, readSettingsPreferences(path).sendKey)
                 scene.clickText("按 Enter 键发送消息")

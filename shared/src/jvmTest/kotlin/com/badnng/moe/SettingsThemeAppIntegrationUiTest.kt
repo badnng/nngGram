@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -104,7 +105,8 @@ class SettingsThemeAppIntegrationUiTest {
     }
 
     @Test fun actualAppMiuixWallpaperMenuAndWindowObserverConsumeOneEffectiveBrightness() {
-        val f = Fixture(1040, 700, 1f, false)
+        // Keep this fixture single-column with its persisted 125% interface scale.
+        val f = Fixture(930, 700, 1f, false)
         try {
             f.scene().use { scene ->
                 scene.settledFrame()
@@ -117,11 +119,11 @@ class SettingsThemeAppIntegrationUiTest {
                 assertEquals(true, f.consumers["wallpaper"])
                 f.onUi { f.source.value = null }; scene.settledFrame()
                 scene.ensureAccountMenuTrigger(f)
-                scene.clickDescription("打开账号菜单", f)
-                scene.clickText("夜间模式", f, Region.MENU)
+                scene.clickAccountButton("打开账号菜单", f)
+                scene.clickText("夜间模式", f, Region.MENU, Role.Switch)
                 // The single-column list owns the menu, so re-enter the real selected
                 // chat before asserting its actual wallpaper consumer again.
-                scene.clickDescription("关闭账号菜单", f)
+                scene.clickAccountButton("关闭账号菜单", f)
                 scene.returnToSelectedChat(f)
                 assertEquals(700L, f.runtime?.chats?.selected?.id)
                 scene.settledFrame()
@@ -173,8 +175,8 @@ class SettingsThemeAppIntegrationUiTest {
             f.scene().use { scene ->
                 scene.settledFrame()
                 scene.openChatSettings(f)
-                val advanced = scene.captureTextClick("高级设置")
-                val chat = scene.captureTextClick("聊天设置")
+                val advanced = scene.captureTextClick("高级设置", Role.Tab)
+                val chat = scene.captureTextClick("聊天设置", Role.Tab)
                 scene.clickText("深色", f, Region.DETAIL)
                 val stale = f.captureDialogConfirm()
                 f.onUi { advanced(); chat(); stale() }
@@ -188,7 +190,9 @@ class SettingsThemeAppIntegrationUiTest {
                 assertEquals(1, f.store.attempts.size)
                 assertFalse(Files.exists(f.store.path))
                 assertEquals(false, f.observed.last())
-                assertTrue(scene.hasText("设置未能保存到本机，请重试。"))
+                val error = "设置未能保存到本机，请重试。"
+                scene.revealControl(error, f, Region.DETAIL) { scene.textBounds(error).firstOrNull() }
+                assertTrue(scene.hasText(error))
                 f.onUi { f.store.allow = true }
                 scene.clickText("深色", f, Region.DETAIL)
                 scene.clickText("关闭并切换", f, Region.ALL)
@@ -205,7 +209,7 @@ class SettingsThemeAppIntegrationUiTest {
         try {
             f.scene().use { scene ->
                 scene.settledFrame()
-                scene.openChatSettings(f)
+                scene.openChatSettings(f, fromFooter = true)
                 scene.clickText("深色", f, Region.DETAIL)
                 val original = f.captureDialog()
                 val stale = original.confirm
@@ -230,15 +234,15 @@ class SettingsThemeAppIntegrationUiTest {
             f.scene().use { scene ->
                 scene.settledFrame()
                 scene.ensureAccountMenuTrigger(f)
-                val toggleMenu = scene.captureDescriptionClick("打开账号菜单")
-                scene.clickDescription("打开账号菜单", f)
-                scene.clickText("夜间模式", f, Region.MENU)
+                val toggleMenu = scene.captureAccountButton("打开账号菜单")
+                scene.clickAccountButton("打开账号菜单", f)
+                scene.clickText("夜间模式", f, Region.MENU, Role.Switch)
                 val stale = f.captureDialogConfirm()
                 f.onUi { toggleMenu(); toggleMenu(); stale() }
                 scene.settledFrame()
                 assertTrue(f.store.attempts.isEmpty(), "A close/reopen invalidates the prior menu confirmation")
                 assertEquals(false, f.observed.last())
-                scene.clickText("夜间模式", f, Region.MENU)
+                scene.clickText("夜间模式", f, Region.MENU, Role.Switch)
                 scene.clickText("关闭并切换", f, Region.ALL)
                 scene.settledFrame()
                 assertEquals(true, f.observed.last())
@@ -269,7 +273,7 @@ class SettingsThemeAppIntegrationUiTest {
                 scene.settledFrame()
                 scene.openChatSettings(f)
                 scene.clickText("蓝色", f, Region.DETAIL)
-                val changeAccent = scene.captureTextClick("紫色")
+                val changeAccent = scene.captureTextClick("紫色", Role.RadioButton)
                 val writes = f.store.attempts.size
                 scene.clickText("深色", f, Region.DETAIL)
                 val pending = f.captureDialog().pending
@@ -389,18 +393,21 @@ class SettingsThemeAppIntegrationUiTest {
     }
 
     private enum class Region { MENU, CATEGORY, DETAIL, ALL }
-    private fun ComposePixelScene.openChatSettings(f: Fixture) {
+    private fun ComposePixelScene.openChatSettings(f: Fixture, fromFooter: Boolean = false) {
         ensureAccountMenuTrigger(f)
-        clickDescription("打开账号菜单", f)
-        clickText("设置", f, Region.MENU)
-        clickText("聊天设置", f, Region.CATEGORY)
+        if (fromFooter) clickText("设置", f, Region.ALL, Role.Tab)
+        else {
+            clickAccountButton("打开账号菜单", f)
+            clickText("设置", f, Region.MENU, Role.Button)
+        }
+        clickText("聊天设置", f, Region.CATEGORY, Role.Tab)
     }
 
     /** Use the actual navigation and wait until the list's input tree is interactive. */
     private fun ComposePixelScene.ensureAccountMenuTrigger(f: Fixture) {
         var requestedBack = false
         repeat(80) {
-            if (actionableDescription("打开账号菜单", f) != null) return
+            if (actionableDescription("打开账号菜单", f, Role.Button) != null) return
             if (!requestedBack) actionableDescription("返回聊天列表", f)?.let { back ->
                 click(back)
                 requestedBack = true
@@ -411,20 +418,21 @@ class SettingsThemeAppIntegrationUiTest {
         error("Neither an interactive account trigger nor a completed return to the chat list appeared")
     }
 
-    private fun ComposePixelScene.actionableDescription(label: String, f: Fixture): Rect? {
+    private fun ComposePixelScene.actionableDescription(label: String, f: Fixture, role: Role? = null): Rect? {
         val width = f.width * f.density
         val height = f.height * f.density
         return semanticsBounds { config ->
             label in config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() &&
                 config.getOrNull(SemanticsActions.OnClick)?.action != null &&
+                (role == null || config.getOrNull(SemanticsProperties.Role) == role) &&
                 config.getOrNull(SemanticsProperties.Disabled) == null
         }.firstOrNull { rect -> rect.width >= 8f && rect.height >= 8f &&
             rect.center.x in 1f..(width - 1f) && rect.center.y in 1f..(height - 1f) }
     }
 
-    private fun ComposePixelScene.awaitActionableDescription(label: String, f: Fixture): Rect {
+    private fun ComposePixelScene.awaitAccountButton(label: String, f: Fixture): Rect {
         repeat(80) {
-            actionableDescription(label, f)?.let { return it }
+            actionableDescription(label, f, Role.Button)?.let { return it }
             settledFrame(1, 16)
         }
         error("Actual App action was not attached and interactive: $label")
@@ -434,18 +442,19 @@ class SettingsThemeAppIntegrationUiTest {
         repeat(80) {
             val pane = semanticsBounds { it.getOrNull(SemanticsProperties.PaneTitle) == "账号菜单" }
                 .any { it.width > 0f && it.height > 0f }
-            if (pane && actionableDescription("关闭账号菜单", f) != null) return
+            if (pane && actionableDescription("关闭账号菜单", f, Role.Button) != null) return
             settledFrame(1, 16)
         }
         error("The actual account menu did not become interactive")
     }
 
-    private fun ComposePixelScene.actionableText(label: String, f: Fixture): Rect? {
+    private fun ComposePixelScene.actionableText(label: String, f: Fixture, role: Role? = null): Rect? {
         val width = f.width * f.density
         val height = f.height * f.density
         return semanticsBounds { config ->
             config.getOrNull(SemanticsProperties.Text).orEmpty().any { value -> value.text == label } &&
                 config.getOrNull(SemanticsActions.OnClick)?.action != null &&
+                (role == null || config.getOrNull(SemanticsProperties.Role) == role) &&
                 config.getOrNull(SemanticsProperties.Disabled) == null
         }.firstOrNull { it.width >= 8f && it.height >= 8f && it.center.x in 0f..width && it.center.y in 2f..(height - 2f) }
     }
@@ -480,24 +489,28 @@ class SettingsThemeAppIntegrationUiTest {
         }.minByOrNull { (_, rect) -> rect.width * rect.height }?.first
     }
 
-    private fun ComposePixelScene.clickText(label: String, f: Fixture, region: Region) {
+    private fun ComposePixelScene.clickText(label: String, f: Fixture, region: Region, role: Role? = null) {
+        click(revealControl(label, f, region) { actionableText(label, f, role) })
+        settledFrame()
+    }
+
+    private fun ComposePixelScene.revealControl(label: String, f: Fixture, region: Region, find: () -> Rect?): Rect {
         val width = f.width * f.density
         val height = f.height * f.density
-        val x = when (region) {
-            Region.MENU -> (120f * f.density).coerceAtMost(width * .5f)
-            Region.CATEGORY -> width * .22f
-            Region.DETAIL -> width * .75f
-            Region.ALL -> width * .5f
+        val pointer = when (region) {
+            Region.MENU -> semanticsBounds { it.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null }
+                .last { it.width > 0f && it.height > 0f }.center
+            Region.CATEGORY -> Offset(width * .22f, height * .6f)
+            Region.DETAIL -> Offset(width * .75f, height * .6f)
+            Region.ALL -> Offset(width * .5f, height * .6f)
         }
-        val y = height * .6f
         // A fully clipped node has no usable bounds. Search from the real scroll origin
         // and then forward, using the current range instead of assuming its direction.
         for (delta in listOf(-8f, 8f)) {
             var stalls = 0
             for (attempt in 0 until 100) {
-                val candidate = actionableText(label, f)
-                if (candidate != null) { click(candidate); settledFrame(); return }
-                val before = scrollRangeAt(x, y)
+                find()?.let { return it }
+                val before = scrollRangeAt(pointer.x, pointer.y)
                 if (before != null && (delta < 0f && before.first <= .5f ||
                         delta > 0f && before.first >= before.second - .5f)) {
                     // Layout/transition may still attach the target or update maxValue.
@@ -505,9 +518,9 @@ class SettingsThemeAppIntegrationUiTest {
                     settledFrame(1, 16)
                     continue
                 }
-                scrollAt(x, y, deltaY = delta)
+                scrollAt(pointer.x, pointer.y, deltaY = delta)
                 settledFrame(2, 32)
-                val after = scrollRangeAt(x, y)
+                val after = scrollRangeAt(pointer.x, pointer.y)
                 if (before != null && after != null && abs(after.first - before.first) < .5f) stalls++ else stalls = 0
                 if (stalls >= 3) break
             }
@@ -515,26 +528,28 @@ class SettingsThemeAppIntegrationUiTest {
         error("Could not reveal actual App control $label in $region")
     }
 
-    private fun ComposePixelScene.clickDescription(label: String, f: Fixture) {
-        click(awaitActionableDescription(label, f))
+    private fun ComposePixelScene.clickAccountButton(label: String, f: Fixture) {
+        click(awaitAccountButton(label, f))
         settledFrame(1, 16)
         if (label == "打开账号菜单") awaitAccountMenu(f)
     }
 
-    private fun ComposePixelScene.captureTextClick(label: String): () -> Boolean {
+    private fun ComposePixelScene.captureTextClick(label: String, role: Role): () -> Boolean {
         var callback: (() -> Boolean)? = null
         semanticsBounds {
-            if (it.getOrNull(SemanticsProperties.Text).orEmpty().any { value -> value.text == label })
+            if (it.getOrNull(SemanticsProperties.Role) == role &&
+                it.getOrNull(SemanticsProperties.Text).orEmpty().any { value -> value.text == label })
                 it.getOrNull(SemanticsActions.OnClick)?.action?.let { callback = it }
             false
         }
         return assertNotNull(callback, "Missing actual action for $label")
     }
 
-    private fun ComposePixelScene.captureDescriptionClick(label: String): () -> Boolean {
+    private fun ComposePixelScene.captureAccountButton(label: String): () -> Boolean {
         var callback: (() -> Boolean)? = null
         semanticsBounds {
-            if (label in it.getOrNull(SemanticsProperties.ContentDescription).orEmpty())
+            if (it.getOrNull(SemanticsProperties.Role) == Role.Button &&
+                label in it.getOrNull(SemanticsProperties.ContentDescription).orEmpty())
                 it.getOrNull(SemanticsActions.OnClick)?.action?.let { callback = it }
             false
         }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -57,6 +58,7 @@ class ChatListProgressiveFalloffRenderTest {
                         MiuixTheme(colors = colors) {
                             ChatListPane(snapshot, {}, {}, {}, {}, features = ChatFeatureActions(),
                                 onSearch = { searchActions++ }, modifier = Modifier.fillMaxSize(),
+                                chrome = ChatListCardChrome(onStartChat = {}, onOpenSettings = {}),
                                 // A naturally tall, transparent folder slot exposes both parts of the
                                 // actual Pane's background, without foreground labels in the samples.
                                 folderTabs = { Spacer(Modifier.height(140.dp)) })
@@ -70,8 +72,12 @@ class ChatListProgressiveFalloffRenderTest {
                     fun searchBounds() = assertNotNull(scene.semanticsBounds {
                         "搜索当前聊天列表" in it.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
                     }.singleOrNull())
-                    fun contrastAt(centerY: Float): Int {
-                        val pixels = ((30 * density).roundToInt()..(54 * density).roundToInt()).map { x ->
+                    fun firstAvatar(centerY: Float) = scene.unmergedSemanticsBounds {
+                        "聊天图片" in it.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+                    }.firstOrNull { abs(it.center.y - centerY) <= 4 * density }
+                    fun contrastAt(avatar: Rect, centerY: Float): Int {
+                        val pixels = ((avatar.left + avatar.width * 0.20f).roundToInt()..
+                            (avatar.right - avatar.width * 0.20f).roundToInt()).map { x ->
                             val pixel = frame[x, centerY.roundToInt()]
                             ((pixel ushr 16 and 255) + (pixel ushr 8 and 255) + (pixel and 255)) / 3
                         }
@@ -80,13 +86,17 @@ class ChatListProgressiveFalloffRenderTest {
                     val initialSearch = searchBounds()
                     val initialRow = firstRow()
                     val decodedDeadline = System.nanoTime() + 3_000_000_000L
-                    while (contrastAt(initialRow.center.y) < 230 && System.nanoTime() < decodedDeadline) {
+                    var decodedAvatar = firstAvatar(initialRow.center.y)
+                    while ((decodedAvatar?.let { contrastAt(it, initialRow.center.y) } ?: 0) < 230 &&
+                        System.nanoTime() < decodedDeadline) {
                         Thread.sleep(5)
                         frame = scene.settledFrame(2)
+                        decodedAvatar = firstAvatar(initialRow.center.y)
                     }
-                    val rawContrast = contrastAt(initialRow.center.y)
+                    val avatar = assertNotNull(decodedAvatar, "The actual source avatar must be laid out before sampling.")
+                    val rawContrast = contrastAt(avatar, initialRow.center.y)
                     assertTrue(rawContrast >= 230, "The stripe avatar must be decoded and clear below the feather.")
-                    assertTrue(initialRow.top / density in 221f..223f,
+                    assertTrue((initialRow.top - initialSearch.bottom) / density in 158f..160f,
                         "The background extension must not add to the naturally measured header or list inset.")
 
                     fun moveAvatarTo(targetDp: Float): Float {
@@ -100,8 +110,8 @@ class ChatListProgressiveFalloffRenderTest {
                         }
                         error("The real source avatar did not reach its falloff sample position.")
                     }
-                    val earlyContrast = contrastAt(moveAvatarTo(112f))
-                    val lateContrast = contrastAt(moveAvatarTo(195f))
+                    val earlyContrast = contrastAt(avatar, moveAvatarTo(initialSearch.bottom / density + 38f))
+                    val lateContrast = contrastAt(avatar, moveAvatarTo(initialRow.top / density - 27f))
                     assertTrue(lateContrast > earlyContrast + 20,
                         "Detail must return across the header's full height instead of being held until its last 24 dp: " +
                             "$earlyContrast -> $lateContrast at density=$density dark=$dark width=$width")

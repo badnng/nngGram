@@ -110,7 +110,8 @@ class SettingsLocalDeviceNameWorkspaceUiTest {
     }
 
     private fun ComposePixelScene.actionBounds(label: String): Rect = assertNotNull(semanticsBounds { config ->
-        config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label } &&
+        (config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == label } ||
+            label in config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()) &&
             config.getOrNull(SemanticsActions.OnClick)?.action != null
     }.firstOrNull { it.width > 0f && it.height > 0f }, label)
     private fun ComposePixelScene.click(rect: Rect) {

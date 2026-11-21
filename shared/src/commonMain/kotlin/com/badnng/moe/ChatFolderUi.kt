@@ -8,9 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -18,9 +16,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
@@ -29,15 +28,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.badnng.moe.chat.*
+import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
@@ -160,10 +160,12 @@ private fun FolderSettingsPages(
     AnimatedContent(targetState = editing, modifier = modifier, label = "folder overview and editor",
         transitionSpec = {
             val direction = if (targetState) 1 else -1
-            (slideInHorizontally(tween(240)) { direction * it / 6 } + fadeIn(tween(180))) togetherWith
-                (slideOutHorizontally(tween(240)) { -direction * it / 6 } + fadeOut(tween(150)))
+            (slideInHorizontally(folmeSpring(damping = 1f, response = .28f)) { direction * it / 6 } +
+                fadeIn(folmeSpring(damping = 1f, response = .24f))) togetherWith
+                (slideOutHorizontally(folmeSpring(damping = 1f, response = .28f)) { -direction * it / 6 } +
+                    fadeOut(folmeSpring(damping = 1f, response = .22f)))
         }) { editorPage ->
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxSize()) {
             val editorId = snapshot.folderEditorId ?: retainedEditor?.owner?.folderId
             FolderPageHeader(if (editorPage) {
                 if (editorId == 0) "新建文件夹" else "编辑文件夹"
@@ -174,6 +176,7 @@ private fun FolderSettingsPages(
                         close()
                     }
                 }) })
+            Spacer(Modifier.height(12.dp))
             if (!editorPage) CompositionLocalProvider(LocalSettingsPageActive provides (active && !editing)) {
                 FolderSettingsFollowupOverview(snapshot, features, preferences, onPreferencesChange,
                     modifier = Modifier.weight(1f), state = session.overviewScrollState)
@@ -208,9 +211,11 @@ private fun FolderPageHeader(title: String, onBack: (() -> Unit)?, enabled: Bool
 
 @Composable
 private fun FolderActionIcon(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(36.dp).clip(CircleShape)
-        .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    val colors = MiuixTheme.colorScheme
+    IconButton(onClick = onClick, enabled = enabled,
+        modifier = if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier,
+        backgroundColor = colors.secondaryContainer, minWidth = 35.dp, minHeight = 35.dp) {
+        Icon(icon, label, Modifier.size(20.dp), tint = colors.onSurfaceVariantSummary)
     }
 }
 
@@ -224,12 +229,15 @@ private fun FolderEditor(editor: FolderSettingsEditor, snapshot: ChatSnapshot, f
     val active = LocalSettingsPageActive.current
     val current = snapshot.folderEditorId == editor.owner.folderId && snapshot.folderRevision == editor.owner.revision
     val enabled = active && current && !snapshot.folderSaving && !source.isShareable
-    val knownChats = remember(snapshot.knownChats, query.text) {
-        snapshot.knownChats.filter { query.text.isBlank() || it.title.contains(query.text, ignoreCase = true) }.sortedBy { it.title }
+    val queryText = query.text
+    val sortedChats = remember(snapshot.knownChats) { snapshot.knownChats.sortedBy { it.title } }
+    val knownChats = remember(sortedChats, queryText) {
+        if (queryText.isBlank()) sortedChats else sortedChats.filter { it.title.contains(queryText, ignoreCase = true) }
     }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().scrollEndHaptic().overScrollVertical(), state = editor.listState) {
-            item {
+    Column(modifier) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().overScrollVertical(), state = editor.listState,
+            contentPadding = PaddingValues(horizontal = 12.dp)) {
+            item("folder-editor:name") {
                 TextField(name, { next ->
                     draft = if (name.composition == null && next.composition == null) draft.withNameText(next.text,
                         name.selection.start, name.selection.end, next.selection.start, next.selection.end)
@@ -238,31 +246,37 @@ private fun FolderEditor(editor: FolderSettingsEditor, snapshot: ChatSnapshot, f
                 }, label = "分类名称", enabled = enabled && source.nameEditable,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), singleLine = true)
             }
-            if (draft.nameEntities.isNotEmpty() && source.nameEditable) item {
+            if (draft.nameEntities.isNotEmpty() && source.nameEditable) item("folder-editor:emoji-animation") {
                 FolderToggle("名称表情动画", draft.animateCustomEmoji, enabled) { draft = draft.copy(animateCustomEmoji = it) }
             }
-            if (!source.nameEditable) item {
+            if (!source.nameEditable) item("folder-editor:name-format") {
                 Text("此名称包含当前编辑器不支持的原生格式。名称会原样保留；其他规则仍可编辑。", fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             }
-            if (source.isShareable) item {
+            if (source.isShareable) item("folder-editor:shared") {
                 Text("此分类由邀请链接共享。为保留其共享设置，请使用官方客户端编辑。", fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(bottom = 12.dp))
             }
-            item { Text("自动包含", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp)) }
-            item { FolderToggle("联系人", draft.includeContacts, enabled) { draft = draft.copy(includeContacts = it) } }
-            item { FolderToggle("非联系人", draft.includeNonContacts, enabled) { draft = draft.copy(includeNonContacts = it) } }
-            item { FolderToggle("机器人", draft.includeBots, enabled) { draft = draft.copy(includeBots = it) } }
-            item { FolderToggle("群组", draft.includeGroups, enabled) { draft = draft.copy(includeGroups = it) } }
-            item { FolderToggle("频道", draft.includeChannels, enabled) { draft = draft.copy(includeChannels = it) } }
-            item { Text("自动排除", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 8.dp)) }
-            item { FolderToggle("已静音", draft.excludeMuted, enabled) { draft = draft.copy(excludeMuted = it) } }
-            item { FolderToggle("已读聊天", draft.excludeRead, enabled) { draft = draft.copy(excludeRead = it) } }
-            item { FolderToggle("已归档", draft.excludeArchived, enabled) { draft = draft.copy(excludeArchived = it) } }
-            item {
+            settingsGroupItems("folder-editor:include", "自动包含", listOf(
+                SettingsListRow("contacts", enabled) { FolderToggle("联系人", draft.includeContacts, enabled) { draft = draft.copy(includeContacts = it) } },
+                SettingsListRow("non-contacts", enabled) { FolderToggle("非联系人", draft.includeNonContacts, enabled) { draft = draft.copy(includeNonContacts = it) } },
+                SettingsListRow("bots", enabled) { FolderToggle("机器人", draft.includeBots, enabled) { draft = draft.copy(includeBots = it) } },
+                SettingsListRow("groups", enabled) { FolderToggle("群组", draft.includeGroups, enabled) { draft = draft.copy(includeGroups = it) } },
+                SettingsListRow("channels", enabled) { FolderToggle("频道", draft.includeChannels, enabled) { draft = draft.copy(includeChannels = it) } },
+            ))
+            settingsGroupItems("folder-editor:exclude", "自动排除", listOf(
+                SettingsListRow("muted", enabled) { FolderToggle("已静音", draft.excludeMuted, enabled) { draft = draft.copy(excludeMuted = it) } },
+                SettingsListRow("read", enabled) { FolderToggle("已读聊天", draft.excludeRead, enabled) { draft = draft.copy(excludeRead = it) } },
+                SettingsListRow("archived", enabled) { FolderToggle("已归档", draft.excludeArchived, enabled) { draft = draft.copy(excludeArchived = it) } },
+            ))
+            item("folder-editor:chat-selection") {
                 Text("指定聊天", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 8.dp))
+            }
+            item("folder-editor:chat-selection-note") {
                 Text("点“包含”或“排除”覆盖自动规则。未加载到的聊天和原有置顶设置会保留。", fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(bottom = 8.dp))
+            }
+            item("folder-editor:chat-filter") {
                 TextField(query, { query = it }, label = "筛选已加载的聊天", enabled = active && current,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp), singleLine = true)
             }
@@ -282,17 +296,17 @@ private fun FolderEditor(editor: FolderSettingsEditor, snapshot: ChatSnapshot, f
                             includedChatIds = (draft.includedChatIds - chat.id).toPersistentList(), pinnedChatIds = (draft.pinnedChatIds - chat.id).toPersistentList()) })
                 }
             }
-            item { Spacer(Modifier.height(24.dp).navigationBarsPadding()) }
+            item("folder-editor:bottom") { Spacer(Modifier.height(24.dp)) }
         }
         snapshot.folderError?.let { FolderErrorText(it) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChatButton(if (draft == source) "未修改" else "还原", modifier = Modifier.weight(1f), enabled = enabled && draft != source,
-                onClick = { draft = source; name = TextFieldValue(source.name) })
-            ChatButton("取消", modifier = Modifier.weight(1f), enabled = active && current && !snapshot.folderSaving,
-                onClick = onCancel)
-            ChatButton(if (snapshot.folderSaving) "保存中" else "保存", modifier = Modifier.weight(1f), primary = true,
-                enabled = enabled && draft.name.isNotBlank() && (draft != source || source.id == 0),
-                onClick = {
+        Box(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, end = 12.dp)) {
+            ChatDialogButtons(if (snapshot.folderSaving) "保存中" else "保存",
+                onCancel = onCancel,
+                enabled = active && current && !snapshot.folderSaving,
+                canConfirm = enabled && draft.name.isNotBlank() && (draft != source || source.id == 0),
+                modified = enabled && draft != source,
+                onReset = { draft = source; name = TextFieldValue(source.name) },
+                onConfirm = {
                     if (enabled) {
                         session.submitted(editor.owner)
                         features.saveFolder(snapshot.token, draft)
@@ -304,9 +318,12 @@ private fun FolderEditor(editor: FolderSettingsEditor, snapshot: ChatSnapshot, f
 
 @Composable
 private fun FolderToggle(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).chatSquircleSurface(Color.Transparent, 15.dp)
-        .clickable(enabled = enabled, role = Role.Checkbox) { onChange(!checked) }
-        .padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val surface = if (LocalSettingsCardSegment.current || !enabled) Modifier else Modifier.chatSquircleSurface(Color.Transparent, 15.dp)
+    Row(Modifier.fillMaxWidth().then(surface)
+        .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
+        .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+        .padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Checkbox(if (checked) ToggleableState.On else ToggleableState.Off, onClick = null, enabled = enabled)
         Text(label, fontSize = 14.sp)
     }

@@ -4,8 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -164,6 +166,41 @@ class SettingsPrivacyExceptionsUiTest {
     }
 
     @Test
+    fun virtualizedRowsDoNotRetireTheEditorOrLoseASelection() {
+        val fixture = Fixture(page = true, lazy = true, height = 440)
+        fixture.scene().use { scene ->
+            scene.settledFrame()
+            scene.clickText("最后上线时间与在线状态", fixture)
+            scene.clickText("始终允许", fixture)
+            val pending = scene.awaitQuery(fixture)
+            fixture.reply(pending, SettingsPrivacyPeers((51L..82L).map { id ->
+                SettingsPrivacyPeer(PrivacyPeerId(id, false), "合成用户 $id", false)
+            }, false))
+            scene.settledFrame()
+            assertTrue(scene.texts("合成用户 82").isEmpty(), "Far-away native candidates must have independent lazy items.")
+            scene.clickText("合成用户 51", fixture)
+            val candidateIndex = fixture.listScroll.layoutInfo.visibleItemsInfo.single { it.key.toString().endsWith(":candidate:false:51") }.index
+            val queryCount = fixture.peerRequests.size
+            fixture.onUi { fixture.listScroll.requestScrollToItem(0) }
+            scene.settledFrame()
+            assertFalse(fixture.listScroll.layoutInfo.visibleItemsInfo.any { it.index == candidateIndex },
+                "A previously focused candidate may be retained, but the viewport has left its row.")
+            assertEquals(1, fixture.opened.size)
+            assertTrue(fixture.closed.isEmpty())
+            assertEquals(queryCount, fixture.peerRequests.size)
+            fixture.onUi { fixture.listScroll.requestScrollToItem(candidateIndex + 31) }
+            scene.settledFrame()
+            scene.clickText("保存选择", fixture)
+            assertTrue(fixture.saves.isEmpty())
+            fixture.onUi { fixture.listScroll.requestScrollToItem(0) }
+            scene.settledFrame()
+            scene.clickText("保存", fixture)
+            assertEquals(pending.editor, fixture.saves.single().editor)
+            assertEquals(listOf(11L, 51L), fixture.saves.single().draft.allowUsers)
+        }
+    }
+
+    @Test
     fun cancelledQueriesAndAnEarlierPrivacyKeyCannotReplaceTheCurrentPicker() {
         val fixture = Fixture()
         fixture.scene().use { scene ->
@@ -242,7 +279,7 @@ class SettingsPrivacyExceptionsUiTest {
             PrivacyRule(PrivacyRuleKind.ALLOW_CHAT_MEMBERS, listOf(-20)),
             PrivacyRule(PrivacyRuleKind.RESTRICT_USERS, listOf(51)),
             PrivacyRule(PrivacyRuleKind.ALLOW_CONTACTS), PrivacyRule(PrivacyRuleKind.RESTRICT_ALL))),
-        val delayOpening: Boolean = false,
+        val delayOpening: Boolean = false, val lazy: Boolean = false,
     ) {
         var key by mutableStateOf(PrivacyKey.LAST_SEEN)
         var draft by mutableStateOf(assertNotNull(PrivacyDraft.from(initialRules)))
@@ -252,6 +289,7 @@ class SettingsPrivacyExceptionsUiTest {
         var mounted by mutableStateOf(true)
         var changes = 0
         var parentCancels = 0
+        val listScroll = LazyListState()
         val opened = mutableListOf<PrivacyEditorToken>()
         val closed = mutableListOf<PrivacyEditorToken>()
         val openingRequests = mutableListOf<OpeningRequest>()
@@ -296,15 +334,16 @@ class SettingsPrivacyExceptionsUiTest {
             CompositionLocalProvider(LocalDensity provides Density(density), LocalSettingsPageActive provides active) {
                 MiuixTheme(controller = theme) {
                     if (mounted) holder.SaveableStateProvider("privacy") {
-                        Column(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)
-                            .verticalScroll(rememberScrollState()).padding(16.dp)) {
-                            if (page) SettingsPrivacyPage(settings, actions)
-                            else SettingsPrivacyDraftEditor(settings, actions, key, draft,
+                        val content: @Composable () -> Unit = {
+                            if (page) SettingsPrivacyPage(settings, actions) else SettingsPrivacyDraftEditor(settings, actions, key, draft,
                                 enabled = active && SettingsSection.PRIVACY !in settings.saving,
                                 onChange = { changes++; draft = it },
                                 onCancel = { parentCancels++; mounted = false },
                                 onSave = { actions.savePrivacyDraft(settings.token, it, draft) })
                         }
+                        if (lazy) CompositionLocalProvider(LocalSettingsListViewport provides SettingsListViewport(listScroll) {}, content = content)
+                        else Column(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)
+                            .verticalScroll(rememberScrollState()).padding(16.dp), content = { content() })
                     }
                 }
             }

@@ -43,6 +43,8 @@ internal fun readSettingsPreferences(path: Path): SettingsPreferences = try {
                     .takeIf { it.valid }
             } ?: SettingsChatFont(),
             customDeviceModel = values.getProperty("custom-device-model")?.takeIf(::validSettingsDeviceName).orEmpty(),
+            chatMode = SettingsChatMode.entries.firstOrNull { it.name == values.getProperty("chat-mode") }
+                ?: SettingsChatMode.COLORFUL,
         )
     }
 } catch (_: Exception) { SettingsPreferences() }
@@ -73,6 +75,7 @@ internal fun writeSettingsPreferencesIfCurrent(path: Path, preferences: Settings
             encodeSettingsTheme(preferences.themeStatePreferences()).forEach { (key, value) -> setProperty(key, value) }
             setProperty("send-key", preferences.sendKey.name)
             setProperty("wallpaper", preferences.wallpaper.name)
+            setProperty("chat-mode", preferences.chatMode.name)
             setProperty("sticker-loop", preferences.stickerLoop.toString())
             setProperty("interface-scale", preferences.interfaceScalePercent.toString())
             setProperty("accent-color", preferences.accentColor.name)

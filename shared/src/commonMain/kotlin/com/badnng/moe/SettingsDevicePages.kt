@@ -43,22 +43,35 @@ internal fun SettingsChatPage(preferences: SettingsPreferences, onPreferences: (
     val ctrlEnter: () -> Unit = { onPreferences(preferences.copy(sendKey = SettingsSendKey.CTRL_ENTER)) }
     val sendKeyObserver = LocalSettingsSendKeyCallbacks.current
     SideEffect { sendKeyObserver?.invoke(SettingsSendKeyCallbacks(enter, ctrlEnter)) }
-    SettingsSystemThemeControls(themeCoordinator, themeOwner, onSaveTheme)
-    SettingsFontControl(preferences, onSaveFont, enabled = LocalSettingsPageActive.current, session = fontEditor)
-    SettingsAccentColorControls(preferences, onPreferences)
-    SettingsGroup("聊天壁纸") {
-        listOf("跟随主题" to SettingsWallpaper.AUTOMATIC, "白天" to SettingsWallpaper.DAY, "夜间" to SettingsWallpaper.NIGHT).forEach { (label, wallpaper) ->
-            SettingsRow(label, if (preferences.wallpaper == wallpaper) "已选中" else null) { onPreferences(preferences.copy(wallpaper = wallpaper)) }
-        }
-    }
-    SettingsLocalWallpaperControls(themeOwner)
-    SettingsGroup("贴纸和表情符号") {
-        SettingsToggle("循环播放动态贴纸", preferences.stickerLoop) { onPreferences(preferences.copy(stickerLoop = it)) }
-    }
-    SettingsGroup("消息") {
-        SettingsRow("按 Enter 键发送消息", if (preferences.sendKey == SettingsSendKey.ENTER) "已选中" else null, onClick = enter)
-        SettingsRow("按 Ctrl+Enter 键发送消息", if (preferences.sendKey == SettingsSendKey.CTRL_ENTER) "已选中" else null, onClick = ctrlEnter)
-        SettingsRow("换行", summary = "Enter 发送时使用 Shift+Enter 换行；Ctrl+Enter 发送时可直接按 Enter 换行。")
+    val active = LocalSettingsPageActive.current
+    val localWallpaper = settingsLocalWallpaperRows(themeOwner)
+    val fontRows = settingsFontRows(preferences, onSaveFont, active, fontEditor)
+    SettingsPageRows {
+        group("theme", "主题", settingsSystemThemeRows(themeCoordinator, themeOwner, onSaveTheme, active))
+        item("chat-mode") { SettingsChatModeControls(preferences.chatMode) {
+            if (active) onPreferences(preferences.copy(chatMode = it))
+        } }
+        fontRows()
+        item("accent-color") { SettingsAccentColorControls(preferences, onPreferences) }
+        group("wallpaper", "聊天壁纸", listOf("跟随主题" to SettingsWallpaper.AUTOMATIC, "白天" to SettingsWallpaper.DAY,
+            "夜间" to SettingsWallpaper.NIGHT).map { (label, wallpaper) ->
+            settingsListRow(wallpaper.name, label, if (preferences.wallpaper == wallpaper) "已选中" else null, enabled = active) {
+                onPreferences(preferences.copy(wallpaper = wallpaper))
+            }
+        })
+        group("local-wallpaper", "本地壁纸", localWallpaper)
+        group("stickers-and-emoji", "贴纸和表情符号", listOf(
+            settingsListToggle("loop", "循环播放动态贴纸", preferences.stickerLoop, active) {
+                onPreferences(preferences.copy(stickerLoop = it))
+            },
+        ))
+        group("messages", "消息", listOf(
+            settingsListRow("enter", "按 Enter 键发送消息", if (preferences.sendKey == SettingsSendKey.ENTER) "已选中" else null,
+                enabled = active, onClick = enter),
+            settingsListRow("ctrl-enter", "按 Ctrl+Enter 键发送消息", if (preferences.sendKey == SettingsSendKey.CTRL_ENTER) "已选中" else null,
+                enabled = active, onClick = ctrlEnter),
+            settingsListRow("newline", "换行", summary = "Enter 发送时使用 Shift+Enter 换行；Ctrl+Enter 发送时可直接按 Enter 换行。"),
+        ))
     }
 }
 
@@ -69,7 +82,8 @@ internal fun SettingsAdvancedPage(snapshot: SettingsSnapshot, actions: SettingsA
     proxyChecksOwner: SettingsProxyChecksPageOwner = remember { SettingsProxyChecksPageOwner() },
     storageOwner: SettingsStoragePageOwner = remember { SettingsStoragePageOwner() },
     proxyNavigationRevision: Long = 0L,
-    automaticMediaContent: @Composable () -> Unit = {},
+    mediaRows: SettingsRows.() -> Unit = {},
+    runtimeRows: SettingsRows.() -> Unit = {},
 ) {
     val pageActive = LocalSettingsPageActive.current
     val proxyChecksToken = rememberSettingsProxyChecksToken(snapshot, actions.proxyChecks, proxyChecksOwner,
@@ -93,6 +107,13 @@ internal fun SettingsAdvancedPage(snapshot: SettingsSnapshot, actions: SettingsA
     var secret by remember(snapshot.token.generation) { mutableStateOf(TextFieldValue()) }
     var type by remember(snapshot.token.generation) { mutableStateOf(SettingsProxyType.SOCKS5) }
     var proxySaveBaseline by remember(snapshot.token.generation) { mutableStateOf<Long?>(null) }
+    fun currentProxyDraft(): SettingsProxyDraft? {
+        val host = server.text.trim()
+        val number = port.text.toIntOrNull() ?: return null
+        if (!addingProxy || host.isEmpty() || number !in 1..65535 ||
+            (type == SettingsProxyType.MTPROTO && secret.text.isBlank())) return null
+        return SettingsProxyDraft(host, number, type, username.text, password.text, secret.text)
+    }
     LaunchedEffect(snapshot.completedSaveRevision, snapshot.failedSaveRevision) {
         proxySaveBaseline?.let { baseline ->
             if ((snapshot.completedSaveRevision[SettingsSection.ADVANCED] ?: 0L) > baseline) {
@@ -106,80 +127,89 @@ internal fun SettingsAdvancedPage(snapshot: SettingsSnapshot, actions: SettingsA
             }
         }
     }
+    val storageRows = settingsStorageRows(LocalSettingsStorageSnapshot.current, LocalSettingsStorageActions.current,
+        storageOwner, proxyNavigationRevision)
+    val downloadRows = settingsDownloadRows(snapshot.token.generation, LocalDownloadAccountDataPath.current)
+    val proxyRows = remember(snapshot.proxies, proxyCheckRows) {
+        val occurrences = mutableMapOf<Int, Int>()
+        settingsProxyDisplayRows(snapshot.proxies, proxyCheckRows).map { row ->
+            val occurrence = occurrences[row.proxy.id] ?: 0
+            occurrences[row.proxy.id] = occurrence + 1
+            "${row.proxy.id}:$occurrence" to row
+        }
+    }
+    val selectableTypes = remember { SettingsProxyType.entries.filter { it != SettingsProxyType.WEB }.map { it to it.name } }
     SettingsProxySharingHost(snapshot, proxyPage, proxyChecksToken, available, ownsProxyPage) { sharing ->
-        val shortcutFocus = remember(proxyPage) { FocusRequester() }
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            SettingsGroup("数据与存储") {
-                snapshot.storage?.let { storage ->
-                    SettingsRow("本地媒体缓存", formatSettingsBytes(storage.totalSize), "近似统计 · ${storage.totalCount} 个文件")
-                } ?: SettingsRow("缓存管理", summary = "打开此分类时读取实际缓存统计。")
+        val connectionRows = buildList {
+            add(settingsListRow("direct", "不使用代理",
+                if (!loaded) "尚未读取" else if (snapshot.proxies.none { it.enabled }) "当前连接" else null,
+                enabled = available) { if (canWriteProxy()) actions.enableProxy(snapshot.token, null) })
+            proxyRows.forEach { (rowKey, row) ->
+                val current = { canWriteProxy() && snapshot.proxies.getOrNull(row.index) == row.proxy }
+                add(SettingsListRow(rowKey, available, animatePlacement = true) {
+                    SettingsProxyRow(row, connection, available, current,
+                        onEnable = { if (current()) actions.enableProxy(snapshot.token, row.proxy.id) }, share = sharing)
+                })
+                add(SettingsListRow("remove:$rowKey", available, animatePlacement = true) {
+                    SettingsAction("删除 ${row.proxy.server}:${row.proxy.port}", available, destructive = true) {
+                        if (current()) confirmRemoval = row.proxy
+                    }
+                })
             }
-            SettingsStorageControls(LocalSettingsStorageSnapshot.current, LocalSettingsStorageActions.current,
-                storageOwner, proxyNavigationRevision)
-            SettingsDownloadControls(snapshot.token.generation, LocalDownloadAccountDataPath.current)
-            automaticMediaContent()
-            Box(Modifier.fillMaxWidth().focusRequester(shortcutFocus)
-                .onPointerEvent(PointerEventType.Release, pass = PointerEventPass.Final) {
-                    if (!addingProxy && canWriteProxy()) shortcutFocus.requestFocus()
-                }.onPreviewKeyEvent { event ->
-                // The inline add form owns ordinary copy shortcuts while it is being edited.
-                if (!addingProxy && sharing.canShareList && event.key == Key.C && event.isCtrlPressed &&
-                    !event.isAltPressed && !event.isShiftPressed && !event.isMetaPressed) {
-                    if (event.type == KeyEventType.KeyUp) sharing.shareList()
-                    true
-                } else false
-            }.focusable(enabled = pageActive)) {
-                SettingsGroup("连接类型") {
-                    SettingsRow("不使用代理", if (!loaded) "尚未读取" else if (snapshot.proxies.none { it.enabled }) "当前连接" else null, enabled = available) {
-                        if (canWriteProxy()) actions.enableProxy(snapshot.token, null)
+            add(settingsListAction("share", "分享代理列表", sharing.canShareList) { sharing.shareList() })
+            add(SettingsListRow("share-note", false) {
+                Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    SettingsNote("包含所有可分享代理，包括此处未显示的代理；链接可能包含代理登录信息。")
+                }
+            })
+            add(settingsListAction("add", if (addingProxy) "取消添加" else "添加代理", available) {
+                if (canWriteProxy()) addingProxy = !addingProxy
+            })
+        }
+        SettingsPageRows {
+            group("advanced:storage", "数据与存储", listOf(snapshot.storage?.let { storage ->
+                settingsListRow("cache", "本地媒体缓存", formatSettingsBytes(storage.totalSize), "近似统计 · ${storage.totalCount} 个文件")
+            } ?: settingsListRow("cache", "缓存管理", summary = "打开此分类时读取实际缓存统计。")))
+            storageRows()
+            downloadRows()
+            mediaRows()
+            group("advanced:proxies", "连接类型", connectionRows.map { row ->
+                row.copy(content = {
+                    ProxyListShortcutTarget(pageActive, { !addingProxy && canWriteProxy() }, sharing, row.content)
+                })
+            })
+            if (addingProxy) {
+                item("advanced:proxy-type") {
+                    ChatSingleChoiceRow("代理类型", selectableTypes, type, { if (canWriteProxy()) type = it }, enabled = available)
+                }
+                item("advanced:proxy-server") { TextField(server, { server = it }, label = "服务器", modifier = Modifier.fillMaxWidth(), enabled = available, singleLine = true) }
+                item("advanced:proxy-port") { TextField(port, { port = it }, label = "端口", modifier = Modifier.fillMaxWidth(), enabled = available, singleLine = true) }
+                if (type == SettingsProxyType.MTPROTO) {
+                    item("advanced:proxy-secret") {
+                        TextField(secret, { secret = it }, label = "密钥", modifier = Modifier.fillMaxWidth(), enabled = available,
+                            visualTransformation = PasswordVisualTransformation(), singleLine = true)
                     }
-                    settingsProxyDisplayRows(snapshot.proxies, proxyCheckRows).forEach { row ->
-                        key(row.index, row.proxy.id) {
-                            SettingsProxyRow(row, connection, available, canWriteProxy,
-                                onEnable = { if (canWriteProxy() && snapshot.proxies.getOrNull(row.index) == row.proxy)
-                                    actions.enableProxy(snapshot.token, row.proxy.id) },
-                                onRemove = { if (canWriteProxy() && snapshot.proxies.getOrNull(row.index) == row.proxy)
-                                    confirmRemoval = row.proxy }, share = sharing)
-                        }
+                } else {
+                    item("advanced:proxy-username") {
+                        TextField(username, { username = it }, label = "用户名（可选）", modifier = Modifier.fillMaxWidth(), enabled = available, singleLine = true)
                     }
-                    SettingsAction("分享代理列表", sharing.canShareList) { sharing.shareList() }
-                    Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                        SettingsNote("包含所有可分享代理，包括此处未显示的代理；链接可能包含代理登录信息。")
+                    item("advanced:proxy-password") {
+                        TextField(password, { password = it }, label = "密码（可选）", modifier = Modifier.fillMaxWidth(), enabled = available,
+                            visualTransformation = PasswordVisualTransformation(), singleLine = true)
                     }
-                    SettingsAction(if (addingProxy) "取消添加" else "添加代理", available) {
-                        if (canWriteProxy()) addingProxy = !addingProxy
-                    }
-                    if (addingProxy) Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SettingsProxyType.entries.filter { it != SettingsProxyType.WEB }.forEach { choice ->
-                            SettingsRow(choice.name, if (choice == type) "已选中" else null, enabled = available) { type = choice }
-                        }
-                        TextField(server, { server = it }, label = "服务器", modifier = Modifier.fillMaxWidth(), enabled = available, singleLine = true)
-                        TextField(port, { port = it }, label = "端口", modifier = Modifier.fillMaxWidth(), enabled = available, singleLine = true)
-                        if (type == SettingsProxyType.MTPROTO) {
-                            TextField(secret, { secret = it }, label = "密钥", modifier = Modifier.fillMaxWidth(), enabled = available,
-                                visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                        } else {
-                            TextField(username, { username = it }, label = "用户名（可选）", modifier = Modifier.fillMaxWidth(), enabled = available, singleLine = true)
-                            TextField(password, { password = it }, label = "密码（可选）", modifier = Modifier.fillMaxWidth(), enabled = available,
-                                visualTransformation = PasswordVisualTransformation(), singleLine = true)
-                        }
-                        ChatButton("保存代理", enabled = available && server.text.isNotBlank() && port.text.toIntOrNull() in 1..65535 &&
-                            (type != SettingsProxyType.MTPROTO || secret.text.isNotBlank()), primary = true) {
-                            val actualPort = port.text.toIntOrNull()
-                            if (canWriteProxy() && server.text.isNotBlank() && actualPort in 1..65535 &&
-                                (type != SettingsProxyType.MTPROTO || secret.text.isNotBlank())) {
-                                proxySaveBaseline = snapshot.startedSaveRevision[SettingsSection.ADVANCED] ?: 0L
-                                actions.addProxy(snapshot.token, SettingsProxyDraft(server.text.trim(), actualPort!!, type,
-                                    username.text, password.text, secret.text))
-                            }
+                }
+                item("advanced:proxy-save") {
+                    ChatButton("保存代理", enabled = available && currentProxyDraft() != null, primary = true) {
+                        if (canWriteProxy()) currentProxyDraft()?.let { draft ->
+                            proxySaveBaseline = snapshot.startedSaveRevision[SettingsSection.ADVANCED] ?: 0L
+                            actions.addProxy(snapshot.token, draft)
                         }
                     }
                 }
             }
-            SettingsGroup("本地配置") {
-                SettingsAction("打开配置文件", onClick = onOpenConfig)
-            }
-            LocalSettingsSecurityConfirmationHost.current.Content(pageActive && confirmRemoval != null,
+            group("advanced:config", "本地配置", listOf(settingsListAction("open", "打开配置文件", onClick = onOpenConfig)))
+            runtimeRows()
+            overlay("advanced:remove-confirmation") { LocalSettingsSecurityConfirmationHost.current.Content(pageActive && confirmRemoval != null,
                 title = "删除代理", summary = null, maxWidth = DialogDefaults.MaxWidth,
                 onDismissRequest = { if (ownsProxyPage()) confirmRemoval = null }) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -193,9 +223,26 @@ internal fun SettingsAdvancedPage(snapshot: SettingsSnapshot, actions: SettingsA
                         }
                     })
                 }
-            }
+            } }
         }
     }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun ProxyListShortcutTarget(active: Boolean, ownsShortcut: () -> Boolean, sharing: SettingsProxySharingCallbacks,
+    content: @Composable () -> Unit) {
+    val focus = remember { FocusRequester() }
+    Box(Modifier.fillMaxWidth().focusRequester(focus)
+        .onPointerEvent(PointerEventType.Release, pass = PointerEventPass.Final) {
+            if (ownsShortcut()) focus.requestFocus()
+        }.onPreviewKeyEvent { event ->
+            if (ownsShortcut() && sharing.canShareList && event.key == Key.C && event.isCtrlPressed &&
+                !event.isAltPressed && !event.isShiftPressed && !event.isMetaPressed) {
+                if (event.type == KeyEventType.KeyUp) sharing.shareList()
+                true
+            } else false
+        }.focusable(enabled = active)) { content() }
 }
 
 internal fun formatSettingsBytes(bytes: Long): String = when {

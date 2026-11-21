@@ -2,7 +2,7 @@ package com.badnng.moe
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -149,8 +149,8 @@ internal fun rememberSettingsProxyChecksToken(
     }
     val noAcknowledgement = remember { MutableStateFlow<SettingsProxyChecksToken?>(null) }
     val inactive = remember { MutableStateFlow(false) }
-    val acknowledged by (lease?.acknowledged ?: noAcknowledgement).collectAsState()
-    val alive by (lease?.alive ?: inactive).collectAsState()
+    val acknowledged by (lease?.acknowledged ?: noAcknowledgement).collectAsStateWithLifecycle()
+    val alive by (lease?.alive ?: inactive).collectAsStateWithLifecycle()
     DisposableEffect(lease) {
         if (lease != null) {
             owner.install(lease)

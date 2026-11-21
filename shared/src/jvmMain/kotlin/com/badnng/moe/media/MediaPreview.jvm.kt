@@ -12,12 +12,15 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.skiaCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
+import com.badnng.moe.LocalSettingsPageActive
 import com.badnng.moe.chat.MediaFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -93,6 +96,9 @@ actual fun MediaPreview(
     // is guaranteed merely because a different native image becomes the owner.
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     val elapsed = remember(holder, playOnce, replayKey) { mutableLongStateOf(0L) }
+    val activity = LocalWindowActivity.current
+    val window = LocalWindowInfo.current
+    val pageActive = LocalSettingsPageActive.current
     val drawObserver = LocalMediaDrawObserver.current
     val currentLoadResult by rememberUpdatedState(onLoadResult)
     val currentPrepared by rememberUpdatedState(onPrepared)
@@ -115,11 +121,18 @@ actual fun MediaPreview(
     }
     val prepared = rememberPreparedMedia(loaded, viewport, contentScale, outputGate)
     LaunchedEffect(holder, prepared != null) { if (outputGate?.active() != false) currentPrepared?.invoke(prepared != null) }
-    LaunchedEffect(prepared?.media, animate, playOnce, replayKey) {
+    LaunchedEffect(prepared?.media, animate, playOnce, replayKey, activity, window, pageActive, outputGate) {
         val schedule = prepared?.media?.animationSchedule
-        if (schedule != null && animate) {
-            if (playOnce) animateMediaOnce(schedule, elapsed.longValue) { elapsed.longValue = it }
-            else animateMedia(schedule, elapsed.longValue) { elapsed.longValue = it }
+        if (schedule?.animated != true || !animate || !pageActive || outputGate?.active() == false) return@LaunchedEffect
+        val coroutine = currentCoroutineContext()
+        val unsubscribe = outputGate?.onInvalidated { coroutine.cancel() }
+        try {
+            whileMediaVisible(activity, { window.isWindowFocused }) {
+                if (playOnce) animateMediaOnce(schedule, elapsed.longValue) { elapsed.longValue = it }
+                else animateMedia(schedule, elapsed.longValue) { elapsed.longValue = it }
+            }
+        } finally {
+            unsubscribe?.invoke()
         }
     }
     Box(modifier.onSizeChanged { viewport = it }, contentAlignment = Alignment.Center) {

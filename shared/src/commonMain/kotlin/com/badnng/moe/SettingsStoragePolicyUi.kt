@@ -485,6 +485,15 @@ internal fun SettingsStoragePolicyControls(
     actions: SettingsStoragePolicyActions,
     session: SettingsStoragePolicyUiSession? = null,
 ) {
+    SettingsPageRows(settingsStoragePolicyRows(snapshot, actions, session))
+}
+
+@Composable
+internal fun settingsStoragePolicyRows(
+    snapshot: SettingsStoragePolicySnapshot,
+    actions: SettingsStoragePolicyActions,
+    session: SettingsStoragePolicyUiSession? = null,
+): SettingsRows.() -> Unit {
     val active = LocalSettingsPageActive.current
     val localSession = remember { SettingsStoragePolicyUiSession() }
     val draftSession = session ?: localSession
@@ -511,75 +520,76 @@ internal fun SettingsStoragePolicyControls(
         }
     }
 
-    SettingsGroup("缓存清理策略") {
-        SettingsAction(if (requested) "收起缓存占用上限和保留期限" else "缓存占用上限和保留期限",
-            enabled = active && !snapshot.saving && draftSession.editor(snapshot.token.generation)?.pending == null) {
-            if (active) draftSession.updateExpanded(!requested)
-        }
-    }
-    if (!requested || !active) return
-
-    if (!snapshot.opened) {
-        SettingsGroup("缓存占用上限和保留期限") {
-            if (snapshot.loading) SettingsRow("正在读取当前设置…")
-            snapshot.error?.let { SettingsNote(storagePolicyError(it), error = true) }
-            SettingsAction("重新读取设置", enabled = !snapshot.loading && !snapshot.saving) {
-                val next = settingsStoragePageLease()
-                lease?.close(); lease = next
-                actions.open(snapshot.token.generation, next::active)
-            }
-        }
-        return
-    }
-
+    val expanded = requested && active
     val editor = draftSession.editor(snapshot.token.generation)
-    if (editor == null || snapshot.loading) {
-        SettingsGroup("缓存占用上限和保留期限") {
-            SettingsRow(if (snapshot.loading) "正在读取当前清理设置…" else "尚未读取当前清理设置")
-            snapshot.error?.let { SettingsNote(storagePolicyError(it), error = true) }
-            SettingsAction("刷新当前设置", enabled = !snapshot.loading && !snapshot.saving) {
-                actions.refresh(snapshot.token)
-            }
+    val body = SettingsRows().apply {
+        if (!expanded) return@apply
+        fun note(key: String, message: String, error: Boolean = false) {
+            item("storage-policy:$key") { SettingsNote(message, error) }
         }
-        return
-    }
 
-    val displayValues = when {
-        editor.awaitingSnapshot != null -> editor.awaitingSnapshot!!
-        editor.completion?.token == snapshot.token -> editor.completion?.actual?.values ?: snapshot.values
-        else -> snapshot.values
-    }
-    val editable = editor.canEdit(snapshot, active)
-    val draft = editor.draft
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsGroup("缓存占用上限和保留期限") {
-            if (snapshot.loading) SettingsRow("正在读取当前清理设置…")
-            SettingsStoragePolicyCapacity(editor, snapshot, draftSession, active, displayValues, editable)
-            SettingsStoragePolicyRetention(editor, snapshot, draftSession, active, displayValues, editable)
+        if (!snapshot.opened) {
+            group("storage-policy:limits", "缓存占用上限和保留期限", buildList {
+                if (snapshot.loading) add(settingsListRow("loading", "正在读取当前设置…"))
+                snapshot.error?.let { error ->
+                    add(SettingsListRow("error", false) { SettingsNote(storagePolicyError(error), error = true) })
+                }
+                add(settingsListAction("reload", "重新读取设置", !snapshot.loading && !snapshot.saving) {
+                    if (latestActive && draftSession.expanded) {
+                        val next = settingsStoragePageLease()
+                        lease?.close(); lease = next
+                        actions.open(snapshot.token.generation, next::active)
+                    }
+                })
+            })
+            return@apply
         }
-        SettingsGroup("自动清理") {
+
+        if (editor == null || snapshot.loading) {
+            group("storage-policy:limits", "缓存占用上限和保留期限", buildList {
+                add(settingsListRow("loading", if (snapshot.loading) "正在读取当前清理设置…" else "尚未读取当前清理设置"))
+                snapshot.error?.let { error ->
+                    add(SettingsListRow("error", false) { SettingsNote(storagePolicyError(error), error = true) })
+                }
+                add(settingsListAction("reload", "刷新当前设置", !snapshot.loading && !snapshot.saving) {
+                    if (latestActive && draftSession.expanded) actions.refresh(snapshot.token)
+                })
+            })
+            return@apply
+        }
+
+        val displayValues = editor.awaitingSnapshot ?: editor.completion?.takeIf { it.token == snapshot.token }?.actual?.values
+            ?: snapshot.values
+        val editable = editor.canEdit(snapshot, active)
+        group("storage-policy:limits", "缓存占用上限和保留期限",
+            settingsStoragePolicyCapacityRows(editor, snapshot, draftSession, active, displayValues, editable) +
+                settingsStoragePolicyRetentionRows(editor, snapshot, draftSession, active, displayValues, editable))
+        group("storage-policy:automatic", "自动清理", buildList {
             val automatic = displayValues.automatic
             if (automatic.known) {
-                val desiredAutomatic = if (editor.hasAutomaticIntent) editor.desiredAutomatic ?: automatic.effective == true
+                val desired = if (editor.hasAutomaticIntent) editor.desiredAutomatic ?: automatic.effective == true
                     else automatic.effective == true
-                SettingsToggle("自动清理缓存", desiredAutomatic, editable) { enabled ->
+                add(settingsListToggle("enabled", "自动清理缓存", desired, editable) { enabled ->
                     draftSession.setAutomatic(editor, snapshot, active, enabled)
-                }
-                SettingsNote(if (desiredAutomatic != automatic.effective) "更改待保存" else "当前状态：${policySourceLabel(automatic.source)}")
+                })
+                add(SettingsListRow("state", false) {
+                    SettingsNote(if (desired != automatic.effective) "更改待保存" else "当前状态：${policySourceLabel(automatic.source)}")
+                })
             } else {
-                SettingsRow("自动清理缓存", "状态未知", "未读取实际值；当前未猜测开关状态。")
+                add(settingsListRow("unknown", "自动清理缓存", "状态未知", "未读取实际值；当前未猜测开关状态。"))
             }
-            SettingsNote("关闭后不会安排之后的自动清理；已经开始的一轮会继续。")
-        }
-        SettingsGroup("其他清理规则") {
+            add(SettingsListRow("hint", false) { SettingsNote("关闭后不会安排之后的自动清理；已经开始的一轮会继续。") })
+        })
+        group("storage-policy:other", "其他清理规则", listOf(SettingsListRow("summary", false) {
             SettingsNote(storagePolicyOtherRules(displayValues))
+        }))
+        editor.message?.let {
+            note("message", it, error = editor.conflict || editor.completion?.status == SettingsStoragePolicyStatus.CONFLICT ||
+                editor.completion?.status == SettingsStoragePolicyStatus.INCOMPLETE ||
+                editor.completion?.status == SettingsStoragePolicyStatus.REJECTED)
         }
-        editor.message?.let { SettingsNote(it, error = editor.conflict ||
-            editor.completion?.status == SettingsStoragePolicyStatus.CONFLICT ||
-            editor.completion?.status == SettingsStoragePolicyStatus.INCOMPLETE ||
-            editor.completion?.status == SettingsStoragePolicyStatus.REJECTED) }
         (editor.completion?.steps ?: snapshot.steps).forEach { step ->
-            SettingsNote("${policyStepLabel(step.step)}：${when {
+            note("step:${step.step}", "${policyStepLabel(step.step)}：${when {
                 step.confirmed -> "已确认"
                 step.accepted -> "正在核实"
                 step.error != null -> storagePolicyError(step.error)
@@ -587,10 +597,10 @@ internal fun SettingsStoragePolicyControls(
             }}", error = !step.confirmed)
         }
         if (!snapshot.values.known || snapshot.readErrors.isNotEmpty() || snapshot.refreshRequired || editor.refreshRequired) {
-            SettingsNote("当前部分设置未知，先刷新后才能安全编辑或保存；草稿会保留。", error = true)
+            note("unknown", "当前部分设置未知，先刷新后才能安全编辑或保存；草稿会保留。", error = true)
         }
-        snapshot.error?.let { SettingsNote(storagePolicyError(it), error = true) }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        snapshot.error?.let { note("error", storagePolicyError(it), error = true) }
+        item("storage-policy:actions") { Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ChatButton("刷新设置", enabled = active && !snapshot.loading && !snapshot.saving && editor.pending == null,
                 modifier = Modifier.weight(1f)) {
                     if (draftSession.beginRefresh(editor, snapshot, active)) actions.refresh(snapshot.token)
@@ -606,19 +616,31 @@ internal fun SettingsStoragePolicyControls(
                         draftSession.complete(result)
                     }
                 }
-        }
+        } }
+    }
+    val emitted = settingsRevealedRows(expanded, body.entries)
+    return {
+        group("storage-policy", "缓存清理策略", listOf(settingsListAction("toggle",
+            if (requested) "收起缓存占用上限和保留期限" else "缓存占用上限和保留期限",
+            enabled = active && !snapshot.saving && editor?.pending == null) {
+            if (latestActive) {
+                if (requested) latestLease?.close()
+                draftSession.updateExpanded(!requested)
+            }
+        }))
+        entries += emitted.entries
+        suppressPlacementWhile(emitted.moving)
     }
 }
 
-@Composable
-private fun SettingsStoragePolicyCapacity(
+private fun settingsStoragePolicyCapacityRows(
     editor: SettingsStoragePolicyDraftState,
     snapshot: SettingsStoragePolicySnapshot,
     session: SettingsStoragePolicyUiSession,
     active: Boolean,
     values: SettingsStoragePolicyValues,
     editable: Boolean,
-) {
+): List<SettingsListRow> {
     val number = values.sizeKiB
     val displayed = if (editor.hasSizeIntent) editor.desiredSizeKiB else number.effective
     val index = displayed?.let(::nearestStoragePolicyCapIndex) ?: 0
@@ -630,8 +652,9 @@ private fun SettingsStoragePolicyCapacity(
         else -> "${storagePolicySizeLabel(number.effective!!)} · ${policySourceLabel(number.source)}" +
             if (!exactOption && number.source == SettingsStoragePolicySource.EXPLICIT) " · 当前自定义值" else ""
     }
-    SettingsRow("缓存占用上限", text)
+    val heading = settingsListRow("capacity", "缓存占用上限", text)
     if (number.known) {
+        return listOf(heading, SettingsListRow("capacity-control", editable) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Slider(value = index.toFloat(), onValueChange = { value ->
                 if (editable && value.isFinite()) {
@@ -662,41 +685,44 @@ private fun SettingsStoragePolicyCapacity(
                 }.focusable(editable))
             SettingsNote("此容量为本账号本地缓存的合计上限，不包括保存到下载目录的副本。")
         }
-    } else {
-        SettingsNote("容量上限未能读取；先刷新后再编辑。", error = true)
+        })
     }
+    return listOf(heading, SettingsListRow("capacity-unknown", false) {
+        SettingsNote("容量上限未能读取；先刷新后再编辑。", error = true)
+    })
 }
 
-@Composable
-private fun SettingsStoragePolicyRetention(
+private fun settingsStoragePolicyRetentionRows(
     editor: SettingsStoragePolicyDraftState,
     snapshot: SettingsStoragePolicySnapshot,
     session: SettingsStoragePolicyUiSession,
     active: Boolean,
     values: SettingsStoragePolicyValues,
     editable: Boolean,
-) {
+): List<SettingsListRow> = buildList {
     val number = values.unusedSeconds
     val desired = if (editor.hasRetentionIntent) editor.desiredUnusedSeconds else number.effective
     val desiredOption = desired?.let { value -> storagePolicyRetentionOptions.firstOrNull { it.seconds == value } }
     if (number.known) {
         val currentOption = storagePolicyRetentionOptions.firstOrNull { it.seconds == number.effective }
-        SettingsRow("当前保留期限", currentOption?.label ?: storagePolicyDurationLabel(number.effective!!), policySourceLabel(number.source))
-        if (editor.hasRetentionIntent && desired != number.effective) SettingsRow("待保存期限", desiredOption?.label ?: storagePolicyDurationLabel(desired!!))
+        add(settingsListRow("retention-current", "当前保留期限", currentOption?.label ?: storagePolicyDurationLabel(number.effective!!), policySourceLabel(number.source)))
+        if (editor.hasRetentionIntent && desired != number.effective) {
+            add(settingsListRow("retention-pending", "待保存期限", desiredOption?.label ?: storagePolicyDurationLabel(desired!!)))
+        }
     } else {
-        SettingsRow("当前保留期限", "未知", "读取失败；未选择替代时长。")
+        add(settingsListRow("retention-current", "当前保留期限", "未知", "读取失败；未选择替代时长。"))
     }
     storagePolicyRetentionOptions.forEach { option ->
         val selected = desired == option.seconds
-        SettingsRow(option.label, when {
+        add(settingsListRow("retention:${option.seconds}", option.label, when {
             selected && editor.hasRetentionIntent && desired != number.effective -> "待保存"
             selected && number.known -> "当前"
             else -> null
         }, enabled = editable) {
             session.setRetention(editor, snapshot, active, option.seconds)
-        }
+        })
     }
-    SettingsNote("‘长期保留’最长约 68 年，仍有期限。")
+    add(SettingsListRow("retention-hint", false) { SettingsNote("‘长期保留’最长约 68 年，仍有期限。") })
 }
 
 private fun nearestStoragePolicyCapIndex(sizeKiB: Long): Int = storagePolicyCapOptions.indices.minBy { index ->

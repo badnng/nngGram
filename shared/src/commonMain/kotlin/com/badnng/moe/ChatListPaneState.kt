@@ -8,7 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.input.TextFieldValue
+import com.badnng.moe.chat.ChatListFilter
 import com.badnng.moe.chat.ChatListRef
 
 /** In-memory list presentation state, owned by the workspace rather than its visible pane. */
@@ -35,8 +35,16 @@ internal class ChatListPaneState(initialList: ChatListRef) {
 @Stable
 internal class ChatListPaneListState {
     val listState = LazyListState()
-    var query by mutableStateOf(TextFieldValue())
-    internal var appliedQuery: String? = null
+    var filter by mutableStateOf(ChatListFilterSelection())
+}
+
+internal data class ChatListFilterSelection(
+    val mode: ChatListFilter = ChatListFilter.ALL,
+    val query: String = "",
+) {
+    val active: Boolean get() = mode == ChatListFilter.UNREAD || query.isNotBlank()
+
+    override fun toString() = "ChatListFilterSelection(redacted)"
 }
 
 @Composable

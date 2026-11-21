@@ -22,6 +22,17 @@ internal fun SettingsContactSignupControls(
     actions: ContactSignupActions,
     active: Boolean = LocalSettingsPageActive.current,
 ) {
+    val rows = settingsContactSignupRows(accountToken, snapshot, actions, active)
+    SettingsPageRows { group("notifications:contact-signup", "联系人加入提醒", rows) }
+}
+
+@Composable
+internal fun settingsContactSignupRows(
+    accountToken: SettingsToken,
+    snapshot: ContactSignupSnapshot,
+    actions: ContactSignupActions,
+    active: Boolean = LocalSettingsPageActive.current,
+): List<SettingsListRow> {
     val pageActive = active && LocalSettingsPageActive.current
     val pageLease = remember(pageActive, accountToken) {
         ContactSignupPageLease(accountToken.generation, snapshot.token, snapshot.opened, pageActive)
@@ -50,51 +61,47 @@ internal fun SettingsContactSignupControls(
         !snapshot.readbackPending && !snapshot.refreshRequired
     val refreshEnabled = tokenMatches && snapshot.opened && !snapshot.loading && !snapshot.saving
 
-    SettingsGroup("联系人加入提醒") {
+    return buildList {
         if (value == null) {
-            SettingsRow("联系人加入 Telegram 时通知我", when {
-                snapshot.loading -> "正在读取…"
-                !tokenMatches -> "尚未读取"
-                else -> "尚未读取"
-            })
+            add(settingsListRow("enabled", "联系人加入 Telegram 时通知我", if (snapshot.loading) "正在读取…" else "尚未读取"))
         } else {
-            SettingsToggle("联系人加入 Telegram 时通知我", value.enabled, enabled = editable) { desired ->
+            add(settingsListToggle("enabled", "联系人加入 Telegram 时通知我", value.enabled, editable) { desired ->
                 val current = latestSnapshot.value
                 val expected = value
                 if (!pageLease.active() || !latestPageActive.value || !editable ||
                     current.token != snapshot.token || current.token != ownedToken || !current.opened ||
                     current.revision != snapshot.revision || current.value != expected || current.loading ||
-                    current.saving || current.readbackPending || current.refreshRequired) return@SettingsToggle
+                    current.saving || current.readbackPending || current.refreshRequired) return@settingsListToggle
                 latestActions.value.save(current.token, current.revision, expected, desired)
-            }
-            SettingsNote(when (value.source) {
+            })
+            add(notificationNoteRow("source", when (value.source) {
                 ContactSignupValueSource.DEFAULT -> "当前读取值使用 Telegram 默认通知设置。"
                 ContactSignupValueSource.EXPLICIT -> "当前读取值来自此账号的单独设置。"
-            })
+            }))
         }
 
-        if (tokenMatches && snapshot.loading) SettingsNote("正在读取联系人加入提醒…")
-        if (tokenMatches && snapshot.saving) SettingsNote("正在提交更改…")
+        if (tokenMatches && snapshot.loading) add(notificationNoteRow("loading", "正在读取联系人加入提醒…"))
+        if (tokenMatches && snapshot.saving) add(notificationNoteRow("saving", "正在提交更改…"))
         if (tokenMatches && snapshot.readbackPending) {
             val intent = when (snapshot.desiredEnabled) {
                 true -> "已提交开启联系人加入提醒"
                 false -> "已提交关闭联系人加入提醒"
                 null -> "更改已提交"
             }
-            SettingsNote("$intent，尚未读回本次设置。Telegram 可能需要一些时间在其他设备上显示更改。")
+            add(notificationNoteRow("readback", "$intent，尚未读回本次设置。Telegram 可能需要一些时间在其他设备上显示更改。"))
         }
         if (tokenMatches && snapshot.refreshRequired) {
-            SettingsNote("当前读取值尚未核实。请刷新后再更改此开关。", error = true)
+            add(notificationNoteRow("refresh-required", "当前读取值尚未核实。请刷新后再更改此开关。", error = true))
         }
-        if (tokenMatches) snapshot.error?.let { SettingsNote(settingsErrorText(it), error = true) }
+        if (tokenMatches) snapshot.error?.let { add(notificationNoteRow("error", settingsErrorText(it), error = true)) }
 
-        SettingsNote("这只影响你是否收到联系人加入 Telegram 的提醒，不会向联系人发送消息。")
-        SettingsAction("刷新联系人加入提醒", enabled = refreshEnabled) {
+        add(notificationNoteRow("info", "这只影响你是否收到联系人加入 Telegram 的提醒，不会向联系人发送消息。"))
+        add(settingsListAction("refresh", "刷新联系人加入提醒", enabled = refreshEnabled) {
             val current = latestSnapshot.value
             if (!pageLease.active() || !latestPageActive.value || current.token != ownedToken ||
-                current.token != snapshot.token || !current.opened || current.loading || current.saving) return@SettingsAction
+                current.token != snapshot.token || !current.opened || current.loading || current.saving) return@settingsListAction
             latestActions.value.refresh(current.token)
-        }
+        })
     }
 }
 

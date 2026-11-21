@@ -17,14 +17,17 @@ class SettingsPreferencesTest {
             for (theme in listOf(ColorSchemeMode.System, ColorSchemeMode.Light, ColorSchemeMode.Dark)) {
                 for (sendKey in SettingsSendKey.entries) {
                     for (wallpaper in SettingsWallpaper.entries) {
-                        val expected = SettingsPreferences(theme, sendKey, wallpaper, stickerLoop = false)
-                        assertTrue(writeSettingsPreferences(path, expected))
-                        assertEquals(expected, readSettingsPreferences(path))
+                        for (chatMode in SettingsChatMode.entries) {
+                            val expected = SettingsPreferences(theme, sendKey, wallpaper, stickerLoop = false, chatMode = chatMode)
+                            assertTrue(writeSettingsPreferences(path, expected))
+                            assertEquals(expected, readSettingsPreferences(path))
+                        }
                     }
                 }
             }
             val stored = Properties().apply { Files.newBufferedReader(path).use(::load) }
-            assertEquals(setOf("theme", "theme-follow-system", "theme-manual-brightness", "theme-family", "send-key", "wallpaper", "sticker-loop", "interface-scale", "accent-color", "font-mode"), stored.stringPropertyNames())
+            assertEquals(setOf("theme", "theme-follow-system", "theme-manual-brightness", "theme-family", "send-key",
+                "wallpaper", "chat-mode", "sticker-loop", "interface-scale", "accent-color", "font-mode"), stored.stringPropertyNames())
             assertTrue(writeSettingsPreferences(path, SettingsPreferences()))
             assertEquals(SettingsPreferences(), readSettingsPreferences(path))
             Files.list(path.parent).use { assertEquals(1L, it.count()) }
@@ -41,7 +44,7 @@ class SettingsPreferencesTest {
             Files.writeString(path, "theme=Future\nsend-key=CTRL_ENTER\nwallpaper=NIGHT\nsticker-loop=false\n")
             assertEquals(SettingsPreferences(ColorSchemeMode.System, SettingsSendKey.CTRL_ENTER,
                 SettingsWallpaper.NIGHT, false), readSettingsPreferences(path))
-            Files.writeString(path, "theme=Dark\nsend-key=Future\nwallpaper=Future\nsticker-loop=perhaps\n")
+            Files.writeString(path, "theme=Dark\nsend-key=Future\nwallpaper=Future\nsticker-loop=perhaps\nchat-mode=Future\n")
             assertEquals(SettingsPreferences(theme = ColorSchemeMode.Dark), readSettingsPreferences(path))
             Files.writeString(path, "theme=Light\nsticker-loop=FALSE\n")
             assertEquals(SettingsPreferences(theme = ColorSchemeMode.Light), readSettingsPreferences(path))

@@ -312,7 +312,8 @@ class ChatListMenuOrderRenderTest {
     }
 
     private class Fixture(val density: Float, mode: ColorSchemeMode, rowCount: Int = 6) {
-        val heightPixels = (700 * density).roundToInt()
+        // Fit every held/released row in the native ordering cases, including the card's list insets and footer.
+        val heightPixels = ((if (rowCount > 8) 700 else 900) * density).roundToInt()
         val rows = (1L..rowCount.toLong()).map { id -> ChatItem(id, "Synthetic group $id", order = 1000 - id,
             lastMessage = ChatMessage(id, id, text = "Synthetic preview $id", date = 1_700_000_000)) }
         val snapshot = mutableStateOf(ChatSnapshot(enabled = true, token = ChatToken(1, 0, null),
@@ -334,7 +335,7 @@ class ChatListMenuOrderRenderTest {
                 LocalContextMenuBackdrop provides backdrop) {
                 MiuixTheme(controller = theme) {
                     ChatListPane(snapshot.value, {}, {}, {}, {}, modifier = Modifier.fillMaxSize(),
-                        features = features, state = state)
+                        features = features, state = state, chrome = ChatListCardChrome(onStartChat = {}, onOpenSettings = {}))
                 }
             }
         }

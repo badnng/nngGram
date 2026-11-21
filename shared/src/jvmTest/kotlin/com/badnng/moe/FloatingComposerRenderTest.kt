@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -177,12 +178,12 @@ class FloatingComposerRenderTest {
                         val contrast = luminance(pixel) - luminance(body)
                         if (if (dark) contrast > 30 else contrast < -30) arrowPixels++
                     }
-                assertTrue(arrowPixels >= 10, "The arrow must remain visible, rather than only the blue unread badge.")
+                assertTrue(arrowPixels >= 10, "The arrow must remain visible independently of the unread badge.")
                 var badgePixels = 0
+                val badgeFill = WorkspaceUnreadBadgeContainer.toArgb()
                 for (y in (button.top - 9f * density).roundToInt() until (button.top + 5f * density).roundToInt())
                     for (x in (button.center.x - 14f * density).roundToInt()..(button.center.x + 14f * density).roundToInt()) {
-                        val pixel = frame[x, y]
-                        if ((pixel ushr 16 and 255) < 130 && (pixel ushr 8 and 255) < 180 && (pixel and 255) > 180) badgePixels++
+                        if (frame[x, y] == badgeFill) badgePixels++
                     }
                 assertTrue(badgePixels >= 20, "The real unread badge must paint above the intact button.")
                 scene.moveTo(button.center.x, button.center.y)

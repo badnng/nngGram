@@ -12,41 +12,42 @@ class DesktopChatLayoutTest {
         assertFalse(layout.threeColumns)
         assertFalse(layout.showRail)
         assertTrue(layout.compact)
-        assertFalse(desktopChatLayout(599.dp, 796.dp).showRail)
-        assertTrue(desktopChatLayout(600.dp, 796.dp).showRail)
+        assertFalse(desktopChatLayout(415.dp, 796.dp).showRail)
+        assertTrue(desktopChatLayout(416.dp, 796.dp).showRail)
     }
 
     @Test fun defaultWindowKeepsMostOfItsWidthForTheConversation() {
         val layout = desktopChatLayout(1160.dp, 796.dp)
         assertTrue(layout.compact)
         assertTrue(layout.threeColumns)
-        val leftWidth = layout.railWidth + layout.listWidth
-        assertTrue(leftWidth < 350.dp)
-        assertTrue(1160.dp - leftWidth > 810.dp)
+        val leftWidth = layout.railWidth + layout.listWidth + WorkspaceColumnGap
+        assertEquals(420.dp, leftWidth)
+        assertTrue(1160.dp - leftWidth - WorkspaceColumnGap * 3 >= 700.dp)
     }
 
     @Test fun designSizeRetainsTheReferenceAndLargerWindowsDoNotEnlargeControls() {
         val reference = desktopChatLayout(1494.dp, 949.dp)
-        assertEquals(88.dp, reference.railWidth)
-        assertEquals(354.dp, reference.listWidth)
+        assertEquals(72.dp, reference.railWidth)
+        assertEquals(340.dp, reference.listWidth)
         assertFalse(reference.compact)
         assertEquals(reference, desktopChatLayout(1920.dp, 1036.dp))
     }
 
     @Test fun smallWindowsRetainReadableColumnsAndSwitchToSinglePaneBelowTheBreakpoint() {
-        val smallestWide = desktopChatLayout(980.dp, 700.dp)
+        val smallestWide = desktopChatLayout(784.dp, 700.dp)
         assertTrue(smallestWide.threeColumns)
         assertEquals(72.dp, smallestWide.railWidth)
-        assertEquals(260.dp, smallestWide.listWidth)
-        assertTrue(980.dp - smallestWide.railWidth - smallestWide.listWidth >= 640.dp)
-        assertFalse(desktopChatLayout(979.dp, 700.dp).threeColumns)
+        val fitted = constrainedChatListWidth(smallestWide.listWidth, maximumChatListWidth(784.dp, 72.dp, 0.dp))
+        assertEquals(320.dp, fitted)
+        assertEquals(360.dp, 784.dp - smallestWide.railWidth - fitted - WorkspaceColumnGap * 4)
+        assertFalse(desktopChatLayout(783.dp, 700.dp).threeColumns)
         assertFalse(desktopChatLayout(780.dp, 556.dp).threeColumns)
     }
 
     @Test fun shortWideWindowsUseCompactSpacingWithoutChangingColumnProportions() {
         val layout = desktopChatLayout(1494.dp, 700.dp)
         assertTrue(layout.compact)
-        assertEquals(88.dp, layout.railWidth)
-        assertEquals(354.dp, layout.listWidth)
+        assertEquals(72.dp, layout.railWidth)
+        assertEquals(340.dp, layout.listWidth)
     }
 }

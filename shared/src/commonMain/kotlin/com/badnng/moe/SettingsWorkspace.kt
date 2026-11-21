@@ -7,19 +7,18 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -31,7 +30,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -43,12 +41,14 @@ import androidx.compose.ui.unit.sp
 import com.badnng.moe.chat.ChatSnapshot
 import com.badnng.moe.settings.*
 import com.badnng.moe.status.RuntimeSnapshot
+import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 internal enum class SettingsDestination(val title: String, val section: SettingsSection? = null) {
     PROFILE("我的账号", SettingsSection.PROFILE), NOTIFICATIONS("通知与声音", SettingsSection.NOTIFICATIONS),
@@ -93,8 +93,14 @@ internal class SettingsWorkspaceState {
         // Change the lease key even when the same page and parent token remain visible.
         proxyNavigationRevision++
     }
-    val categoryScroll = ScrollState(0)
-    val scroll = SettingsDestination.entries.associateWith { ScrollState(0) }
+    fun openChatAppearance() {
+        destination = SettingsDestination.CHAT
+        detailOpen = true
+        listScroll.getValue(SettingsDestination.CHAT).requestScrollToItem(0)
+    }
+
+    val categoryScroll = LazyListState()
+    val listScroll = SettingsDestination.entries.associateWith { LazyListState() }
     val folderSession = FolderSettingsSession()
     val autoMediaDraftSession = AutoMediaEditorDraftSession()
     val storagePolicyUiSession = SettingsStoragePolicyUiSession()
@@ -127,7 +133,7 @@ internal fun SettingsWorkspace(
     themeParentCurrent: () -> Boolean = { true },
     onSaveTheme: ((SettingsThemePreferences) -> Boolean)? = null,
     onSaveDeviceName: (String, () -> Boolean, (Boolean) -> Unit) -> Unit = { _, _, result -> result(false) },
-    runtimeContent: @Composable () -> Unit = {},
+    runtimeRows: @Composable () -> (SettingsRows.() -> Unit) = { {} },
 ) {
     val snapshot = runtime.settings
     val currentPreferences = rememberUpdatedState(preferences)
@@ -158,9 +164,6 @@ internal fun SettingsWorkspace(
     }
     val workspaceFocus = remember { FocusRequester() }
     var workspaceHasFocus by remember { mutableStateOf(false) }
-    LaunchedEffect(active, workspaceHasFocus) {
-        if (active && !workspaceHasFocus) workspaceFocus.requestFocus()
-    }
     SideEffect { state.autoMediaDraftSession.bindAccount(runtime.chats.autoMediaSettings.accountUserId) }
     val destination = state.destination
     val localLockOpen = destination == SettingsDestination.PRIVACY && state.localLockOpen
@@ -168,11 +171,11 @@ internal fun SettingsWorkspace(
     val exceptions = snapshot.notificationExceptions
     val exceptionsOpen = destination == SettingsDestination.NOTIFICATIONS && exceptions.opened
     val exceptionScrolls = remember(exceptions.token) {
-        NotificationExceptionsView.entries.associateWith { ScrollState(0) }
+        NotificationExceptionsView.entries.associateWith { LazyListState() }
     }
-    val detailScroll = if (exceptionsOpen) exceptionScrolls.getValue(exceptions.view) else state.scroll.getValue(destination)
+    val detailListScroll = if (exceptionsOpen) exceptionScrolls.getValue(exceptions.view) else state.listScroll.getValue(destination)
     LaunchedEffect(exceptions.token, exceptions.editor?.chatId) {
-        exceptionScrolls.getValue(NotificationExceptionsView.EDITOR).scrollTo(0)
+        exceptionScrolls.getValue(NotificationExceptionsView.EDITOR).requestScrollToItem(0)
     }
     val closeWorkspace = { state.localLockOpen = false; state.revokeProxyChecks(); onClose() }
     val back = {
@@ -196,6 +199,16 @@ internal fun SettingsWorkspace(
         val twoColumns = workspaceWidth >= 760.dp
         val navigation = rememberWorkspaceConversationMotion(state.detailOpen, twoColumns)
         val detailActive = active && navigation.conversationInteractive
+        LaunchedEffect(active, twoColumns, destination) {
+            if (active && twoColumns) {
+                val layout = snapshotFlow { state.categoryScroll.layoutInfo }.first { it.totalItemsCount > 0 }
+                val selected = layout.visibleItemsInfo.firstOrNull { it.key == destination.name }
+                if (selected == null || selected.offset < layout.viewportStartOffset ||
+                    selected.offset + selected.size > layout.viewportEndOffset) {
+                    state.categoryScroll.requestScrollToItem(destination.ordinal + 1)
+                }
+            }
+        }
         // Capture the concrete visit for both refresh controls. A retained callback must
         // not discover a later page merely because it has the same parent settings token.
         val proxyChecksPage = state.proxyChecksOwner.current
@@ -214,28 +227,42 @@ internal fun SettingsWorkspace(
         AccountAvatarPhotos(runtime.chats) {
             Box(Modifier.fillMaxSize().onPreviewKeyEvent {
                 if (it.key == Key.Escape && it.type == KeyEventType.KeyUp) {
-                    if (localLockOpen || securityOpen || exceptionsOpen) back()
+                     val folderEditorId = runtime.chats.folderEditorId
+                     if (destination == SettingsDestination.FOLDERS && folderEditorId != null) {
+                         if (!runtime.chats.folderSaving) {
+                             state.folderSession.discard(FolderEditorOwner(folderEditorId, runtime.chats.folderRevision))
+                             features.closeFolderEditor(runtime.chats.token)
+                         }
+                     } else if (localLockOpen || securityOpen || exceptionsOpen) back()
                     else if (twoColumns) closeWorkspace() else back()
                     true
                 } else false
             }.focusRequester(workspaceFocus).onFocusChanged { workspaceHasFocus = it.hasFocus }.focusable(enabled = active)) {
+                // BoxWithConstraints creates this focus target during measurement.
+                LaunchedEffect(active, workspaceHasFocus) {
+                    if (active && !workspaceHasFocus) workspaceFocus.requestFocus()
+                }
                 if (showCategories) Column(Modifier.width(categoryWidth).fillMaxHeight()
                     .workspaceListMotion(navigation).workspacePageInput(active && navigation.listInteractive)
                     .background(MiuixTheme.colorScheme.surfaceContainer)) {
                     SettingsHeader("设置", "返回聊天", closeWorkspace)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                    Column(Modifier.fillMaxSize().verticalScroll(state.categoryScroll)
-                        .padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SettingsAccountSummary(runtime.chats, features) {
-                            state.destination = SettingsDestination.PROFILE
-                            state.detailOpen = true
+                     LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = state.categoryScroll,
+                         contentPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 12.dp)) {
+                         item("account") {
+                             Box(Modifier.padding(bottom = 14.dp)) {
+                                 SettingsAccountSummary(runtime.chats, features) {
+                                     state.destination = SettingsDestination.PROFILE
+                                     state.detailOpen = true
+                                 }
+                             }
                         }
-                        Spacer(Modifier.height(10.dp))
-                        SettingsDestination.entries.forEach { item ->
+                         items(SettingsDestination.entries, key = { it.name }) { item ->
                             val selected = twoColumns && destination == item
-                            Row(Modifier.fillMaxWidth()
+                             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)
                                 .chatSquircleSurface(if (selected) MiuixTheme.colorScheme.secondaryContainer else Color.Transparent, 15.dp)
-                                .selectable(selected = selected, role = Role.Tab) {
+                                 .chatHandCursor(active && navigation.listInteractive)
+                                 .selectable(selected = selected, enabled = active && navigation.listInteractive, role = Role.Tab) {
                                     state.destination = item
                                     state.detailOpen = true
                                 }.padding(horizontal = 14.dp, vertical = 13.dp),
@@ -246,11 +273,14 @@ internal fun SettingsWorkspace(
                                     color = if (selected) MiuixTheme.colorScheme.onSecondaryContainer else MiuixTheme.colorScheme.onSurface)
                             }
                         }
-                        Spacer(Modifier.height(18.dp))
-                        SettingsInterfaceScaleControl(preferences, onPreferences,
-                            enabled = active && navigation.listInteractive)
-                        Spacer(Modifier.height(12.dp))
-                        SettingsNote("nngGram · Telegram")
+                         item("interface-scale") {
+                             Box(Modifier.padding(top = 18.dp, bottom = 12.dp)) {
+                                 SettingsInterfaceScaleControl(preferences, onPreferences,
+                                     enabled = active && navigation.listInteractive)
+                             }
+                         }
+                         item("application") { SettingsNote("nngGram · Telegram") }
+                         item("category-bottom") { Spacer(Modifier.height(24.dp)) }
                     }
                     WorkspaceScrollbar(state.categoryScroll, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
                     }
@@ -265,9 +295,9 @@ internal fun SettingsWorkspace(
                     CompositionLocalProvider(LocalSettingsPageActive provides detailActive) {
                     Column(Modifier.fillMaxSize()) {
                         SettingsHeader(if (localLockOpen) "本地密码" else destination.title,
-                            if (localLockOpen) "返回隐私与安全" else if (twoColumns) null else if (exceptionsOpen)
+                             if (localLockOpen || securityOpen) "返回隐私与安全" else if (twoColumns) null else if (exceptionsOpen)
                             (if (exceptions.saving || exceptions.view == NotificationExceptionsView.LIST) "返回通知设置" else "返回例外列表") else "返回设置分类",
-                            if (twoColumns && !localLockOpen) null else back,
+                             if (twoColumns && !localLockOpen && !securityOpen) null else back,
                             onRefresh = if (exceptionsOpen) {
                                 if (detailActive && !exceptions.loading && !exceptions.saving && !exceptions.preparingClear) {
                                     { when (exceptions.view) {
@@ -288,22 +318,27 @@ internal fun SettingsWorkspace(
                                 Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp), session = state.folderSession)
                         } else Box(Modifier.fillMaxWidth().weight(1f).onSizeChanged { detailViewportSize = it }) {
                         CompositionLocalProvider(LocalSettingsDetailViewportSize provides detailViewportSize) {
-                        Column(Modifier.fillMaxSize().verticalScroll(detailScroll)
-                            .padding(horizontal = if (workspaceWidth < 440.dp) 14.dp else 24.dp, vertical = 20.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            Column(Modifier.widthIn(max = 800.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                                if (preferenceError) SettingsNote("设置未能保存到本机，请重试。", error = true)
+                             val prefix: SettingsRows.() -> Unit = {
+                                 if (preferenceError) item("status:preferences") { SettingsNote("设置未能保存到本机，请重试。", error = true) }
                                 destination.section?.takeUnless { localLockOpen }?.let { section ->
-                                    if (section in snapshot.loading) SettingsNote("正在读取设置……")
-                                    if (section in snapshot.saving) SettingsNote("正在保存……")
-                                    if (snapshot.errors[section] != null) {
-                                        SettingsNote(settingsErrorText(snapshot.errors.getValue(section)), error = true)
-                                        SettingsAction("重新读取", enabled = section !in snapshot.loading && section !in snapshot.saving) {
-                                            if (section == SettingsSection.ADVANCED) state.proxyChecksOwner.refresh(proxyChecksPage)
-                                            else actions.load(snapshot.token, section)
+                                     if (section in snapshot.loading) item("status:load") { SettingsNote("正在读取设置……") }
+                                     if (section in snapshot.saving) item("status:save") { SettingsNote("正在保存……") }
+                                     snapshot.errors[section]?.let { error ->
+                                         item("status:error") { SettingsNote(settingsErrorText(error), error = true) }
+                                         item("status:retry") {
+                                             SettingsAction("重新读取", enabled = detailActive && section !in snapshot.loading && section !in snapshot.saving) {
+                                                 if (section == SettingsSection.ADVANCED) state.proxyChecksOwner.refresh(proxyChecksPage)
+                                                 else actions.load(snapshot.token, section)
+                                             }
                                         }
                                     }
                                 }
+                             }
+                             val currentPrefix = rememberUpdatedState(prefix)
+                             val viewport = remember(detailListScroll) {
+                                 SettingsListViewport(detailListScroll) { currentPrefix.value.invoke(this) }
+                             }
+                             CompositionLocalProvider(LocalSettingsListViewport provides viewport) {
                                 savedState.SaveableStateProvider(destination.name) {
                                     when (destination) {
                                         SettingsDestination.PROFILE -> SettingsProfilePage(snapshot, actions, runtime.chats, features)
@@ -331,9 +366,8 @@ internal fun SettingsWorkspace(
                                                     latestDeviceNameSave.value(name, { parentCurrent() && current() }, result)
                                                 },
                                             )) { SettingsPrivacyPage(snapshot, actions, runtime.localLock,
-                                                onOpenLocalLock = { state.localLockOpen = true }) }
-                                            if (!securityOpen) SettingsLoginEmailContent(runtime.loginEmail,
-                                                actions.loginEmail, detailActive)
+                                                onOpenLocalLock = { state.localLockOpen = true },
+                                                loginEmailRows = { rememberSettingsLoginEmailRows(runtime.loginEmail, actions.loginEmail, detailActive) }) }
                                             }
                                         }
                                         SettingsDestination.CHAT -> SettingsChatPage(preferences, onPreferences, onSaveFont, state.fontEditor,
@@ -341,22 +375,20 @@ internal fun SettingsWorkspace(
                                                 state.themeNavigationRevision == themeNavRevision && state.destination == SettingsDestination.CHAT &&
                                                 (twoColumns || state.detailOpen) }, saveTheme)
                                         SettingsDestination.ADVANCED -> {
-                                            SettingsAdvancedPage(snapshot, actions, onOpenConfig,
-                                                connection = runtime.status.connection, proxyChecksOwner = state.proxyChecksOwner,
-                                                storageOwner = state.storageOwner,
-                                                proxyNavigationRevision = state.proxyNavigationRevision) {
-                                                key(runtime.generation) {
-                                                    SettingsStoragePolicyControls(runtime.storagePolicySettings,
-                                                        actions.storagePolicy, session = state.storagePolicyUiSession)
-                                                    SettingsAutoMediaControls(runtime.chats.autoMediaSettings,
-                                                        onSave = { expected, policy, admitted, completed ->
-                                                            features.saveAutoMedia(runtime.chats.token, expected, policy, admitted, completed)
-                                                        },
-                                                        active = detailActive && runtime.chats.enabled,
-                                                        hoistedDraft = state.autoMediaDraftSession)
-                                                }
+                                            key(runtime.generation) {
+                                                val policy = settingsStoragePolicyRows(runtime.storagePolicySettings,
+                                                    actions.storagePolicy, session = state.storagePolicyUiSession)
+                                                val autoMedia = settingsAutoMediaRows(runtime.chats.autoMediaSettings,
+                                                    onSave = { expected, desired, admitted, completed ->
+                                                        features.saveAutoMedia(runtime.chats.token, expected, desired, admitted, completed)
+                                                    },
+                                                    active = detailActive && runtime.chats.enabled,
+                                                    hoistedDraft = state.autoMediaDraftSession)
+                                                SettingsAdvancedPage(snapshot, actions, onOpenConfig,
+                                                    connection = runtime.status.connection, proxyChecksOwner = state.proxyChecksOwner,
+                                                    storageOwner = state.storageOwner, proxyNavigationRevision = state.proxyNavigationRevision,
+                                                    mediaRows = { policy(); autoMedia() }, runtimeRows = runtimeRows())
                                             }
-                                            runtimeContent()
                                         }
                                         SettingsDestination.DEVICES -> SettingsPlaceholder("扬声器和摄像头", "通话设备、麦克风测试和摄像头预览将在后续补齐。")
                                         SettingsDestination.HELP -> SettingsHelpPage(preferences,
@@ -367,10 +399,8 @@ internal fun SettingsWorkspace(
                                         SettingsDestination.FOLDERS -> Unit
                                     }
                                 }
-                            }
-                        }
-                        }
-                        WorkspaceScrollbar(detailScroll, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
+                             }
+                         }
                         }
                     }
                     }
@@ -394,13 +424,7 @@ internal fun SettingsHeader(title: String, backLabel: String? = null, onBack: ((
     onRefresh: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (onBack != null) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Transparent)
-                .clickable(role = Role.Button, onClickLabel = backLabel, onClick = onBack)
-                .semantics { contentDescription = backLabel ?: "返回" }, contentAlignment = Alignment.Center) {
-                Icon(MiuixIcons.Regular.Back, null, Modifier.size(22.dp), tint = MiuixTheme.colorScheme.onSurface)
-            }
-        }
+        if (onBack != null) WorkspaceActionIcon(MiuixIcons.Regular.Back, backLabel ?: "返回", onBack)
         Text(title, Modifier.weight(1f).semantics { heading() }, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         if (onRefresh != null) SettingsActionInline("刷新", onRefresh)
     }
@@ -408,7 +432,7 @@ internal fun SettingsHeader(title: String, backLabel: String? = null, onBack: ((
 
 @Composable
 private fun SettingsActionInline(label: String, onClick: () -> Unit) {
-    Box(Modifier.chatSquircleSurface(Color.Transparent, 15.dp).clickable(role = Role.Button, onClick = onClick)
+    Box(Modifier.chatSquircleSurface(Color.Transparent, 15.dp).chatHandCursor().clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 12.dp)) {
         Text(label, fontSize = 13.sp, color = MiuixTheme.colorScheme.primary)
     }
@@ -443,7 +467,7 @@ internal fun SettingsGroup(title: String, content: @Composable ColumnScope.() ->
 @Composable
 internal fun SettingsRow(label: String, value: String? = null, summary: String? = null,
     enabled: Boolean = true, onClick: (() -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().chatSquircleSurface(Color.Transparent, 15.dp)
+    Column(Modifier.fillMaxWidth().settingsRowSurface(enabled && onClick != null)
         .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier)
         .padding(horizontal = 12.dp, vertical = 13.dp)) {
         SettingsValueLayout(label, value, summary, enabled)
@@ -467,7 +491,7 @@ internal fun SettingsValueLayout(label: String, value: String?, summary: String?
 
 @Composable
 internal fun SettingsToggle(label: String, checked: Boolean, enabled: Boolean = true, onCheckedChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().chatSquircleSurface(Color.Transparent, 15.dp)
+    Row(Modifier.fillMaxWidth().settingsRowSurface(enabled)
         .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
         .padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -484,7 +508,7 @@ internal fun SettingsNote(text: String, error: Boolean = false) {
 
 @Composable
 internal fun SettingsAction(label: String, enabled: Boolean = true, destructive: Boolean = false, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().chatSquircleSurface(Color.Transparent, 15.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    Row(Modifier.fillMaxWidth().settingsRowSurface(enabled).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 13.dp)) {
         Text(label, fontSize = 14.sp, color = if (!enabled) MiuixTheme.colorScheme.disabledOnSurface
             else if (destructive) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary)
@@ -492,8 +516,15 @@ internal fun SettingsAction(label: String, enabled: Boolean = true, destructive:
 }
 
 @Composable
+internal fun Modifier.settingsRowSurface(interactive: Boolean): Modifier = when {
+    !interactive -> this
+    LocalSettingsCardSegment.current -> chatHandCursor()
+    else -> chatSquircleSurface(Color.Transparent, 15.dp).chatHandCursor()
+}
+
+@Composable
 private fun SettingsPlaceholder(title: String, description: String) {
-    SettingsGroup(title) { SettingsRow(description) }
+    SettingsPageRows { item("placeholder") { SettingsGroup(title) { SettingsRow(description) } } }
 }
 
 private fun settingsIcon(destination: SettingsDestination): ImageVector = when (destination) {

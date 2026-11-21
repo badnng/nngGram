@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.badnng.moe.ChatButton
+import com.badnng.moe.LocalSettingsPageActive
 import com.badnng.moe.chat.ChatResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -101,7 +102,7 @@ actual fun AnimationPlayback(
     val currentStreamSize by rememberUpdatedState(streamSize)
     val activity = LocalWindowActivity.current
     val currentActivity by rememberUpdatedState(activity)
-    val focused = activity?.collectAsStateWithLifecycle()?.value != false
+    val focused = windowActivityAllowsAnimation()
     val session = remember(startPositionMillis, outputGate) {
         DesktopAnimationSession(path, streamSize, if (readPart == null) null else { offset, count, result ->
             currentReadPart?.invoke(offset, count, result)
@@ -118,7 +119,7 @@ actual fun AnimationPlayback(
         val cancel = outputGate?.onInvalidated { scope.launch { session.suspendPlayback() } }
         onDispose { cancel?.invoke(); scope.cancel() }
     }
-    val enabled = active && focused && outputGate?.active() != false
+    val enabled = active && focused && LocalSettingsPageActive.current && outputGate?.active() != false
     val playbackDescription = contentDescription
     SideEffect { session.setActive(enabled) }
     Box(modifier, contentAlignment = Alignment.Center) {

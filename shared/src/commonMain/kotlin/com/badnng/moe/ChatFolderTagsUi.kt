@@ -2,8 +2,8 @@ package com.badnng.moe
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -39,6 +39,8 @@ internal fun chatFolderTags(chat: ChatItem, snapshot: ChatSnapshot): List<ChatFo
 private val folderTagSeeds = listOf(Color(0xFFC55245), Color(0xFFDF8A49), Color(0xFF52B440),
     Color(0xFF45BCE7), Color(0xFF447BC4), Color(0xFF9978C8), Color(0xFFD46C99))
 
+private data class MeasuredFolderTag(val key: Any, val text: String, val colorId: Int, val width: Int)
+
 /** One real measured line, in native folder order, with +N replacing the last tag when needed. */
 @Composable
 internal fun ChatFolderTagStrip(tags: List<ChatFolderInfo>, modifier: Modifier = Modifier, selected: Boolean = false) {
@@ -49,55 +51,75 @@ internal fun ChatFolderTagStrip(tags: List<ChatFolderInfo>, modifier: Modifier =
     val onSurface = MiuixTheme.colorScheme.onSurface
     val primary = MiuixTheme.colorScheme.primary
     val onPrimary = MiuixTheme.colorScheme.onPrimary
-    SubcomposeLayout(modifier.clipToBounds()) { constraints ->
-        val height = measurer.measure("X", style, maxLines = 1).size.height
-        val skip = with(density) { 4.dp.roundToPx() }
-        val padding = measurer.measure("   ", style, maxLines = 1, softWrap = false).size.width
-        val maximum = constraints.maxWidth
-        fun width(text: String) = measurer.measure(text, style, maxLines = 1, softWrap = false).size.width + padding
-        val entries = mutableListOf<Triple<Any, String, Int>>()
-        var used = 0
-        var more = 0
-        for ((index, tag) in tags.withIndex()) {
+    val height = remember(measurer, style) { measurer.measure("X", style, maxLines = 1).size.height }
+    val padding = remember(measurer, style) {
+        measurer.measure("   ", style, maxLines = 1, softWrap = false).size.width
+    }
+    val labels = remember(tags, measurer, style, padding) {
+        tags.map { tag ->
             val text = tag.name.uppercase()
-            val size = width(text)
-            if (used + size > maximum) { more = tags.size - index; break }
-            entries += Triple(tag.id, text, tag.colorId)
-            used += size + skip
+            val width = measurer.measure(text, style, maxLines = 1, softWrap = false).size.width + padding
+            MeasuredFolderTag(tag.id, text, tag.colorId, width)
         }
-        if (more > 0) {
-            var text = "+$more"
-            var size = width(text)
-            if (used + size > maximum && entries.isNotEmpty()) {
+    }
+    val palettes = remember(surface, onSurface, primary, onPrimary, selected) {
+        folderTagSeeds.map { seed ->
+            if (selected) onPrimary to primary
+            else {
+                val background = seed.copy(alpha = .15f).compositeOver(surface)
+                val backgroundLuminance = background.luminance()
+                var foreground = seed
+                var step = 0
+                fun contrast(): Float {
+                    val luminance = foreground.luminance()
+                    return (max(luminance, backgroundLuminance) + .05f) / (min(luminance, backgroundLuminance) + .05f)
+                }
+                while (contrast() < 4.5f && step < 10) {
+                    step++
+                    foreground = lerp(seed, onSurface, step / 10f)
+                }
+                background to foreground
+            }
+        }
+    }
+    SubcomposeLayout(modifier.clipToBounds()) { constraints ->
+        val gap = 4.dp.roundToPx()
+        val entries = mutableListOf<MeasuredFolderTag>()
+        var used = 0
+        for (label in labels) {
+            val required = label.width + if (entries.isEmpty()) 0 else gap
+            if (used + required > constraints.maxWidth) break
+            entries += label
+            used += required
+        }
+        if (entries.size < labels.size) {
+            while (true) {
+                val text = "+${labels.size - entries.size}"
+                val width = measurer.measure(text, style, maxLines = 1, softWrap = false).size.width + padding
+                val required = width + if (entries.isEmpty()) 0 else gap
+                if (used + required <= constraints.maxWidth) {
+                    entries += MeasuredFolderTag("more", text, 4, width)
+                    used += required
+                    break
+                }
+                if (entries.isEmpty()) break
                 val removed = entries.removeAt(entries.lastIndex)
-                used -= width(removed.second) + skip
-                more++; text = "+$more"; size = width(text)
+                used -= removed.width + if (entries.isEmpty()) 0 else gap
             }
-            if (used + size <= maximum) entries += Triple("more", text, 4)
         }
-        val measured = entries.map { (key, text, colorId) ->
-            val seed = folderTagSeeds[colorId]
-            val background = if (selected) onPrimary else seed.copy(alpha = .15f).compositeOver(surface)
-            var foreground = if (selected) primary else seed
-            fun contrast(a: Color, b: Color) = (max(a.luminance(), b.luminance()) + .05f) / (min(a.luminance(), b.luminance()) + .05f)
-            var step = 0
-            while (!selected && contrast(foreground, background) < 4.5f && step < 10) {
-                step++; foreground = lerp(seed, onSurface, step / 10f)
-            }
-            val size = width(text)
+        val measured = entries.map { (key, text, colorId, width) ->
+            val (background, foreground) = palettes[colorId]
             subcompose(key) {
-                Box(Modifier.requiredWidth(with(density) { size.toDp() })
-                    .chatSquircleBackground(background, 4.dp).semantics { contentDescription = "文件夹标签 $text" }
+                Box(Modifier.chatSquircleBackground(background, 4.dp).semantics { contentDescription = "文件夹标签 $text" }
                     .padding(start = with(density) { (padding / 2).toDp() },
                         end = with(density) { (padding - padding / 2).toDp() }), contentAlignment = Alignment.Center) {
                     Text(text, style = style, color = foreground, maxLines = 1, softWrap = false)
                 }
-            }.single().measure(Constraints.fixed(size, height))
+            }.single().measure(Constraints.fixed(width, height))
         }
-        val contentWidth = measured.sumOf { it.width } + skip * (measured.size - 1).coerceAtLeast(0)
-        layout(constraints.constrainWidth(contentWidth), constraints.constrainHeight(height)) {
+        layout(constraints.constrainWidth(used), constraints.constrainHeight(height)) {
             var x = 0
-            measured.forEach { it.placeRelative(x, 0); x += it.width + skip }
+            measured.forEach { it.placeRelative(x, 0); x += it.width + gap }
         }
     }
 }

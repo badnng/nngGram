@@ -9,18 +9,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -36,16 +35,14 @@ internal fun UnreadBadge(
     modifier: Modifier = Modifier,
     compact: Boolean = LocalDesktopChatLayout.current.compact,
 ) {
-    val colors = MiuixTheme.colorScheme
     val semantics = Modifier.clearAndSetSemantics {
         contentDescription = count?.let { "$it 条未读" } ?: "未读"
     }
     if (count == null) {
-        Box(modifier.size(8.dp).background(colors.primary, CircleShape).then(semantics))
+        Box(modifier.size(8.dp).chatSquircleBackground(WorkspaceUnreadBadgeContainer, 4.dp).then(semantics))
     } else {
         val height = if (compact) 18.dp else 22.dp
-        val fontSize = if (compact) 10.sp else 11.sp
-        Box(modifier.height(height).widthIn(min = height).background(colors.primary, CircleShape)
+        Box(modifier.height(height).widthIn(min = height).chatSquircleBackground(WorkspaceUnreadBadgeContainer, height / 2)
             .then(semantics).padding(horizontal = if (compact) 5.dp else 6.dp), contentAlignment = Alignment.Center) {
             // Animate actual labels, never invented intermediate unread counts. Keeping the capped
             // label as the target also makes native updates above 999 completely stationary.
@@ -64,10 +61,10 @@ internal fun UnreadBadge(
                 // outer alignment alone does not center text inside that constrained child.
                 Box(Modifier.height(height), contentAlignment = Alignment.Center) {
                     Text(label,
-                        style = MiuixTheme.textStyles.main.copy(fontSize = fontSize, lineHeight = fontSize,
+                        style = MiuixTheme.textStyles.main.copy(fontSize = 9.sp, lineHeight = 9.sp, fontFamily = FontFamily.Monospace,
                             lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
                             fontFeatureSettings = "tnum", textAlign = TextAlign.Center),
-                        fontWeight = FontWeight.SemiBold, color = colors.onPrimary, maxLines = 1, softWrap = false)
+                        fontWeight = FontWeight.Bold, color = WorkspaceUnreadBadgeForeground, maxLines = 1, softWrap = false)
                 }
             }
         }

@@ -49,6 +49,7 @@ class ChatListScrollbarRenderTest {
         val background = if (dark) Color.Black else Color.White
         val foreground = if (dark) Color.White else Color.Black
         var selected = 0
+        var retried = 0
         ComposePixelScene(width, height) {
             // Neutral, equal pane/card fills make any halo around the thumb observable.
             // All chat content remains in the actual LazyColumn and native scrollbar.
@@ -61,21 +62,28 @@ class ChatListScrollbarRenderTest {
             CompositionLocalProvider(LocalDensity provides Density(density),
                 LocalDesktopChatLayout provides DesktopChatLayout(compact = narrow, showRail = !narrow)) {
                 MiuixTheme(colors = colors) {
-                    ChatListPane(snapshot.value, onSelect = { selected++ }, onRetryLoad = {}, onSelectList = {},
-                        onManageFolders = {}, features = ChatFeatureActions(), modifier = Modifier.fillMaxSize())
+                    ChatListPane(snapshot.value, onSelect = { selected++ }, onRetryLoad = { retried++ }, onSelectList = {},
+                        onManageFolders = {}, features = ChatFeatureActions(), modifier = Modifier.fillMaxSize(),
+                        chrome = ChatListCardChrome(onStartChat = {}, onOpenSettings = {}))
                 }
             }
         }.use { scene ->
             scene.moveTo(width - 1f, height - 1f)
             val initial = scene.settledFrame()
-            val tab = assertNotNull(scene.semanticsBounds {
+            val header = assertNotNull(scene.semanticsBounds {
+                "搜索当前聊天列表" in it.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+            }.singleOrNull(), "The actual card search capsule anchors the top feather.")
+            val navigation = assertNotNull(scene.semanticsBounds {
                 it.getOrNull(SemanticsProperties.Role) == Role.Tab &&
-                    it.getOrNull(SemanticsProperties.Selected) == true
+                    it.getOrNull(SemanticsProperties.Selected) == true &&
+                    it.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == "聊天" }
             }.singleOrNull())
-            val scanTop = (tab.bottom + 12 * density).roundToInt()
-            val thumb = findThumb(initial, density, scanTop, dark)
-            assertTrue(thumb.top < tab.bottom + 24 * density,
-                "The observed thumb must begin in the real header feather: $thumb, tab=$tab")
+            val scanTop = (header.bottom + 12 * density).roundToInt()
+            val scanBottom = height - (ChatListCardNavigationHeight.value * density).roundToInt()
+            assertTrue(scanBottom <= navigation.top, "The card divider and navigation are outside the thumb scan.")
+            val thumb = findThumb(initial, density, scanTop, scanBottom, dark)
+            assertTrue(thumb.top < header.bottom + 34 * density,
+                "The observed thumb must begin in the real header feather: $thumb, capsule=$header")
             assertSharpThumb(initial, thumb, density, dark)
             if (density == 1f && !narrow) savePreview(initial, dark)
             val before = scene.listPosition()
@@ -83,7 +91,7 @@ class ChatListScrollbarRenderTest {
             dragThumb(scene, thumb, 120 * density)
             scene.moveTo(width - 1f, height - 1f)
             val moved = scene.settledFrame()
-            val movedThumb = findThumb(moved, density, scanTop, dark)
+            val movedThumb = findThumb(moved, density, scanTop, scanBottom, dark)
             assertTrue(scene.listPosition() > before + 2f,
                 "Dragging the actual thumb must scroll several real chat rows.")
             assertTrue(movedThumb.top > thumb.top + 40 * density,
@@ -95,20 +103,26 @@ class ChatListScrollbarRenderTest {
             val retry = assertNotNull(scene.semanticsBounds {
                 it.getOrNull(SemanticsProperties.Text).orEmpty().any { text -> text.text == "重试" }
             }.singleOrNull(), "The fixture must show the actual bottom error action.")
-            val shortenedThumb = findThumb(errorFrame, density, scanTop, dark)
+            val shortenedThumb = findThumb(errorFrame, density, scanTop, scanBottom, dark)
             dragThumb(scene, shortenedThumb, height.toFloat())
             scene.moveTo(width - 1f, height - 1f)
-            val bottomThumb = findThumb(scene.settledFrame(), density, scanTop, dark)
+            val bottomThumb = findThumb(scene.settledFrame(), density, scanTop, scanBottom, dark)
             assertTrue(bottomThumb.bottom <= retry.top - density,
                 "The real scrollbar's track must end before the bottom error action: $bottomThumb, retry=$retry")
             assertEquals(0, selected)
+            assertEquals(0, retried, "Dragging the track must not trigger retry.")
+            scene.moveTo(retry.center.x, retry.center.y)
+            scene.pressAt(retry.center.x, retry.center.y)
+            scene.releaseAt(retry.center.x, retry.center.y)
+            scene.settledFrame()
+            assertEquals(1, retried, "The actual error action still accepts a click above the card footer.")
         }
     }
 
-    private fun findThumb(frame: ComposePixelFrame, density: Float, scanTop: Int, dark: Boolean): Rect {
+    private fun findThumb(frame: ComposePixelFrame, density: Float, scanTop: Int, scanBottom: Int, dark: Boolean): Rect {
         val x = (frame.width - 4 * density).roundToInt()
         val background = if (dark) 0 else 255
-        val rows = (scanTop until frame.height - 2).filter { y ->
+        val rows = (scanTop until scanBottom).filter { y ->
             abs(luminance(frame[x, y]) - background) >= 25
         }
         assertTrue(rows.isNotEmpty(), "The real desktop scrollbar must paint a visible thumb.")

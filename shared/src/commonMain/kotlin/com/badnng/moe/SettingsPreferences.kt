@@ -10,6 +10,11 @@ internal enum class SettingsSendKey { ENTER, CTRL_ENTER }
 /** All choices use the existing, locally bundled official wallpaper assets. */
 internal enum class SettingsWallpaper { AUTOMATIC, DAY, NIGHT }
 
+internal enum class SettingsChatMode(val label: String) {
+    MINIMALIST("Minimalist"),
+    COLORFUL("Colorful"),
+}
+
 /** Hue seeds from the pinned desktop DefaultAccentColors(Default/DayBlue), not Qt palette output. */
 internal enum class SettingsAccentColor(val label: String, val seedArgb: Long?) {
     DEFAULT("默认", null),
@@ -38,6 +43,7 @@ internal data class SettingsPreferences(
     val manualThemeDark: Boolean = theme == ColorSchemeMode.Dark || theme == ColorSchemeMode.MonetDark,
     /** Empty selects the built-in device model on the next engine start. */
     val customDeviceModel: String = "",
+    val chatMode: SettingsChatMode = SettingsChatMode.COLORFUL,
 )
 
 internal val LocalSettingsPreferences = compositionLocalOf { SettingsPreferences() }

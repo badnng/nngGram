@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -24,6 +23,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
@@ -125,7 +125,7 @@ class UnreadBadgeMotionRenderTest {
     }
 
     @Test
-    fun allSettledCountsAndUnnumberedDotsPreserveTheOriginalLayoutAndPixels() = variants { fixture ->
+    fun allSettledCountsAndUnnumberedDotsMatchTheStaticLayoutAndPixels() = variants { fixture ->
         fixture.scene().use { scene ->
             for (count in listOf(0, 1, 9, 10, 99, 100, 999, 1_000, null)) {
                 fixture.animated = true
@@ -169,7 +169,7 @@ class UnreadBadgeMotionRenderTest {
                     Box(Modifier.fillMaxSize().background(if (mode == ColorSchemeMode.Light) Color.White else Color.Black),
                         contentAlignment = Alignment.Center) {
                         val modifier = Modifier.onGloballyPositioned { measuredBounds = it.boundsInRoot() }
-                        if (animated) UnreadBadge(count, modifier, compact) else OriginalBadge(count, modifier, compact)
+                        if (animated) UnreadBadge(count, modifier, compact) else StaticBadge(count, modifier, compact)
                     }
                 }
             }
@@ -194,22 +194,20 @@ class UnreadBadgeMotionRenderTest {
         }
     }
 
-    /** Frozen pre-change layout: animate neither its glyphs nor its dimensions. */
+    /** Reference for the requested neutral badge without any animated glyphs or dimensions. */
     @Composable
-    private fun OriginalBadge(count: Int?, modifier: Modifier, compact: Boolean) {
-        val colors = MiuixTheme.colorScheme
+    private fun StaticBadge(count: Int?, modifier: Modifier, compact: Boolean) {
         if (count == null) {
-            Box(modifier.size(8.dp).background(colors.primary, CircleShape))
+            Box(modifier.size(8.dp).chatSquircleBackground(WorkspaceUnreadBadgeContainer, 4.dp))
         } else {
             val height = if (compact) 18.dp else 22.dp
-            val fontSize = if (compact) 10.sp else 11.sp
-            Box(modifier.height(height).widthIn(min = height).background(colors.primary, CircleShape)
+            Box(modifier.height(height).widthIn(min = height).chatSquircleBackground(WorkspaceUnreadBadgeContainer, height / 2)
                 .padding(horizontal = if (compact) 5.dp else 6.dp), contentAlignment = Alignment.Center) {
                 Text(if (count > 999) "999+" else count.toString(),
-                    style = MiuixTheme.textStyles.main.copy(fontSize = fontSize, lineHeight = fontSize,
+                    style = MiuixTheme.textStyles.main.copy(fontSize = 9.sp, lineHeight = 9.sp, fontFamily = FontFamily.Monospace,
                         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
                         fontFeatureSettings = "tnum", textAlign = TextAlign.Center),
-                    fontWeight = FontWeight.SemiBold, color = colors.onPrimary, maxLines = 1, softWrap = false)
+                    fontWeight = FontWeight.Bold, color = WorkspaceUnreadBadgeForeground, maxLines = 1, softWrap = false)
             }
         }
     }

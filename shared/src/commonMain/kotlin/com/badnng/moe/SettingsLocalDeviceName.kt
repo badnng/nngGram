@@ -110,6 +110,13 @@ private fun SettingsSession.sameDeviceNameTarget(other: SettingsSession) =
 
 @Composable
 internal fun SettingsLocalDeviceNameControl(security: SettingsSecuritySnapshot, active: Boolean) {
+    val content = rememberSettingsLocalDeviceNameRows(security, active)
+    SettingsPageRows(content.rows)
+    content.overlay()
+}
+
+@Composable
+internal fun rememberSettingsLocalDeviceNameRows(security: SettingsSecuritySnapshot, active: Boolean): SettingsPrivacyRows {
     val host = LocalSettingsDeviceNameHost.current
     val latestHost by rememberUpdatedState(host)
     val latestSecurity by rememberUpdatedState(security)
@@ -183,25 +190,32 @@ internal fun SettingsLocalDeviceNameControl(security: SettingsSecuritySnapshot, 
         observer?.invoke(SettingsDeviceNameUiCallbacks(open,
             change.takeIf { editor != null }, save.takeIf { editor != null }, cancel.takeIf { editor != null }))
     }
-    owner.notice?.let { SettingsNote(it) }
-    SettingsRow("编辑当前设备名称", host?.customName?.let(::settingsEffectiveDeviceName),
-        summary = "本地名称，下次启动生效。", enabled = pageCurrent() &&
-            security.sessions.count { it.isCurrent } == 1, onClick = open)
-    SecurityConfirmation(show = editor != null && editorCurrent(editor), title = "当前设备名称",
-        maxWidth = 420.dp, onDismissRequest = cancel) {
-        SecurityDialogBody {
-            SettingsNote("保存在此设备，下次启动生效。留空使用 Desktop。已登录设备列表仍显示 Telegram 返回的名称。")
-            if (editor != null) {
-                TextField(editor.draft, change, label = "名称", enabled = !editor.busy,
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { save() }))
-                editor.error?.let { SettingsNote(it, error = true) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ChatButton("取消", Modifier.weight(1f), enabled = !editor.busy, onClick = cancel)
-                    ChatButton("保存", Modifier.weight(1f), enabled = !editor.busy, primary = true, onClick = save)
+    val overlay: @Composable () -> Unit = {
+        SecurityConfirmation(show = editor != null && editorCurrent(editor), title = "当前设备名称",
+            maxWidth = 420.dp, onDismissRequest = cancel) {
+            SecurityDialogBody {
+                SettingsNote("保存在此设备，下次启动生效。留空使用 Desktop。已登录设备列表仍显示 Telegram 返回的名称。")
+                if (editor != null) {
+                    TextField(editor.draft, change, label = "名称", enabled = !editor.busy,
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { save() }))
+                    editor.error?.let { SettingsNote(it, error = true) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ChatButton("取消", Modifier.weight(1f), enabled = !editor.busy, onClick = cancel)
+                        ChatButton("保存", Modifier.weight(1f), enabled = !editor.busy, primary = true, onClick = save)
+                    }
                 }
             }
         }
     }
+    val rows: SettingsRows.() -> Unit = {
+        owner.notice?.let { message -> item("security-device-name:notice") { SettingsNote(message) } }
+        group("security-device-name", "", listOf(
+            settingsListRow("open", "编辑当前设备名称", host?.customName?.let(::settingsEffectiveDeviceName),
+                summary = "本地名称，下次启动生效。", enabled = pageCurrent() &&
+                    security.sessions.count { it.isCurrent } == 1, onClick = open),
+        ))
+    }
+    return SettingsPrivacyRows(rows, overlay)
 }

@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -73,12 +72,10 @@ class FloatingScrollButtonRenderTest {
 
     @Test
     fun unreadBadgeRemainsVisibleAboveTheCircularButtonWhileHovering() {
-        var primaryColor = 0
+        val badgeFill = WorkspaceUnreadBadgeContainer.toArgb()
         ComposePixelScene(120, 120) {
             val controller = remember { ThemeController(ColorSchemeMode.Dark) }
             MiuixTheme(controller = controller) {
-                val primary = MiuixTheme.colorScheme.primary.toArgb()
-                SideEffect { primaryColor = primary }
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     FloatingScrollButton(up = false, onClick = {}, unreadCount = 128,
                         modifier = Modifier.offset(40.dp, 48.dp))
@@ -87,11 +84,11 @@ class FloatingScrollButtonRenderTest {
         }.use { scene ->
             val resting = scene.settledFrame()
             // The badge begins 9px above the 40px button; sample its fill above the clip.
-            assertTrue(colorDistance(primaryColor, resting[60, 41]) <= 1,
+            assertTrue(colorDistance(badgeFill, resting[60, 41]) <= 1,
                 "The unread badge must paint above the circular button bounds.")
             scene.moveTo(60f, 68f)
             val hovered = scene.settledFrame()
-            assertTrue(colorDistance(primaryColor, hovered[60, 41]) <= 1,
+            assertTrue(colorDistance(badgeFill, hovered[60, 41]) <= 1,
                 "Hover clipping must preserve the sibling unread badge.")
             assertEquals(resting[60, 41], hovered[60, 41])
         }

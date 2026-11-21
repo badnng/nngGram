@@ -435,7 +435,9 @@ class SettingsSavedNotificationSoundPickerUiTest {
             assertFalse(scene.hasText("合成声音32"))
             assertTrue(f.previews.isEmpty())
             assertEquals(0, f.preparer.openings)
+            val savePosition = scene.reveal("保存声音选择", f).top
             scene.clickText("下一页声音", f)
+            assertEquals(savePosition, scene.reveal("保存声音选择", f).top, .5f)
             assertTrue(scene.hasText("已保存 4096 个声音，第 2/128 页。"))
             assertTrue(scene.hasText("合成声音32"))
             assertFalse(scene.hasText("合成声音0"))

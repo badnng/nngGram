@@ -1,9 +1,6 @@
 package com.badnng.moe
 
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,6 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -25,19 +25,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.badnng.moe.chat.*
+import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Folder
+import top.yukonga.miuix.kmp.icon.extended.ContactsCircle
+import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
+import top.yukonga.miuix.kmp.icon.extended.FolderFill
 import top.yukonga.miuix.kmp.icon.extended.Messages
+import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.icon.extended.VolumeUp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -58,97 +64,107 @@ internal fun ChatFolderRail(
     features: ChatFeatureActions, accountMenuOpen: Boolean, onAccountBounds: (Rect) -> Unit, onAccount: () -> Unit,
     preferences: ChatFolderPreferences = ChatFolderPreferences(),
     hideAccountAvatar: Boolean = false,
+    showAccount: Boolean = true,
+    contentTopInset: Dp = 0.dp,
+    onManageFolders: (() -> Unit)? = null,
 ) {
     val entries = folderNavigationEntries(snapshot)
     val colors = MiuixTheme.colorScheme
-    val compact = LocalDesktopChatLayout.current.compact
+    val backdrop = LocalWorkspaceWallpaperBackdrop.current
     val state = rememberLazyListState()
     val selectedIndex = entries.indexOfFirst { it.list == snapshot.activeList }
-    val position by animateFloatAsState(selectedIndex.coerceAtLeast(0).toFloat(),
-        tween(300, easing = FastOutSlowInEasing), label = "folder rail moving selection")
-    val itemPadding = if (compact) 5.dp else 7.dp
-    val iconHeight = if (compact) 32.dp else 40.dp
-    val iconWidth = if (compact) 44.dp else 56.dp
-    val measured = remember(entries, compact, preferences.appearance) { mutableMapOf<Int, Float>() }
-    val layout = state.layoutInfo
-    val visible = layout.visibleItemsInfo.filter { it.index < entries.size }
-        .map { FolderItemMeasure(it.index, it.offset.toFloat(), it.size.toFloat()) }
-    SideEffect { visible.forEach { measured[it.index] = it.size } }
-    val density = LocalDensity.current
-    val bounds = folderIndicatorBounds(position, entries.size, visible, measured,
-        with(density) { (if (compact) 76.dp else 98.dp).toPx() })
+    val position = animateFloatAsState(selectedIndex.coerceAtLeast(0).toFloat(),
+        folmeSpring(damping = 1f, response = .28f, visibilityThreshold = .001f), label = "folder rail moving selection")
+    val iconAndLabel = preferences.appearance == FolderTabAppearance.DEFAULT ||
+        preferences.appearance == FolderTabAppearance.ICON_TEXT
+    val itemHeight = if (iconAndLabel) 58.dp else 46.dp
     LaunchedEffect(selectedIndex, entries, preferences.appearance) {
         if (selectedIndex >= 0) {
-            val item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == selectedIndex }
-            if (item == null || item.offset < state.layoutInfo.viewportStartOffset ||
-                item.offset + item.size > state.layoutInfo.viewportEndOffset) state.animateScrollToItem(selectedIndex)
+            val viewport = state.layoutInfo
+            val item = viewport.visibleItemsInfo.firstOrNull { it.index == selectedIndex }
+            if (item == null || item.offset < viewport.viewportStartOffset ||
+                item.offset + item.size > viewport.viewportEndOffset) state.animateScrollToItem(selectedIndex)
         }
     }
-    Box(modifier.background(colors.surface)) {
-        Column(Modifier.fillMaxSize().padding(vertical = if (compact) 12.dp else 16.dp)) {
+    Column(modifier.width(72.dp).fillMaxHeight()
+        .chatGlassSurface(cornerRadius = 18.dp, shadow = false, tintAlpha = .66f,
+            backdrop = backdrop, fallbackSurface = colors.surface)
+        .padding(start = 5.dp, top = contentTopInset + 6.dp, end = 5.dp, bottom = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        if (showAccount) {
             AccountAvatarButton(snapshot, features, accountMenuOpen, onAccountBounds, onAccount,
-                Modifier.align(Alignment.CenterHorizontally), hideContent = hideAccountAvatar)
-            Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
-            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = if (compact) 4.dp else 8.dp).clipToBounds().overScrollVertical()) {
-                if (selectedIndex >= 0 && bounds != null) {
-                    // One surface moves through every intermediate item, including variable-height labels.
-                    Box(Modifier.align(Alignment.TopCenter)
-                        .offset { IntOffset(0, (bounds.offset + with(density) { itemPadding.toPx() }).roundToInt()) }
-                        .width(iconWidth).height(iconHeight).chatSquircleBackground(colors.tertiaryContainer, 16.dp))
+                hideContent = hideAccountAvatar)
+            Spacer(Modifier.height(6.dp))
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            if (selectedIndex >= 0) {
+                Box(Modifier.align(Alignment.TopCenter).offset {
+                    val first = state.layoutInfo.visibleItemsInfo.firstOrNull()
+                    val y = if (first == null) -itemHeight.roundToPx() else
+                        first.offset + ((position.value - first.index) * itemHeight.roundToPx()).roundToInt() + 4.dp.roundToPx()
+                    IntOffset(0, y)
+                }.size(width = 45.dp, height = 34.dp)
+                    .chatSquircleBackground(colors.primary.copy(alpha = .10f), 14.dp))
+            }
+            LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = state) {
+                itemsIndexed(entries, key = { _, entry -> entry.list.folderId }) { _, entry ->
+                    FolderRailItem(entry, entry.list == snapshot.activeList,
+                        deviceFolderUnread(snapshot, entry.list)?.takeIf { it > 0 }, preferences.appearance,
+                        Modifier.height(itemHeight)) { onSelect(entry.list) }
                 }
-                LazyColumn(Modifier.fillMaxSize().scrollEndHaptic(), state = state) {
-                    itemsIndexed(entries, key = { _, entry -> entry.list.folderId }) { _, entry ->
-                        FolderRailItem(entry, entry.list == snapshot.activeList,
-                            deviceFolderUnread(snapshot, entry.list)?.takeIf { it > 0 }, preferences.appearance) { onSelect(entry.list) }
-                    }
-                    item { Spacer(Modifier.height(if (compact) 12.dp else 16.dp).navigationBarsPadding()) }
-                }
+                item { Spacer(Modifier.height(24.dp)) }
             }
         }
-        Box(Modifier.align(Alignment.CenterEnd).width(1.dp).fillMaxHeight()
-            .background(colors.dividerLine.copy(alpha = 0.65f)))
+        onManageFolders?.let { manage ->
+            IconButton(onClick = manage, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                backgroundColor = colors.secondaryContainer, minWidth = 35.dp, minHeight = 35.dp) {
+                Icon(MiuixIcons.Regular.Tune, "管理文件夹", Modifier.size(22.dp), tint = colors.onSurface)
+            }
+        }
     }
 }
 
 @Composable
 private fun FolderRailItem(
-    entry: FolderNavigationEntry, isSelected: Boolean, unread: Int?, appearance: FolderTabAppearance, onClick: () -> Unit,
+    entry: FolderNavigationEntry, isSelected: Boolean, unread: Int?, appearance: FolderTabAppearance,
+    modifier: Modifier = Modifier, onClick: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val compact = LocalDesktopChatLayout.current.compact
     val showIcon = appearance != FolderTabAppearance.TEXT_ONLY
     val showLabel = appearance != FolderTabAppearance.ICON_ONLY
-    Column(Modifier.fillMaxWidth().padding(bottom = if (compact) 8.dp else 18.dp)
-        .chatSquircleSurface(Color.Transparent, 16.dp).clickable(role = Role.Tab, onClick = onClick)
+    Column(modifier.fillMaxWidth().padding(bottom = 3.dp)
+        .chatSquircleSurface(Color.Transparent, 14.dp).clickable(role = Role.Tab, onClick = onClick)
+        .pointerHoverIcon(PointerIcon.Hand)
         .semantics { selected = isSelected; contentDescription = entry.name }
-        .padding(vertical = if (compact) 5.dp else 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp)) {
-        Box(Modifier.width(if (compact) 44.dp else 56.dp).height(if (compact) 32.dp else 40.dp),
+        .padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth().height(34.dp),
             contentAlignment = Alignment.Center) {
-            if (showIcon) FolderNavigationIcon(entry, isSelected, Modifier.size(if (compact) 22.dp else 26.dp))
-            else FolderNavigationLabel(entry.name, isSelected)
-            if (unread != null) Box(Modifier.align(Alignment.TopEnd)
-                .offset(x = if (compact) 3.dp else 4.dp, y = if (compact) (-2).dp else (-3).dp)) { ChatBadge(unread) }
+            if (showIcon) FolderNavigationIcon(entry, isSelected, Modifier.size(26.dp))
+            else FolderNavigationLabel(entry.name, isSelected, Modifier.padding(end = if (unread == null) 0.dp else 18.dp))
+            if (unread != null) UnreadBadge(unread, Modifier.align(Alignment.TopEnd).padding(end = 1.dp), compact = true)
         }
         if (showIcon && showLabel) FolderNavigationLabel(entry.name, isSelected)
     }
 }
 
 @Composable
-private fun FolderNavigationLabel(name: String, isSelected: Boolean) {
+private fun FolderNavigationLabel(name: String, isSelected: Boolean, modifier: Modifier = Modifier) {
     Text(name, fontSize = 11.sp, lineHeight = 14.sp,
-        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-        color = if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        fontWeight = FontWeight.SemiBold,
+        color = if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+        modifier = modifier.padding(horizontal = 2.dp))
 }
 
 @Composable
 private fun FolderNavigationIcon(entry: FolderNavigationEntry, selected: Boolean, modifier: Modifier) {
     Icon(when {
-        entry.list.folderId == 0 || entry.iconName == "Groups" -> MiuixIcons.Regular.Messages
+        entry.list.folderId == 0 || entry.iconName == "Chats" -> MiuixIcons.Regular.Messages
+        entry.iconName == "Groups" || entry.iconName == "Private" || entry.iconName == "Contacts" ->
+            MiuixIcons.Regular.ContactsCircle
         entry.iconName == "Channels" -> MiuixIcons.Regular.VolumeUp
-        else -> MiuixIcons.Regular.Folder
-    }, null, modifier, tint = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        entry.iconName == "Favorite" || entry.iconName == "Star" -> MiuixIcons.Regular.FavoritesFill
+        else -> MiuixIcons.Regular.FolderFill
+    }, null, modifier, tint = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface)
 }
 
 @Composable
@@ -161,15 +177,15 @@ internal fun ChatFolderTopTabs(
     val colors = MiuixTheme.colorScheme
     val listState = state.listState
     val selectedIndex = entries.indexOfFirst { it.list == snapshot.activeList }
-    val position by animateFloatAsState(selectedIndex.coerceAtLeast(0).toFloat(),
-        tween(300, easing = FastOutSlowInEasing), label = "folder top moving selection")
-    val measured = remember(entries, preferences.appearance) { mutableMapOf<Int, Float>() }
-    val visible = listState.layoutInfo.visibleItemsInfo.filter { it.index < entries.size }
-        .map { FolderItemMeasure(it.index, it.offset.toFloat(), it.size.toFloat()) }
-    SideEffect { visible.forEach { measured[it.index] = it.size } }
+    val position = animateFloatAsState(selectedIndex.coerceAtLeast(0).toFloat(),
+        folmeSpring(damping = 1f, response = .28f, visibilityThreshold = .001f), label = "folder top moving selection")
     val density = LocalDensity.current
-    val bounds = folderIndicatorBounds(position, entries.size, visible, measured,
-        with(density) { 80.dp.toPx() }, with(density) { 6.dp.toPx() })
+    val measured = remember(entries, preferences.appearance, listState, density) { mutableMapOf<Int, Float>() }
+    val visible = remember(listState) {
+        derivedStateOf {
+            listState.layoutInfo.visibleItemsInfo.map { FolderItemMeasure(it.index, it.offset.toFloat(), it.size.toFloat()) }
+        }
+    }
     LaunchedEffect(state, selectedIndex, entries, preferences.appearance) {
         if (state.claimSelectionReveal(snapshot, preferences.appearance) && selectedIndex >= 0) {
             val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == selectedIndex }
@@ -186,6 +202,7 @@ internal fun ChatFolderTopTabs(
                 val selected = entry.list == snapshot.activeList
                 Row(Modifier.height(36.dp).widthIn(min = 44.dp, max = 180.dp)
                     .chatListHeaderControlSurface(16.dp).clickable(role = Role.Tab) { onSelect(entry.list) }
+                    .pointerHoverIcon(PointerIcon.Hand)
                     .semantics { this.selected = selected; contentDescription = entry.name }
                     .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -204,11 +221,16 @@ internal fun ChatFolderTopTabs(
         }
         // Keep the small selection mark legible above the tabs' hover/press indication.
         // This overlay has no input handler; the actual tab remains the click target.
-        if (selectedIndex >= 0 && bounds != null) Box(Modifier
-            .offset { IntOffset((bounds.offset + with(density) { 12.dp.toPx() }).roundToInt(),
-                with(density) { 40.dp.roundToPx() }) }
-            .width(with(density) { bounds.size.toDp() - 24.dp }.coerceAtLeast(14.dp)).height(2.dp)
-            .chatSquircleBackground(colors.primary, 1.dp))
+        if (selectedIndex >= 0) Box(Modifier.layout { measurable, _ ->
+            val items = visible.value
+            items.forEach { measured[it.index] = it.size }
+            val bounds = folderIndicatorBounds(position.value, entries.size, items, measured, 80.dp.toPx(), 6.dp.toPx())
+            val width = bounds?.let { (it.size - 24.dp.toPx()).roundToInt().coerceAtLeast(14.dp.roundToPx()) } ?: 0
+            val mark = measurable.measure(Constraints.fixed(width, 2.dp.roundToPx()))
+            layout(0, 0) {
+                if (bounds != null) mark.placeRelative((bounds.offset + 12.dp.toPx()).roundToInt(), 40.dp.roundToPx())
+            }
+        }.chatSquircleBackground(colors.primary, 1.dp))
     }
 }
 
