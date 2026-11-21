@@ -112,6 +112,7 @@ fun main(args: Array<String>) {
     } && listOf("--slim", "--compact", "--design-size").count { it in args } <= 1) {
         "Usage: --desktop-main-preview [--slim | --compact | --design-size] [--dark] [--unread]"
     }
+    LinuxX11ShmCompatibility.install()
     nucleusApplication(applicationArgs, backend = NucleusBackend.Tao, enableSingleInstance = probe == null && !accountMenuPreview && !desktopMainPreview) {
         if (desktopMainPreview) {
             val dark = "--dark" in args

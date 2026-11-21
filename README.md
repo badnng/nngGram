@@ -129,7 +129,9 @@ proxy_password=
 
 macOS 使用 JDK 21 和 Homebrew。安装 `cmake ninja gperf openssl@3 ffmpeg` 后运行 `sh scripts/build-macos.sh` 生成当前架构的 DMG，正式构建加 `--release`。当前签名方式为 ad-hoc。
 
-Linux x64 使用 JDK 21。Ubuntu 24.04 安装 `cmake ninja-build gperf g++ libssl-dev zlib1g-dev fakeroot` 后运行 `sh scripts/build-tdlib.sh`，再用 `./gradlew :desktopApp:packageDeb` 生成 DEB。使用下面相同的应用身份配置即可登录。
+Linux x64 使用 JDK 21。Ubuntu 24.04 安装 `cmake ninja-build gperf g++ libssl-dev zlib1g-dev fakeroot libxcb1-dev libxcb-shm0-dev` 后运行 `sh scripts/build-tdlib.sh`，再用 `./gradlew :desktopApp:packageDeb` 生成 DEB。使用下面相同的应用身份配置即可登录。
+
+在容器等受限 X11 会话中，如果服务器宣告支持 MIT-SHM 却拒绝挂接共享内存，nngGram 会让 Mesa 的 X11 软件路径改用普通像素传输。此兼容处理也随 DEB 提供。
 
 ### Windows x64
 

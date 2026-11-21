@@ -1,6 +1,7 @@
 import dev.nucleusframework.desktop.application.dsl.NativeImageMarch
 import dev.nucleusframework.desktop.application.dsl.NativeImageOptimization
 import dev.nucleusframework.desktop.application.dsl.TargetFormat
+import java.nio.file.Files
 import org.gradle.jvm.tasks.Jar
 
 plugins {
@@ -25,10 +26,29 @@ dependencies {
     testImplementation(libs.kotlin.test)
 }
 
-// Hot Reload copies runtime JARs into build/run without their adjacent DLLs.
+val desktopNativeProfile: String by rootProject.extra
+if (desktopNativeProfile.startsWith("linux-")) {
+    // Bundle the X11 compatibility library through the same classpath for local runs and DEB packages.
+    val source = layout.projectDirectory.file("src/main/linux/mesa-x11-shm.c")
+    val output = layout.buildDirectory.file("generated/linux-graphics/libnnggram-mesa-x11-shm.so")
+    val compileLinuxMesaX11Compatibility by tasks.registering(Exec::class) {
+        val library = output.get().asFile
+        inputs.file(source)
+        outputs.file(output)
+        commandLine(
+            "cc", "-fPIC", "-shared", "-O2", "-Wall", "-Wextra", "-Werror",
+            source.asFile.absolutePath, "-o", library.absolutePath, "-lxcb", "-lxcb-shm", "-ldl",
+        )
+        doFirst { Files.createDirectories(library.toPath().parent) }
+    }
+    tasks.processResources {
+        from(compileLinuxMesaX11Compatibility) { into("nnggram/linux") }
+    }
+}
+
+// Hot Reload copies runtime JARs into build/run without their adjacent native libraries.
 // Apply to JavaExec so IDE-injected hotRun/MainKt tasks get the same location
 // as ordinary Gradle run tasks. Explicit local overrides retain precedence.
-val desktopNativeProfile: String by rootProject.extra
 val developmentNativeDirectory = rootProject.file("native/$desktopNativeProfile").absolutePath
 val developmentTdlibDirectory = providers.systemProperty("nnggram.tdlib.dir")
     .orElse(providers.environmentVariable("NNGGRAM_TDLIB_DIR"))
@@ -114,7 +134,10 @@ nucleus {
                 packageName = "nnggram"
                 debMaintainer = "naiheSH <121236589+naiheSH@users.noreply.github.com>"
                 appCategory = "Network"
-                debDepends = listOf("ffmpeg", "libssl3t64", "zlib1g", "libasound2t64", "libgl1", "libegl1", "libfontconfig1")
+                debDepends = listOf(
+                    "ffmpeg", "libssl3t64", "zlib1g", "libasound2t64", "libgl1", "libegl1", "libfontconfig1",
+                    "libxcb1", "libxcb-shm0",
+                )
             }
             windows {
                 iconFile.set(project.file("src/main/resources/branding/nnggram.ico"))

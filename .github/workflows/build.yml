@@ -50,10 +50,10 @@ jobs:
           TDLIB_CACHE_HIT: ${{ steps.tdlib.outputs.cache-hit }}
         run: |
           sudo apt-get update
-          if [ "$TDLIB_CACHE_HIT" = true ]; then
-            sudo apt-get install -y fakeroot
-          else
-            sudo apt-get install -y fakeroot cmake ninja-build gperf g++ libssl-dev zlib1g-dev
+          sudo apt-get install -y fakeroot gcc libxcb1-dev libxcb-shm0-dev \
+            xvfb xdotool imagemagick libgtk-3-0t64 libegl-mesa0 libgl1-mesa-dri
+          if [ "$TDLIB_CACHE_HIT" != true ]; then
+            sudo apt-get install -y cmake ninja-build gperf g++ libssl-dev zlib1g-dev
           fi
       - name: Build TDLib on an exact cache miss
         if: steps.tdlib.outputs.cache-hit != 'true'
@@ -108,6 +108,7 @@ jobs:
             launcher="$extracted/opt/nnggram/bin/nngGram"
             test -x "$launcher"
             "$launcher" --tdlib-native-smoke "$report"
+            bash scripts/test-linux-x11-rendering.sh "$launcher" "$RUNNER_TEMP/linux-x11-rendering"
           fi
           test -s "$report"
           (cd dist && shasum -a 256 "$PACKAGE" > "$PACKAGE.sha256")
@@ -117,6 +118,14 @@ jobs:
         with:
           name: posix-tdlib-smoke-${{ matrix.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/posix-tdlib-smoke.txt
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Retain Linux X11 rendering diagnostics
+        if: always() && matrix.format == 'deb'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-x11-rendering-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/linux-x11-rendering/
           if-no-files-found: ignore
           retention-days: 14
       - name: Retain the verified installer
