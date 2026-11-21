@@ -1,0 +1,171 @@
+diff --git a/dev/nucleusframework/window/tao/dnd/TaoSceneDnD.kt b/dev/nucleusframework/window/tao/dnd/TaoSceneDnD.kt
+--- a/dev/nucleusframework/window/tao/dnd/TaoSceneDnD.kt
++++ b/dev/nucleusframework/window/tao/dnd/TaoSceneDnD.kt
+@@ -143,6 +143,8 @@
+      * platform `nativeStartDrag`; the guards (`isLoaded`, valid surface handle)
+      * stay in the host since they read host state.
+      */
++    // Compose 1.13 makes the return type a value class. Preserve the name used by the platform hosts.
++    @JvmName("launchOutboundDrag")
+     fun launchOutboundDrag(
+         request: TaoDragAndDropManager.OutboundRequest,
+         dropEffectCopy: Int,
+diff --git a/dev/nucleusframework/window/tao/ffi/PainterToRgba.kt b/dev/nucleusframework/window/tao/ffi/PainterToRgba.kt
+--- a/dev/nucleusframework/window/tao/ffi/PainterToRgba.kt
++++ b/dev/nucleusframework/window/tao/ffi/PainterToRgba.kt
+@@ -11,6 +11,7 @@
+ import androidx.compose.ui.graphics.toPixelMap
+ import androidx.compose.ui.unit.Density
+ import androidx.compose.ui.unit.LayoutDirection
++import dev.nucleusframework.window.tao.scene.ensureSkikoComposeBackend
+ 
+ /**
+  * Rasterises a [Painter] into a row-major premultiplied RGBA byte array suitable
+@@ -18,6 +19,7 @@
+  * intrinsic size — Tao requires explicit dimensions.
+  */
+ internal fun Painter.toRgbaIcon(sizePx: Int = 64): Triple<Int, Int, ByteArray>? {
++    ensureSkikoComposeBackend()
+     val bitmap = ImageBitmap(sizePx, sizePx, ImageBitmapConfig.Argb8888)
+     val canvas = Canvas(bitmap)
+     val drawScope = CanvasDrawScope()
+diff --git a/dev/nucleusframework/window/tao/scene/RectManagerEdtGuard.kt b/dev/nucleusframework/window/tao/scene/RectManagerEdtGuard.kt
+--- a/dev/nucleusframework/window/tao/scene/RectManagerEdtGuard.kt
++++ b/dev/nucleusframework/window/tao/scene/RectManagerEdtGuard.kt
+@@ -1,7 +1,6 @@
+ // Static access to Compose internals (same technique as TaoWindowsScrollConfig):
+ // plain bytecode, so it stays GraalVM native-image compatible - no reflection.
+-@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE", "KotlinRedundantDiagnosticSuppress")
+-
++// Recompile against Compose 1.13 to bind these accesses to its current JVM names.
+ package dev.nucleusframework.window.tao.scene
+ 
+ import androidx.compose.ui.InternalComposeUiApi
+diff --git a/dev/nucleusframework/window/tao/scene/TaoKeepScreenOn.kt b/dev/nucleusframework/window/tao/scene/TaoKeepScreenOn.kt
+--- a/dev/nucleusframework/window/tao/scene/TaoKeepScreenOn.kt
++++ b/dev/nucleusframework/window/tao/scene/TaoKeepScreenOn.kt
+@@ -1,11 +1,17 @@
+ package dev.nucleusframework.window.tao.scene
+ 
+ import androidx.compose.ui.InternalComposeUiApi
++import androidx.compose.ui.platform.Clipboard
+ import androidx.compose.ui.platform.PlatformContext
++import androidx.compose.ui.platform.UriHandler
+ import androidx.compose.ui.platform.ViewConfiguration
++import dev.nucleusframework.core.runtime.Platform
+ import dev.nucleusframework.energymanager.AwakeHandle
+ import dev.nucleusframework.energymanager.AwakeMode
+ import dev.nucleusframework.energymanager.EnergyManager
++import dev.nucleusframework.window.tao.TaoLinuxUriHandler
++import dev.nucleusframework.window.tao.clipboard.TaoLinuxClipboard
++import dev.nucleusframework.window.tao.ffi.NativeTaoLinuxClipboardBridge
+ import java.util.logging.Logger
+ 
+ /**
+@@ -75,6 +81,16 @@
+      */
+     protected open val sceneScale: Float get() = 1f
+ 
++    // Compose 1.13 reads the owner's clipboard and URI handler for every scene, including popups.
++    override val clipboard: Clipboard by lazy {
++        val awt = super.clipboard
++        if (NativeTaoLinuxClipboardBridge.isAvailable) TaoLinuxClipboard(fallback = awt) else awt
++    }
++
++    override val uriHandler: UriHandler by lazy {
++        if (Platform.Current == Platform.Linux) TaoLinuxUriHandler else super.uriHandler
++    }
++
+     /**
+      * Density-scaled thresholds — AWT/Android parity (#615).
+      * [PlatformContext.Empty] inherits [PlatformContext.DefaultViewConfiguration],
+diff --git a/dev/nucleusframework/window/tao/scene/TaoSceneBundle.kt b/dev/nucleusframework/window/tao/scene/TaoSceneBundle.kt
+--- a/dev/nucleusframework/window/tao/scene/TaoSceneBundle.kt
++++ b/dev/nucleusframework/window/tao/scene/TaoSceneBundle.kt
+@@ -180,6 +180,7 @@
+     platformContext: PlatformContext,
+     requestFrame: () -> Unit,
+ ): TaoSceneBundle {
++    ensureSkikoComposeBackend()
+     val renderingScope = SingleComposeSceneRenderingScope(requestFrame)
+     val closed = AtomicBoolean(false)
+     // Every coroutine the scene owns carries the router: a recomposition
+@@ -234,6 +235,7 @@
+     composeSceneContext: ComposeSceneContext,
+     requestFrame: () -> Unit,
+ ): TaoSceneBundle {
++    ensureSkikoComposeBackend()
+     val renderingScope = SingleComposeSceneRenderingScope(requestFrame)
+     // See canvasLayersSceneBundle.
+     val closed = AtomicBoolean(false)
+@@ -283,6 +285,7 @@
+  */
+ @OptIn(InternalComposeUiApi::class)
+ private fun PlatformContext.withEdtGuard(edtGuard: RectManagerEdtGuard): PlatformContext =
++    // Compile the delegate against Compose 1.13 so every owner property reaches the host context.
+     object : PlatformContext by this {
+         override val semanticsOwnerListener: PlatformContext.SemanticsOwnerListener =
+             edtGuard.wrapListener(this@withEdtGuard.semanticsOwnerListener)
+diff --git a/dev/nucleusframework/window/tao/TaoApplicationCompose.kt b/dev/nucleusframework/window/tao/TaoApplicationCompose.kt
+--- a/dev/nucleusframework/window/tao/TaoApplicationCompose.kt
++++ b/dev/nucleusframework/window/tao/TaoApplicationCompose.kt
+@@ -10,9 +10,11 @@
+ import androidx.compose.runtime.snapshotFlow
+ import androidx.compose.runtime.snapshots.Snapshot
+ import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.platform.LocalGraphicsResourceCache
+ import androidx.compose.ui.platform.LocalLayoutDirection
+ import dev.nucleusframework.window.tao.dispatch.TaoMainDispatcher
+ import dev.nucleusframework.window.tao.ffi.NativeTaoBridge
++import dev.nucleusframework.window.tao.scene.ensureSkikoComposeBackend
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Job
+ import kotlinx.coroutines.channels.Channel
+@@ -82,6 +84,7 @@
+ @OptIn(ExperimentalFoundationApi::class)
+ private fun runTaoComposeLoop(content: @Composable ApplicationScope.() -> Unit) {
+     TaoApplication.run { app ->
++        ensureSkikoComposeBackend()
+         val scope = ComposableApplicationScope(app)
+         // CoroutineScope pinned to the Tao main thread. Every `launch` posts
+         // the block via TaoMainDispatcher, which queues onto the Tao event
+@@ -108,16 +111,7 @@
+         coroutineScope.launch {
+             try {
+                 composition.setContent {
+-                    // Install root-level defaults for locals that Compose APIs may consult
+-                    // before any window scene is mounted (e.g. compose-resources `Font(…)`
+-                    // reads `LocalDensity.current` via `rememberEnvironment`). Mirrors the
+-                    // exact pattern Compose Desktop's AWT `application { }` uses — see
+-                    // `androidx.compose.ui.window.LayoutConfiguration.desktop.kt`. Per-window
+-                    // ComposeScenes override these with their own platform-correct values.
+-                    CompositionLocalProvider(
+-                        LocalDensity provides GlobalDensity,
+-                        LocalLayoutDirection provides GlobalLayoutDirection,
+-                    ) {
++                    ProvideApplicationRootLocals {
+                         if (scope.isOpen) scope.content()
+                     }
+                 }
+@@ -169,7 +163,21 @@
+     }
+ }
+ 
++/**
++ * Supplies defaults for Compose APIs used before a window scene exists.
++ * Compose 1.13's graphics cache normally reads the scene's LocalOwner.
++ */
++@Composable
++internal fun ProvideApplicationRootLocals(content: @Composable () -> Unit) {
++    CompositionLocalProvider(
++        LocalDensity provides GlobalDensity,
++        LocalLayoutDirection provides GlobalLayoutDirection,
++        LocalGraphicsResourceCache providesDefault null,
++        content = content,
++    )
++}
++
+ private object NoOpApplier : Applier<Unit> {
+     override val current: Unit = Unit
+ 
+     override fun down(node: Unit) = Unit

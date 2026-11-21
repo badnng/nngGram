@@ -71,11 +71,16 @@ class ConversationSendContinuityRenderTest {
 
                     val first = outgoing(1_001, "First native send")
                     fixture.acknowledge(0, first)
-                    fixture.capture(scene, probes, composer, "first-insert", 18, movingUp = true)
+                    fixture.capture(scene, probes, composer, "first-insert", 4, movingUp = true)
+                    val entering = assertNotNull(fixture.measured[first.id])
+                    fixture.capture(scene, probes, composer, "first-insert", 4, movingUp = true, startFrame = 4)
+                    val beforeFirstReceipt = assertNotNull(fixture.measured[first.id])
+                    assertTrue(beforeFirstReceipt.top < entering.top,
+                        "The native receipt must arrive during the first bubble's entrance: $entering -> $beforeFirstReceipt")
                     val beforeDelivery = probes.associate { it.id to assertNotNull(fixture.measured[it.id]) }
                     val delivered = first.copy(id = 2_001, delivery = MessageDelivery.SENT)
                     fixture.event(ChatEvent.SendSucceeded(delivered, first.id))
-                    fixture.capture(scene, probes, composer, "native-replacement", 12,
+                    fixture.capture(scene, probes, composer, "native-replacement-during-entrance", 22,
                         stationary = beforeDelivery)
                     assertEquals(first.id, fixture.snapshot.messages.last().presentationId,
                         "Native id replacement must retain one logical LazyColumn row.")
@@ -86,8 +91,12 @@ class ConversationSendContinuityRenderTest {
                     fixture.capture(scene, probes, composer, "second-submission", 3,
                         stationary = beforeDelivery)
                     assertEquals(2, fixture.session.sends.size)
-                    fixture.acknowledge(1, outgoing(2_002, "Second native send"))
+                    val second = outgoing(1_002, "Second native send")
+                    fixture.acknowledge(1, second)
                     fixture.capture(scene, probes, composer, "second-insert", 18, movingUp = true)
+                    val resting = probes.associate { it.id to assertNotNull(fixture.measured[it.id]) }
+                    fixture.event(ChatEvent.SendSucceeded(second.copy(id = 2_002, delivery = MessageDelivery.SENT), second.id))
+                    fixture.capture(scene, probes, composer, "native-replacement-at-rest", 12, stationary = resting)
                     assertEquals(42, fixture.snapshot.messages.size)
                 }
             }
@@ -155,7 +164,9 @@ class ConversationSendContinuityRenderTest {
             draft = TextFieldValue()
         }
 
-        fun scene() = ComposePixelScene((900 * density).roundToInt(), (700 * density).roundToInt()) {
+        fun scene() = ComposePixelScene(
+            (900 * density).roundToInt(), (700 * density).roundToInt(), queueTaoFrameEffects = true,
+        ) {
             val theme = remember { ThemeController(mode) }
             CompositionLocalProvider(LocalDensity provides Density(density),
                 LocalDesktopChatLayout provides desktopChatLayout(900.dp, 700.dp),
@@ -177,12 +188,13 @@ class ConversationSendContinuityRenderTest {
         }
 
         fun capture(scene: ComposePixelScene, probes: List<Probe>, composer: Rect, stage: String,
-            count: Int, stationary: Map<Long, Rect>? = null, movingUp: Boolean = false) {
+            count: Int, stationary: Map<Long, Rect>? = null, movingUp: Boolean = false, startFrame: Int = 0) {
             var previous = probes.associate { it.id to assertNotNull(measured[it.id]) }
             repeat(count) { index ->
                 val frame = scene.settledFrame(1, stepMillis = 16)
-                val label = "$stage/frame-$index/$mode/${density}x"
-                exportIfRequested(frame, stage, index)
+                val frameIndex = startFrame + index
+                val label = "$stage/frame-$frameIndex/$mode/${density}x"
+                exportIfRequested(frame, stage, frameIndex)
                 assertEquals(composer, scene.composerBounds(), "The editor must remain fixed: $label")
                 probes.forEach { probe ->
                     val bounds = assertNotNull(measured[probe.id], "An existing row disappeared: $label")

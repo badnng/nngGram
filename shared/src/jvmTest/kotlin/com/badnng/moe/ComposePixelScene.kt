@@ -11,17 +11,23 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.atomic.AtomicReference
 import javax.swing.SwingUtilities
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Image
 
 /** CPU-raster UI tests with real pointer input and a deterministic animation clock. */
 @OptIn(ExperimentalComposeUiApi::class, androidx.compose.ui.InternalComposeUiApi::class)
 internal class ComposePixelScene(
     width: Int,
     height: Int,
+    queueTaoFrameEffects: Boolean = false,
     content: @Composable () -> Unit,
 ) : AutoCloseable {
     private val asynchronousFailure = AtomicReference<Throwable?>()
@@ -32,8 +38,15 @@ internal class ComposePixelScene(
             }
         }
     }
+    private val frameDispatcher = if (queueTaoFrameEffects) TaoFrameTestDispatcher() else null
     private val scene = try {
-        onEventThread { ImageComposeScene(width, height, content = content) }
+        onEventThread {
+            ImageComposeScene(
+                width, height,
+                coroutineContext = frameDispatcher ?: Dispatchers.Unconfined,
+                content = content,
+            )
+        }
     } catch (error: Throwable) {
         onEventThread { Thread.currentThread().uncaughtExceptionHandler = previousHandler }
         throw error
@@ -92,6 +105,8 @@ internal class ComposePixelScene(
         checkAsynchronousFailure()
         buildList {
             fun visit(node: SemanticsNode) {
+                // Lazy prefetch can expose measured semantics before their layout is placed.
+                if (!node.layoutInfo.isPlaced) return
                 if (predicate(node.config)) add(node.boundsInRoot)
                 node.children.forEach(::visit)
             }
@@ -109,13 +124,13 @@ internal class ComposePixelScene(
             onEventThread {
                 checkAsynchronousFailure()
                 timeNanos += stepMillis * 1_000_000L
-                scene.render(timeNanos).close()
+                renderFrame().close()
             }
         }
         return onEventThread {
             checkAsynchronousFailure()
             timeNanos += stepMillis * 1_000_000L
-            scene.render(timeNanos).use { image ->
+            renderFrame().use { image ->
                 Bitmap.makeFromImage(image).use { pixels ->
                     ComposePixelFrame(pixels.width, pixels.height,
                         IntArray(pixels.width * pixels.height) { index ->
@@ -123,6 +138,18 @@ internal class ComposePixelScene(
                         })
                 }
             }
+        }
+    }
+
+    private fun renderFrame(): Image {
+        frameDispatcher?.drain()
+        val frame = scene.render(timeNanos)
+        try {
+            frameDispatcher?.drain()
+            return frame
+        } catch (error: Throwable) {
+            frame.close()
+            throw error
         }
     }
 
@@ -144,7 +171,10 @@ internal class ComposePixelScene(
 
     override fun close() {
         try {
-            onEventThread { scene.close() }
+            onEventThread {
+                scene.close()
+                frameDispatcher?.drain()
+            }
         } finally {
             onEventThread { Thread.currentThread().uncaughtExceptionHandler = previousHandler }
         }
@@ -153,6 +183,19 @@ internal class ComposePixelScene(
 
     private fun checkAsynchronousFailure() {
         asynchronousFailure.get()?.let { throw AssertionError("Compose pixel scene failed on the EDT.", it) }
+    }
+}
+
+/** Nucleus queues scene continuations and drains them outside measurement and drawing. */
+private class TaoFrameTestDispatcher : CoroutineDispatcher() {
+    private val queue = ConcurrentLinkedQueue<Runnable>()
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        queue.add(block)
+    }
+
+    fun drain() {
+        repeat(queue.size) { queue.poll()?.run() }
     }
 }
 

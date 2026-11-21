@@ -10,3 +10,5 @@ gradlew text eol=lf
 *.mp3 binary
 *.s16le binary
 *.dat binary
+third_party/nucleus-tao-compose-1.13/compose-1.13.patch text eol=lf whitespace=-blank-at-eol
+third_party/nucleus-tao-compose-1.13/LICENSE text eol=lf

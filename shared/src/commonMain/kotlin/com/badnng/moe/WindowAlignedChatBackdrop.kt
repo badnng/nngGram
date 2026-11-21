@@ -29,7 +29,7 @@ internal class WindowAlignedChatBackdrop(private val source: Backdrop) : Backdro
         density: Density,
         coordinates: LayoutCoordinates?,
         layerBlock: (GraphicsLayerScope.() -> Unit)?,
-        downscaleFactor: Int,
+        downscaleFactor: Float,
     ) {
         currentScaleX = 1f
         currentScaleY = 1f

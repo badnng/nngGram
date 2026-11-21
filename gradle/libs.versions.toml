@@ -1,17 +1,19 @@
 [versions]
 androidx-lifecycle = "2.11.0"
-composeMultiplatform = "1.12.1"
+composeMultiplatform = "1.13.0-rc01"
 junit = "4.13.2"
-kotlin = "2.4.20"
+kotlin = "2.4.21"
 kotlinx-coroutines = "1.11.0"
 material3 = "1.12.0-alpha03"
-miuix = "0.9.4-rc01"
+miuix = "0.9.5-beta03"
+skiko = "0.156.1"
 nucleus = "2.5.18"
 filekit = "0.16.0"
 jna = "5.19.1"
 bouncycastle = { strictly = "1.86" }
 
 [libraries]
+skiko-skottie = { module = "org.jetbrains.skiko:skiko-skottie", version.ref = "skiko" }
 filekit-dialogs = { module = "io.github.vinceglb:filekit-dialogs", version.ref = "filekit" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 bouncycastle-bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
@@ -20,6 +22,7 @@ nucleus-graalvm-runtime = { module = "dev.nucleusframework:nucleus.graalvm-runti
 nucleus-decorated-window-tao = { module = "dev.nucleusframework:nucleus.decorated-window-tao", version.ref = "nucleus" }
 miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui", version.ref = "miuix" }
 miuix-blur = { module = "top.yukonga.miuix.kmp:miuix-blur", version.ref = "miuix" }
+miuix-material = { module = "top.yukonga.miuix.kmp:miuix-material", version.ref = "miuix" }
 miuix-icons = { module = "top.yukonga.miuix.kmp:miuix-icons", version.ref = "miuix" }
 miuix-squircle = { module = "top.yukonga.miuix.kmp:miuix-squircle", version.ref = "miuix" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }

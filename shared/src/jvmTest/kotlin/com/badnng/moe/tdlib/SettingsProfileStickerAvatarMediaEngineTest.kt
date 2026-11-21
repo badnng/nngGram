@@ -2,6 +2,7 @@ package com.badnng.moe.tdlib
 
 import com.badnng.moe.chat.*
 import com.badnng.moe.media.*
+import com.badnng.moe.prepareTestGraphics
 import com.badnng.moe.settings.*
 import com.badnng.moe.status.*
 import androidx.compose.ui.graphics.ImageBitmap
@@ -25,6 +26,8 @@ import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsProfileStickerAvatarMediaEngineTest {
+    @BeforeTest fun prepareGraphics() = prepareTestGraphics()
+
     @Test fun retainedAndRepeatedlyRestrictedHandlesNeverRelaxSourceAuthority() {
         val media = FakeMedia()
         val first = AtomicBoolean(true); val second = AtomicBoolean(true)

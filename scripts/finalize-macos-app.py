@@ -9,7 +9,8 @@ import re
 import os
 
 app = Path(sys.argv[1]).resolve()
-resources = app / 'Contents/app/resources'
+app_directory = app / 'Contents/app'
+resources = app_directory / 'resources'
 manifest = resources / 'manifest.properties'
 lines = manifest.read_text().splitlines()
 updated = []
@@ -29,7 +30,8 @@ for line in lines:
 limit = os.environ.get('NNGGRAM_MACOS_MAX_VERSION')
 minimum = tuple(int(part) for part in limit.split('.')) if limit else (11, 0)
 requirements = []
-for binary in [*resources.rglob('*.dylib'), resources / 'media/ffmpeg', resources / 'media/ffprobe']:
+# Jpackage places Skiko and Skottie directly in Contents/app beside the JARs.
+for binary in [*app_directory.rglob('*.dylib'), resources / 'media/ffmpeg', resources / 'media/ffprobe']:
     if binary.is_file():
         info = subprocess.check_output(['vtool', '-show-build', str(binary)], text=True)
         for version in re.findall(r'\bminos\s+([0-9.]+)', info):

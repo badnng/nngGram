@@ -19,7 +19,7 @@ function New-SyntheticPayload([string]$name) {
     New-Item -ItemType Directory -Path $root | Out-Null
     $nativeLibraries = @('libwinpthread-1.dll', 'libgcc_s_seh-1.dll', 'libstdc++-6.dll',
         'libcrypto-3-x64.dll', 'libssl-3-x64.dll', 'zlib1.dll', 'tdjni.dll')
-    $files = @('nngGram.exe') + $nativeLibraries + @('bin/skiko-windows-x64.dll', 'bin/nucleus_tao.dll',
+    $files = @('nngGram.exe') + $nativeLibraries + @('bin/skiko-windows-x64.dll', 'bin/skiko-skottie-windows-x64.dll', 'bin/nucleus_tao.dll',
         'bin/libEGL.dll', 'bin/libGLESv2.dll', 'bin/jnidispatch.dll', 'media/ffmpeg.exe', 'media/ffprobe.exe',
         'tdlib.jar', 'TDLib-LICENSE.txt', 'media/FFmpeg-LICENSE.txt', 'licenses/synthetic/NOTICE.txt', 'extra/a & b.txt')
     foreach ($relative in $files) {
@@ -47,7 +47,7 @@ function New-SyntheticPayload([string]$name) {
 
 $validRoot = New-SyntheticPayload 'valid'
 $payload = Get-NngGramPayload $validRoot
-Assert-True ($payload.Files.Count -eq 21) 'The full Native Image tree, including all seven TDLib DLLs and nested assets, must be retained.'
+Assert-True ($payload.Files.Count -eq 22) 'The full Native Image tree, including Skottie, all seven TDLib DLLs and nested assets, must be retained.'
 $sourceOne = Join-Path $caseRoot 'first.wxs'
 $sourceTwo = Join-Path $caseRoot 'second.wxs'
 New-NngGramPayloadSource $payload $sourceOne
@@ -73,6 +73,11 @@ $invalidRoot = New-SyntheticPayload 'missing-main'
 Rename-Item -LiteralPath (Join-Path $invalidRoot 'nngGram.exe') -NewName 'renamed.exe'
 Assert-Rejected { Get-NngGramPayload $invalidRoot } 'A folder without the actual main EXE must be rejected.'
 $passed.Add('missing-executable-rejected')
+
+$invalidRoot = New-SyntheticPayload 'missing-skottie'
+Rename-Item -LiteralPath (Join-Path $invalidRoot 'bin/skiko-skottie-windows-x64.dll') -NewName 'renamed.dll'
+Assert-Rejected { Get-NngGramPayload $invalidRoot } 'A folder without the Skottie runtime beside Skiko must be rejected.'
+$passed.Add('missing-skottie-runtime-rejected')
 
 $invalidRoot = New-SyntheticPayload 'mismatched-binding'
 [IO.File]::AppendAllText((Join-Path $invalidRoot 'tdlib.jar'), 'changed')

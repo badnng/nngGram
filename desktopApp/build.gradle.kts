@@ -1,6 +1,7 @@
 import dev.nucleusframework.desktop.application.dsl.NativeImageMarch
 import dev.nucleusframework.desktop.application.dsl.NativeImageOptimization
 import dev.nucleusframework.desktop.application.dsl.TargetFormat
+import dev.nucleusframework.desktop.application.tasks.AbstractJPackageTask
 import java.nio.file.Files
 import org.gradle.jvm.tasks.Jar
 
@@ -14,10 +15,10 @@ plugins {
 dependencies {
     implementation(project(":shared"))
 
-    implementation(compose.desktop.currentOs)
+    implementation(libs.compose.foundation)
     implementation(libs.nucleus.application)
     implementation(libs.nucleus.graalvm.runtime)
-    implementation(libs.nucleus.decorated.window.tao)
+    implementation(project(path = ":decorated-window-tao", configuration = "patchedTao"))
     implementation(libs.jna)
     implementation(libs.miuix.ui)
     implementation(libs.androidx.lifecycle.runtimeCompose)
@@ -26,7 +27,42 @@ dependencies {
     testImplementation(libs.kotlin.test)
 }
 
+tasks.test { dependsOn(":decorated-window-tao:test") }
+
 val desktopNativeProfile: String by rootProject.extra
+// Nucleus 2.5 extracts Skiko from the platform-specific JAR when assembling a desktop image.
+configurations.runtimeClasspath {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("org.jetbrains.skiko:skiko-awt-runtime-all"))
+            .using(module("org.jetbrains.skiko:skiko-awt-runtime-$desktopNativeProfile:${libs.versions.skiko.get()}"))
+    }
+}
+val skottieNativeLibraryName = System.mapLibraryName("skiko-skottie-$desktopNativeProfile")
+val skottieRuntimeJarName = "skiko-skottie-awt-runtime-$desktopNativeProfile-${libs.versions.skiko.get()}.jar"
+val skottieRuntimeJar = configurations.runtimeClasspath.map { classpath ->
+    classpath.single { it.name == skottieRuntimeJarName }
+}
+val skottieNativeDirectory = layout.buildDirectory.dir("generated/skottie")
+val skottieNativeLibrary = skottieNativeDirectory.map { it.file(skottieNativeLibraryName) }
+val extractSkottieNativeLibrary by tasks.registering(Sync::class) {
+    from(zipTree(skottieRuntimeJar)) { include(skottieNativeLibraryName) }
+    into(skottieNativeDirectory)
+    doLast {
+        check(skottieNativeLibrary.get().asFile.isFile) { "Missing $skottieNativeLibraryName in the Skottie runtime JAR." }
+    }
+}
+
+// Nucleus only extracts core Skiko. Both launchers must place Skottie next to it
+// because the loader checks the configured directory before looking in JAR resources.
+tasks.withType<AbstractJPackageTask>().configureEach {
+    dependsOn(extractSkottieNativeLibrary)
+    files.from(skottieNativeLibrary)
+}
+tasks.withType<Copy>().matching { it.name == "copyGraalvmSkikoLib" }.configureEach {
+    // Nucleus 2.5.18 applies its filename filter to the entire uber-JAR copy task.
+    include(skottieNativeLibraryName)
+}
+
 if (desktopNativeProfile.startsWith("linux-")) {
     // Bundle the X11 compatibility library through the same classpath for local runs and DEB packages.
     val source = layout.projectDirectory.file("src/main/linux/mesa-x11-shm.c")

@@ -57,6 +57,7 @@ kotlin {
             implementation(libs.compose.foundation)
             implementation(libs.miuix.ui)
             implementation(libs.miuix.blur)
+            implementation(libs.miuix.material)
             implementation(libs.miuix.icons)
             implementation(libs.miuix.squircle)
             implementation(libs.compose.ui)
@@ -74,10 +75,11 @@ kotlin {
             implementation(libs.bouncycastle.bcprov)
             implementation(files(rootProject.file(hostTdlibBundle)))
             implementation(libs.kotlinx.coroutinesCore)
+            implementation(libs.skiko.skottie)
+            runtimeOnly("org.jetbrains.skiko:skiko-skottie-awt-runtime-$desktopNativeProfile:${libs.versions.skiko.get()}")
         }
         jvmTest.dependencies {
             implementation(libs.kotlinx.coroutinesTest)
-            runtimeOnly(compose.desktop.currentOs)
         }
     }
 }

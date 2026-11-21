@@ -3,6 +3,7 @@ package com.badnng.moe.media
 import androidx.compose.ui.graphics.ImageBitmap
 import com.badnng.moe.chat.MediaFile
 import com.badnng.moe.chat.MediaFormat
+import com.badnng.moe.prepareTestGraphics
 import com.badnng.moe.settings.*
 import com.badnng.moe.tdlib.*
 import java.io.ByteArrayInputStream
@@ -22,6 +23,8 @@ import kotlin.test.*
 
 /** Synthetic authority, scheduler, codec and process only; no account or actual UI. */
 class ProfileStickerAvatarArtworkOwnershipTest {
+    @BeforeTest fun prepareGraphics() = prepareTestGraphics()
+
     @Test fun frozenDisplayRetainsOnlyThePreparedFrameAcrossSourceLeaseAndClipClosure() {
         val codec = FakeCodec()
         val f = Fixture(codec)

@@ -2,10 +2,12 @@ package com.badnng.moe.media
 
 import com.badnng.moe.chat.ChatError
 import com.badnng.moe.chat.ChatResult
+import com.badnng.moe.chat.MediaFormat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Surface
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -15,16 +17,20 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.GZIPOutputStream
 
-/** Explicit offline EXE acceptance: synthetic video, private loopback, raster output, no audio device. */
+/** Explicit offline EXE acceptance using synthetic sticker and video frames with no audio device. */
 object MediaNativeImageSmoke {
     fun run(report: Path) = runBlocking {
         require(report.isAbsolute && !Files.exists(report) && Files.isDirectory(report.parent))
-        val directory = Files.createTempDirectory(report.parent, "synthetic-native-video-")
+        val directory = Files.createTempDirectory(report.parent, "synthetic-native-media-")
+        val sticker = directory.resolve("fixture.tgs")
         val file = directory.resolve("fixture.mp4")
-        var stage = "fixture"
+        var stage = "sticker_raster"
         var passed = false
         try {
+            checkStickerRaster(sticker)
+            stage = "fixture"
             val ffmpeg = checkNotNull(MediaDecoder.findFfmpeg())
             MediaTools.capture(ffmpeg, listOf("-nostdin", "-hide_banner", "-loglevel", "error",
                 "-f", "lavfi", "-i", "color=c=blue:s=64x48:r=30:d=2.4", "-vf", "drawbox=color=red:t=fill:enable='gte(t,1)'",
@@ -86,6 +92,7 @@ object MediaNativeImageSmoke {
                 }
             }
         } finally {
+            runCatching { Files.deleteIfExists(sticker) }
             repeat(50) {
                 if (Files.exists(file)) runCatching { Files.deleteIfExists(file) }
                 if (Files.exists(file)) delay(20)
@@ -98,6 +105,26 @@ object MediaNativeImageSmoke {
         check(passed) { "MEDIA_NATIVE_SMOKE_FAILED" }
     }
 
+    private fun checkStickerRaster(sticker: Path) {
+        val lottie = """
+            {
+              "v":"5.5.2","fr":30,"ip":0,"op":30,"w":64,"h":48,"layers":[{
+                "ty":4,"ip":0,"op":30,"st":0,"sr":1,
+                "ks":{"o":{"a":0,"k":100},"p":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]}},
+                "shapes":[
+                  {"ty":"rc","d":1,"s":{"a":0,"k":[64,48]},"p":{"a":0,"k":[32,24]},"r":{"a":0,"k":0}},
+                  {"ty":"fl","c":{"a":0,"k":[0,1,0,1]},"o":{"a":0,"k":100},"r":1}
+                ]
+              }]
+            }
+        """.trimIndent()
+        GZIPOutputStream(Files.newOutputStream(sticker)).use { it.write(lottie.encodeToByteArray()) }
+        MediaDecoder.decode(sticker.toString(), MediaFormat.TGS).use { media ->
+            check(media.width == 64 && media.height == 48)
+            check(centerColor { media.draw(it.canvas, Rect.makeWH(64f, 48f), 0) } == 0xff00ff00.toInt())
+        }
+    }
+
     private suspend fun waitFor(player: InlineVideoPlayer, predicate: (VideoPlayerState) -> Boolean) = withTimeout(20_000) {
         while (!predicate(player.state.value)) {
             check(!player.state.value.failed) { "SYNTHETIC_VIDEO_FAILED" }
@@ -105,8 +132,10 @@ object MediaNativeImageSmoke {
         }
     }
 
-    private fun centerColor(player: InlineVideoPlayer): Int = Surface.makeRasterN32Premul(64, 48).use { surface ->
-        player.draw(surface.canvas, 64f, 48f)
+    private fun centerColor(player: InlineVideoPlayer): Int = centerColor { player.draw(it.canvas, 64f, 48f) }
+
+    private fun centerColor(draw: (Surface) -> Unit): Int = Surface.makeRasterN32Premul(64, 48).use { surface ->
+        draw(surface)
         surface.makeImageSnapshot().use { image ->
             Bitmap().use { pixels ->
                 check(pixels.allocN32Pixels(64, 48))

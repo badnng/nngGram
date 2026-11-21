@@ -1,6 +1,6 @@
 # nngGram · 聊天与媒体
 
-Windows x64、macOS arm64/x64、Linux x64。使用 Kotlin Multiplatform、Compose、Miuix `0.9.4-rc01`、Nucleus `2.5.18`、Tao 和官方 TDLib Java JNI。Windows 发布 GraalVM Native Image，macOS 和 Linux 的安装包自带 JVM。
+Windows x64、macOS arm64/x64、Linux x64。使用 Kotlin Multiplatform、Compose Multiplatform `1.13.0-rc01`、Miuix `0.9.5-beta03`、Nucleus `2.5.18`、Tao 和官方 TDLib Java JNI。Windows 发布 GraalVM Native Image，macOS 和 Linux 的安装包自带 JVM。
 
 应用默认显示真实 TDLib 运行状态：校验并加载原生库，读取版本与提交，再读取本地配置、准备数据目录并初始化单个客户端。正式构建已内置应用身份，开始页点击“开始使用”后可提交手机号、验证码和二步验证密码。登录后读取账号已有的聊天文件夹、主列表与归档，可批量阅读历史、回复、编辑、删除和转发消息，收发文本、照片、贴纸、视频和文件，并同步已读状态。视频在聊天区域内播放。引擎、账号授权和网络连接分别订阅并显示，支持本地 SOCKS5 / HTTP 代理、分类诊断、安全事件记录、停止和重启。
 

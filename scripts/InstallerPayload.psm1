@@ -29,7 +29,8 @@ function Get-NngGramPayload {
     $lookup = @{}
     foreach ($file in $files) { $lookup[$file.Relative] = $file }
     $required = @('nngGram.exe', 'tdlib.jar', 'tdjni.dll', 'manifest.properties', 'TDLib-LICENSE.txt',
-        'bin/skiko-windows-x64.dll', 'bin/nucleus_tao.dll', 'bin/libEGL.dll', 'bin/libGLESv2.dll', 'bin/jnidispatch.dll',
+        'bin/skiko-windows-x64.dll', 'bin/skiko-skottie-windows-x64.dll', 'bin/nucleus_tao.dll',
+        'bin/libEGL.dll', 'bin/libGLESv2.dll', 'bin/jnidispatch.dll',
         'media/ffmpeg.exe', 'media/ffprobe.exe', 'media/FFmpeg-LICENSE.txt')
     foreach ($relative in $required) { if (!$lookup.ContainsKey($relative)) { throw "Incomplete Native Image directory: $relative" } }
     if (!($files | Where-Object { $_.Relative.StartsWith('licenses/', [StringComparison]::OrdinalIgnoreCase) })) { throw 'TDLib dependency licenses are missing.' }
