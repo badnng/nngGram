@@ -41,6 +41,8 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 
 /** Synthetic provider/tickets only; these tests do not validate TDLib, actual codec or server pixels. */
 class SettingsProfileStickerAvatarUiTest {
+    @BeforeTest fun prepareGraphics() = prepareTestGraphics()
+
     @Test fun pickerOpenLeaseRemainsValidThroughNativeDefaultSelectAndSaveUntilClose() {
         val f = Fixture(); f.strictOwner = true
         f.scene().use { s ->
@@ -563,6 +565,8 @@ class SettingsProfileStickerAvatarUiTest {
         val f = Fixture(); f.holdDefault = true
         f.scene().use { s ->
             s.await { f.defaultCallbacks.isNotEmpty() }; val old = f.defaultCallbacks.single()
+            // The request can start before the dialog footer is placed.
+            s.text("保存")
             assertTrue(f.opening!!.loading)
             assertFalse(f.opening!!.editingEnabled, "A pending catalog read must still disable editing")
             assertTrue(s.disabledText("保存"), "A pending catalog read must still disable saving")

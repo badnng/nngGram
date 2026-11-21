@@ -260,6 +260,8 @@ class SettingsStoragePolicyUiTest {
                 val fixture = Fixture(policySnapshot(knownValues()), widthDp = 320, heightDp = 220, density = density, mode = mode)
                 fixture.session.updateExpanded(true)
                 fixture.scene().use { scene ->
+                    // Place the scroll pane before reading its baseline semantics.
+                    scene.settledFrame(frameCount = 1)
                     scene.revealDescription("缓存占用上限", fixture)
                     assertTrue(scene.visibleDescription("缓存占用上限", fixture))
                     if (density == 1.25f) scene.settledFrame().save("$mode-${density}x-capacity")
