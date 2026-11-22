@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntRect
@@ -190,6 +191,14 @@ internal fun MessageActionsMenu(
     val actions = presentation.actions
     val density = LocalDensity.current
     val viewport = LocalWindowInfo.current.containerSize
+    val resolveWorkArea = LocalShortcutWorkArea.current
+    val messageAnchor = preview?.anchorBounds?.let {
+        IntRect(it.left.roundToInt(), it.top.roundToInt(), it.right.roundToInt(), it.bottom.roundToInt())
+    }
+    val anchoredWorkArea = messageAnchor?.center?.let(resolveWorkArea)
+    var popupWorkArea by remember(resolveWorkArea) { mutableStateOf<IntRect?>(null) }
+    val workArea = if (preview != null) anchoredWorkArea else popupWorkArea
+    val menuViewport = workArea?.size ?: viewport
     val menuBackdrop = LocalWorkspaceMenuBackdrop.current ?: LocalChatBackdrop.current
     // The action rows intentionally have transparent Miuix feedback surfaces. Give
     // their one shared glass body enough of the real backdrop to remain visibly mixed.
@@ -202,29 +211,31 @@ internal fun MessageActionsMenu(
         // The outgoing menu keeps its original measurement while the picker grows.
         if (!pickerExpandedNow) availableMenuHeight = it
     } }
-    val popupPosition = remember(position, shadowPadding) { ChatShortcutPopupPosition(position, shadowPadding) }
-    val viewportHeight = (viewport.height - shadowPadding * 2).coerceAtLeast(1)
-    val fallbackMaxHeight = if (viewport.height > 0) with(density) {
+    val popupPosition = remember(position, shadowPadding, resolveWorkArea) {
+        ShortcutWorkAreaPosition(ChatShortcutPopupPosition(position, shadowPadding), resolveWorkArea,
+            onArea = { popupWorkArea = it })
+    }
+    val viewportHeight = (menuViewport.height - shadowPadding * 2).coerceAtLeast(1)
+    val fallbackMaxHeight = if (menuViewport.height > 0) with(density) {
         minOf(availableMenuHeight ?: viewportHeight, viewportHeight).toDp().coerceAtMost(600.dp)
     } else 600.dp
-    val menuWidth = if (viewport.width > 0) with(density) {
-        (viewport.width - shadowPadding * 2).coerceAtLeast(1).toDp().coerceAtMost(248.dp)
+    val menuWidth = if (menuViewport.width > 0) with(density) {
+        (menuViewport.width - shadowPadding * 2).coerceAtLeast(1).toDp().coerceAtMost(248.dp)
     } else 248.dp
-    val pickerWidth = if (viewport.width > 0) with(density) {
-        (viewport.width - shadowPadding * 2).coerceAtLeast(1).toDp().coerceAtMost(320.dp)
+    val pickerWidth = if (menuViewport.width > 0) with(density) {
+        (menuViewport.width - shadowPadding * 2).coerceAtLeast(1).toDp().coerceAtMost(320.dp)
     } else 320.dp
-    val pickerMaxHeight = if (viewport.height > 0) with(density) { viewportHeight.toDp().coerceAtMost(440.dp) } else 440.dp
-    var measuredMenuSize by remember(snapshot.token, message.id, reactionPickerExpanded, viewport,
-        preview?.anchorBounds, preview?.viewport) { mutableStateOf<IntSize?>(null) }
-    var openingSide by remember(snapshot.token, message.id, reactionPickerExpanded, viewport,
-        preview?.anchorBounds, preview?.viewport) { mutableStateOf<MessageMenuSide?>(null) }
-    val placement = preview?.let { source ->
-        val window = IntRect(0, 0, viewport.width, viewport.height)
-        val visibleViewport = source.viewport?.let { IntRect(it.left.roundToInt(), it.top.roundToInt(),
-            it.right.roundToInt(), it.bottom.roundToInt()).intersect(window) } ?: window
-        val anchor = source.anchorBounds
-        anchoredMessageMenuPlacement(IntRect(anchor.left.roundToInt(), anchor.top.roundToInt(),
-            anchor.right.roundToInt(), anchor.bottom.roundToInt()), visibleViewport,
+    val pickerMaxHeight = if (menuViewport.height > 0) with(density) { viewportHeight.toDp().coerceAtMost(440.dp) } else 440.dp
+    val window = IntRect(0, 0, viewport.width, viewport.height)
+    val placementViewport = anchoredWorkArea ?: preview?.viewport?.let {
+        IntRect(it.left.roundToInt(), it.top.roundToInt(), it.right.roundToInt(), it.bottom.roundToInt()).intersect(window)
+    } ?: window
+    var measuredMenuSize by remember(snapshot.token, message.id, reactionPickerExpanded, messageAnchor,
+        placementViewport) { mutableStateOf<IntSize?>(null) }
+    var openingSide by remember(snapshot.token, message.id, reactionPickerExpanded, messageAnchor,
+        placementViewport) { mutableStateOf<MessageMenuSide?>(null) }
+    val placement = messageAnchor?.let { anchor ->
+        anchoredMessageMenuPlacement(anchor, placementViewport,
             IntSize(with(density) { (if (reactionPickerExpanded) pickerWidth else menuWidth).roundToPx() },
                 if (openingSide == null && measuredMenuSize != null) checkNotNull(measuredMenuSize).height
                 else with(density) { (if (reactionPickerExpanded) pickerMaxHeight else 600.dp).roundToPx() }),
@@ -389,10 +400,11 @@ internal fun MessageActionsMenu(
     }
     if (showPopup) Popup(popupPositionProvider = if (preview != null) overlayPosition else popupPosition,
         onDismissRequest = { if (acceptsInput) onDismiss() },
-        properties = PopupProperties(focusable = acceptsInput, dismissOnClickOutside = !readersExpanded)) {
+        properties = PopupProperties(focusable = acceptsInput, dismissOnClickOutside = !readersExpanded,
+            clippingEnabled = workArea == null)) {
         CompositionLocalProvider(LocalChatBackdrop provides menuBackdrop) {
             if (preview != null && placement != null) MessageAnchoredMenuLayout(preview, viewport, placement,
-                shadowPadding, acceptsInput, overlayPosition, onDismiss,
+                shadowPadding, anchoredWorkArea?.topLeft ?: IntOffset.Zero, acceptsInput, overlayPosition, onDismiss,
                 fractionProgress = { fraction.value }, alphaProgress = { alpha.value },
                 rightAligned = message.outgoing, menuContent = menuContent)
             else menuContent()

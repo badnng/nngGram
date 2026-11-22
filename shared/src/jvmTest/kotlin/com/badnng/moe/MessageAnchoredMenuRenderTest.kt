@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.chat.*
@@ -141,6 +142,33 @@ class MessageAnchoredMenuRenderTest {
                     "A quick reaction retains its current native message identity and remains clickable.")
                 assertEquals(2, fixture.reactionLoads)
                 assertTrue(scene.menus().isEmpty() && scene.descriptionBounds("原位消息").isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun messageActionsCanReceiveInputPastTheOwnerWindowEdge() {
+        for (density in listOf(1f, 1.25f)) {
+            // Keep the raster/input scene large enough to simulate the screen around the owner.
+            val workArea = IntRect(-80, -40, sceneWidth(density).roundToInt(), sceneHeight(density).roundToInt())
+            val fixture = Fixture(ColorSchemeMode.Light, density, Placement.TOP, workArea = workArea)
+            fixture.viewport = IntSize((490 * density).roundToInt(), (220 * density).roundToInt())
+            fixture.scene.use { scene ->
+                scene.settledFrame()
+                val source = fixture.bubble.intersect(fixture.messageViewport())
+                scene.secondaryClickAt(source.center.x, source.center.y)
+                scene.settledFrame()
+                val menu = scene.menu()
+                assertTrue(menu.top >= source.bottom + 7f * density && menu.bottom > fixture.viewport.height,
+                    "The message menu should open below its bubble using the screen work area: $menu / $source")
+                assertTrue(scene.raisedSource().contains(source.center), "The popup must retain the source at its original location.")
+                val forward = scene.button("转发")
+                assertTrue(forward.center.y > fixture.viewport.height,
+                    "The forward action must be hit outside the owner window: $forward")
+                scene.click(forward)
+                scene.settledFrame()
+                assertEquals(1, fixture.forwards)
+                assertTrue(scene.menus().isEmpty())
             }
         }
     }
@@ -264,7 +292,7 @@ class MessageAnchoredMenuRenderTest {
     }
 
     private class Fixture(mode: ColorSchemeMode, val density: Float, val placement: Placement,
-        val message: ChatMessage = baseMessage(placement)) {
+        val message: ChatMessage = baseMessage(placement), workArea: IntRect? = null) {
         var viewport by mutableStateOf(IntSize(sceneWidth(density).roundToInt(), sceneHeight(density).roundToInt()))
         var snapshot by mutableStateOf(ChatSnapshot(enabled = true, token = ChatToken(1, 1, message.chatId),
             selected = ChatItem(message.chatId, "合成群聊", basicGroupId = 7), messages = persistentListOf(message),
@@ -277,6 +305,7 @@ class MessageAnchoredMenuRenderTest {
         var sourceMounts = 0
         var sourceOwners = 0
         var replies = 0
+        var forwards = 0
         var reactionLoads = 0
         var downloads = 0
         val reactions = mutableListOf<Pair<String, Boolean>>()
@@ -297,7 +326,7 @@ class MessageAnchoredMenuRenderTest {
             } }
             CompositionLocalProvider(LocalDensity provides Density(density), LocalWindowInfo provides resizedWindow,
                 LocalDesktopChatLayout provides DesktopChatLayout(compact = true), LocalContextMenuBackdrop provides backdrop,
-                LocalConversationMessageMenuViewport provides messageViewport()) {
+                LocalConversationMessageMenuViewport provides messageViewport(), LocalShortcutWorkArea provides { workArea }) {
                 MiuixTheme(controller = theme) {
                     Box(Modifier.requiredSize((viewport.width / density).dp, (viewport.height / density).dp)
                         .clipToBounds().background(Color(0xffadc99c))) {
@@ -322,7 +351,8 @@ class MessageAnchoredMenuRenderTest {
                                             playbackSession = null, onExpandVideo = {}, menuOpen = menuOpen,
                                             onMenuOpen = { menuOpen = true }, onMenuDismiss = ::dismiss,
                                             onReply = { replies++; dismiss() }, onQuote = {}, onJumpToReply = {}, onReact = {},
-                                            onReadDetails = {}, onEdit = {}, onForward = {}, onDelete = {}, onSearchSender = {},
+                                            onReadDetails = {}, onEdit = {}, onForward = { forwards++; dismiss() },
+                                            onDelete = {}, onSearchSender = {},
                                             pageInteractive = interactive, reserveAvatarSpace = !message.outgoing)
                                     }
                                 }

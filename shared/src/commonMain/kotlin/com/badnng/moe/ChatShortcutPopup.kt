@@ -41,6 +41,8 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ListPopupDefaults
 import top.yukonga.miuix.kmp.basic.PopupLayoutPosition
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.roundToInt
 
 /** Offline pixel probes only; production never exports menu geometry or account content. */
 internal val LocalChatShortcutPreviewBounds = staticCompositionLocalOf<((Rect?) -> Unit)?> { null }
@@ -60,6 +62,9 @@ internal fun Modifier.chatShortcutAnimatedSurface(
     val painter = remember(context, shape, shadow) { context.shadowContext.createDropShadowPainter(shape, shadow) }
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val observer = LocalChatShortcutPreviewBounds.current
+    val desktopCapture = LocalShortcutDesktopCapture.current?.takeIf { LocalChatBackdrop.current != null }
+    val desktopBackdrop = remember(desktopCapture) { desktopCapture?.let(::ShortcutDesktopBackdrop) }
+    val desktopFallback = MiuixTheme.colorScheme.surfaceContainer
     DisposableEffect(observer) { onDispose { observer?.invoke(null) } }
     val origin = remember(popupLayoutPosition) {
         TransformOrigin(if (popupLayoutPosition.isRightAligned) 1f else 0f,
@@ -75,7 +80,18 @@ internal fun Modifier.chatShortcutAnimatedSurface(
         alpha = alphaProgress()
         transformOrigin = origin
         chatShortcutShadowOutsets(shadowPadding)
-    }.onGloballyPositioned { coordinates[0] = it }.drawWithCache {
+    }.onGloballyPositioned {
+        coordinates[0] = it
+        if (desktopBackdrop != null) {
+            // Scale leaves the pivot fixed. Recover the unanimated bounds before the first paint.
+            val pivot = Offset(it.size.width * origin.pivotFractionX, it.size.height * origin.pivotFractionY)
+            val topLeft = it.localToWindow(pivot) - pivot
+            if (topLeft.x.isFinite() && topLeft.y.isFinite()) {
+                desktopBackdrop.prepare(IntRect(IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()), it.size))
+            }
+        }
+    }.drawWithCache {
+        val ownerPath = Path()
         onDrawWithContent {
             val progress = fractionProgress().coerceIn(0f, 1f)
             val visibleHeight = size.height * progress
@@ -94,7 +110,14 @@ internal fun Modifier.chatShortcutAnimatedSurface(
             }
             translate(top = clipTop) {
                 with(painter) { draw(visibleSize) }
-                clipPath(path) { translate(top = -clipTop) { this@onDrawWithContent.drawContent() } }
+                clipPath(path) {
+                    translate(top = -clipTop) {
+                        coordinates[0]?.takeIf { it.isAttached }?.let { local ->
+                            desktopBackdrop?.draw(this, local, ownerPath, desktopFallback)
+                        }
+                        this@onDrawWithContent.drawContent()
+                    }
+                }
             }
             coordinates[0]?.takeIf { it.isAttached }?.let { local ->
                 val topLeft = local.localToWindow(Offset(0f, clipTop))
@@ -139,6 +162,8 @@ internal fun ChatShortcutPopup(
     if (!show && !mounted) return
     val density = LocalDensity.current
     val viewport = LocalWindowInfo.current.containerSize
+    val workArea = LocalShortcutWorkArea.current
+    var popupArea by remember(workArea) { mutableStateOf<IntRect?>(null) }
     val padding = with(density) { ChatShortcutShadowPadding.roundToPx() }
     val gap = with(density) { verticalMargin.roundToPx() }
     val preferredBelow = remember { mutableStateOf(true) }
@@ -151,14 +176,18 @@ internal fun ChatShortcutPopup(
             availableHeight = height
         }
     }
-    val position = remember(bodyPosition, padding) { ChatShortcutPopupPosition(bodyPosition, padding) }
+    val position = remember(bodyPosition, padding, workArea) {
+        ShortcutWorkAreaPosition(ChatShortcutPopupPosition(bodyPosition, padding), workArea,
+            onArea = { popupArea = it })
+    }
     val focus = remember { FocusRequester() }
-    val maxWidth = with(density) { (viewport.width - padding * 2).coerceAtLeast(1).toDp() }
+    val availableSize = popupArea?.size ?: viewport
+    val maxWidth = with(density) { (availableSize.width - padding * 2).coerceAtLeast(1).toDp() }
     val maxHeight = with(density) {
-        minOf(viewport.height - padding * 2, availableHeight ?: Int.MAX_VALUE).coerceAtLeast(1).toDp()
+        minOf(availableSize.height - padding * 2, availableHeight ?: Int.MAX_VALUE).coerceAtLeast(1).toDp()
     }
     Popup(popupPositionProvider = position, onDismissRequest = { if (show) onDismissRequest() },
-        properties = PopupProperties(focusable = show)) {
+        properties = PopupProperties(focusable = show, clippingEnabled = popupArea == null)) {
         ChatShortcutShadowSpace(Modifier.pointerInput(show) {
             detectTapGestures { if (show) onDismissRequest() }
         }) {

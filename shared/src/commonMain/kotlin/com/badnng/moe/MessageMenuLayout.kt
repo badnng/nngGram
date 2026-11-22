@@ -106,6 +106,7 @@ internal fun MessageAnchoredMenuLayout(
     viewport: IntSize,
     placement: MessageMenuPlacement,
     shadow: Int,
+    popupMinimum: IntOffset,
     expanded: Boolean,
     position: MessageMenuOverlayPosition,
     onDismiss: () -> Unit,
@@ -163,9 +164,9 @@ internal fun MessageAnchoredMenuLayout(
         val menu = measurables[0].measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight))
         val row = measurables[1].measure(Constraints.fixed(right - left, bottom - top))
         val body = placement.body
-        val menuLeft = (body.left - shadow).coerceAtLeast(0)
+        val menuLeft = (body.left - shadow).coerceAtLeast(popupMinimum.x)
         val menuTop = (if (placement.above) body.bottom - (menu.height - shadow * 2) - shadow
-            else body.top - shadow).coerceAtLeast(0)
+            else body.top - shadow).coerceAtLeast(popupMinimum.y)
         val menuBody = IntRect(menuLeft + shadow, menuTop + shadow,
             menuLeft + menu.width - shadow, menuTop + menu.height - shadow)
         sourceExclusion[0] = menuBody

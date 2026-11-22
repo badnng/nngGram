@@ -24,7 +24,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
@@ -36,9 +39,11 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.chat.ChatItem
+import com.badnng.moe.chat.ChatListAction
 import com.badnng.moe.chat.ChatListRef
 import com.badnng.moe.chat.ChatResult
 import com.badnng.moe.chat.ChatSnapshot
@@ -274,6 +279,109 @@ class ChatListMenuPlacementRenderTest {
                 "Actions after a list change must use the replacement row's actual identity and list.")
         }
         assertEquals(0, mountedSources)
+    }
+
+    @Test
+    fun theMenuDrawsAndAcceptsActionsOutsideTheResizedOwnerWithinItsMonitor() {
+        // The larger raster represents the desktop surrounding the synthetic owner client.
+        val viewport = mutableStateOf(IntSize(470, 650))
+        val workArea = IntRect(-140, -160, 680, 690)
+        val chat = ChatItem(1, "窗外快捷菜单")
+        val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 0, null), items = persistentListOf(chat))
+        val backdrop = ContextMenuBackdropState()
+        val desktopColor = Color(0xff18283a)
+        val ownerColor = Color(0xffb8b8b8)
+        val captures = mutableListOf<IntRect>()
+        val desktopCapture = ShortcutDesktopCapture(ownerSize = { viewport.value }) { region ->
+            captures += region
+            ImageBitmap(region.width, region.height).apply {
+                Canvas(this).drawRect(Rect(0f, 0f, width.toFloat(), height.toFloat()),
+                    Paint().apply { color = Color(0xff35cc5a) })
+            }
+        }
+        var dispatched: Pair<Long, ChatListAction>? = null
+        ComposePixelScene(680, 690) {
+            val host = LocalWindowInfo.current
+            val resizedWindow = remember(host) { object : WindowInfo by host {
+                override val containerSize get() = viewport.value
+                override val containerDpSize get() = DpSize(viewport.value.width.dp, viewport.value.height.dp)
+            } }
+            val controller = remember { ThemeController(ColorSchemeMode.Light) }
+            CompositionLocalProvider(LocalDensity provides Density(1f), LocalWindowInfo provides resizedWindow,
+                LocalShortcutWorkArea provides { workArea }, LocalContextMenuBackdrop provides backdrop,
+                LocalShortcutDesktopCapture provides desktopCapture) {
+                MiuixTheme(controller = controller) {
+                    val workspace = assertNotNull(rememberWorkspaceMenuBackdrop(backdrop))
+                    CompositionLocalProvider(LocalWorkspaceMenuBackdrop provides workspace) {
+                        Box(Modifier.fillMaxSize().background(desktopColor)) {
+                            Box(Modifier.requiredSize(viewport.value.width.dp, viewport.value.height.dp)
+                                .clipToBounds().background(ownerColor).graphicsLayer {
+                                    renderEffect = if (backdrop.hasMountedMenus) BlurEffect(6f, 6f) else null
+                                }.chatBackdropSource(workspace)) {
+                                Box(Modifier.offset(165.dp, 300.dp).width(160.dp)) {
+                                    ChatListActionsAnchor(chat, snapshot, ChatFeatureActions(chatListAction = { _, id, _, action, completed ->
+                                        dispatched = id to action
+                                        completed(ChatResult(Unit))
+                                    })) {
+                                        Box(Modifier.fillMaxWidth().height(62.dp).background(Color.Magenta)
+                                            .semantics { contentDescription = chat.title })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }.use { scene ->
+            scene.settledFrame()
+            val source = assertNotNull(scene.descriptionBounds(chat.title).singleOrNull())
+            scene.secondaryClickAt(source.center.x, source.center.y)
+            scene.settledFrame()
+            assertTrue(captures.isEmpty(), "An entirely in-window menu samples only its workspace.")
+
+            viewport.value = IntSize(360, 405)
+            val resized = scene.settledFrame()
+            val raised = assertNotNull(scene.descriptionBounds("会话卡片").singleOrNull())
+            assertEquals(source.width, raised.width)
+            assertEquals(source.height, raised.height)
+            assertEquals(Color.Magenta.toArgb(), resized[source.center.x.roundToInt(), source.center.y.roundToInt()],
+                "The raised chat row stays at its original desktop coordinates.")
+
+            // Source bottom + anchor gap + menu padding + one 44 dp row + half of the pin row.
+            val pinY = source.bottom.roundToInt() + 8 + 8 + 44 + 22
+            val pinX = viewport.value.width + 16
+            assertTrue(pinY > viewport.value.height)
+            assertTrue(colorDistance(desktopColor.toArgb(), resized[pinX, pinY]) > 32,
+                "The menu body must draw past both owner edges at the pin row.")
+            saveFrame(resized, "monitor-outside-owner-opened")
+
+            scene.pressAt(610f, 180f)
+            scene.releaseAt(610f, 180f)
+            val dismissed = scene.settledFrame()
+            assertTrue(!backdrop.hasMountedMenus)
+            assertEquals(desktopColor.toArgb(), dismissed[pinX, pinY], "Outside click removes the menu and shadow.")
+
+            captures.clear()
+            scene.secondaryClickAt(source.center.x, source.center.y)
+            val opened = scene.settledFrame()
+            assertEquals(2, captures.size, "The right and bottom bands are sampled once each.")
+            assertTrue(captures.all { it.left >= viewport.value.width || it.top >= viewport.value.height },
+                "The native capture is confined to the exterior bands of the menu body: $captures")
+            assertTrue(captures.sumOf { it.width * it.height } < 238 * 236,
+                "The samples must cover less than one menu body.")
+            val exterior = opened[pinX, pinY]
+            val green = exterior ushr 8 and 255
+            assertTrue(green - (exterior ushr 16 and 255) >= 12 && green - (exterior and 255) >= 6,
+                "The exterior menu should show its synthetic blurred backdrop through the Miuix tint.")
+            assertEquals(Color.Magenta.toArgb(), opened[source.center.x.roundToInt(), source.center.y.roundToInt()])
+            saveFrame(opened, "monitor-outside-owner-backdrop")
+            scene.pressAt(pinX.toFloat(), pinY.toFloat())
+            scene.releaseAt(pinX.toFloat(), pinY.toFloat())
+            val closed = scene.settledFrame()
+            assertEquals(chat.id to ChatListAction.PIN, dispatched, "The off-window row must execute the same action.")
+            assertTrue(!backdrop.hasMountedMenus)
+            assertEquals(desktopColor.toArgb(), closed[pinX, pinY])
+        }
     }
 
     private fun assertCardStillOriginal(scene: ComposePixelScene, source: Rect, before: ComposePixelFrame,

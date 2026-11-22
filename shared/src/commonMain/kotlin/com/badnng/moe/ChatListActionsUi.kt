@@ -171,17 +171,25 @@ internal fun ChatListActionsMenu(
     }
     val density = LocalDensity.current
     val viewport = LocalWindowInfo.current.containerSize
-    val shadowPadding = 32.dp
+    val workAreaAt = LocalShortcutWorkArea.current
+    val workArea = preview?.let {
+        val click = it.bounds.topLeft + position
+        workAreaAt(IntOffset(click.x.roundToInt(), click.y.roundToInt()))
+    }
+    val placementBounds = workArea ?: IntRect(IntOffset.Zero, viewport)
+    val shadowPadding = ChatShortcutShadowPadding
     val shadowPaddingPixels = with(density) { shadowPadding.roundToPx() }
     val gapPixels = with(density) { 8.dp.roundToPx() }
-    val maxWidth = if (viewport.width > 0) with(density) {
-        (viewport.width - shadowPaddingPixels * 2).coerceAtLeast(1).toDp().coerceAtMost(238.dp)
+    val maxWidth = if (placementBounds.width > 0) with(density) {
+        (placementBounds.width - shadowPaddingPixels * 2).coerceAtLeast(1).toDp().coerceAtMost(238.dp)
     } else 238.dp
-    val maxHeight = if (viewport.height > 0) with(density) {
-        val available = if (preview == null) viewport.height - shadowPaddingPixels * 2
-        else maxOf(preview.visibleBounds.top.roundToInt() - gapPixels - shadowPaddingPixels,
-            viewport.height - preview.visibleBounds.bottom.roundToInt() - gapPixels - shadowPaddingPixels)
-        available.coerceAtLeast(1).toDp().coerceAtMost(440.dp)
+    val maxHeight = if (placementBounds.height > 0) with(density) {
+        val fullHeight = placementBounds.height - shadowPaddingPixels * 2
+        val available = if (preview == null) fullHeight else maxOf(
+            preview.visibleBounds.top.roundToInt() - placementBounds.top - gapPixels - shadowPaddingPixels,
+            placementBounds.bottom - preview.visibleBounds.bottom.roundToInt() - gapPixels - shadowPaddingPixels,
+        )
+        minOf(available, fullHeight).coerceAtLeast(1).toDp().coerceAtMost(440.dp)
     } else 440.dp
     val focus = remember { FocusRequester() }
     var menuAbove by remember { mutableStateOf(false) }
@@ -242,13 +250,16 @@ internal fun ChatListActionsMenu(
             }
         }
     }
-    val popupPosition = remember(position, shadowPaddingPixels, preview != null) {
-        if (preview != null) ChatListOverlayPosition else ChatListMenuPosition(position, shadowPaddingPixels)
+    val overlayPosition = remember { ChatListOverlayPosition() }
+    val popupPosition = if (preview != null) overlayPosition else remember(position, shadowPaddingPixels) {
+        ChatListMenuPosition(position, shadowPaddingPixels)
     }
     Popup(popupPositionProvider = popupPosition,
-        onDismissRequest = { if (expanded) onDismiss() }, properties = PopupProperties(focusable = expanded)) {
+        onDismissRequest = { if (expanded) onDismiss() },
+        properties = PopupProperties(focusable = expanded, clippingEnabled = workArea == null)) {
         CompositionLocalProvider(LocalChatBackdrop provides menuBackdrop) {
-            if (preview != null) ChatListAnchoredMenuLayout(preview, viewport, shadowPaddingPixels, gapPixels,
+            if (preview != null) ChatListAnchoredMenuLayout(preview, viewport, workArea, overlayPosition,
+                shadowPaddingPixels, gapPixels,
                 expanded, onDismiss, onDirection = { menuAbove = it }, menuContent = menuContent)
             else menuContent()
         }

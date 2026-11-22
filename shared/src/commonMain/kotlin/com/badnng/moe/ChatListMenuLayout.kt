@@ -4,6 +4,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
@@ -23,25 +26,28 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.window.PopupPositionProvider
 import kotlin.math.roundToInt
 
-internal object ChatListOverlayPosition : PopupPositionProvider {
+internal class ChatListOverlayPosition : PopupPositionProvider {
+    // Compose calls the provider during placement. A move can leave the overlay size unchanged.
+    var origin by mutableStateOf(IntOffset.Zero)
+
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
-        layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset = IntOffset.Zero
+        layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset = origin
 }
 
 internal data class ChatListMenuPlacement(val offset: IntOffset, val above: Boolean)
 
-/** Only the actions avoid the window edges. Their source never participates in this calculation. */
-internal fun anchoredChatListMenuPlacement(anchor: IntRect, window: IntSize, menu: IntSize,
+/** The work area and the source anchor are both in owner-window coordinates. */
+internal fun anchoredChatListMenuPlacement(anchor: IntRect, workArea: IntRect, menu: IntSize,
     shadow: Int, gap: Int, layoutDirection: LayoutDirection = LayoutDirection.Ltr): ChatListMenuPlacement {
     val bodyHeight = (menu.height - 2 * shadow).coerceAtLeast(0)
-    val below = (window.height - anchor.bottom - gap - shadow).coerceAtLeast(0)
-    val above = (anchor.top - gap - shadow).coerceAtLeast(0)
+    val below = (workArea.bottom - anchor.bottom - gap - shadow).coerceAtLeast(0)
+    val above = (anchor.top - workArea.top - gap - shadow).coerceAtLeast(0)
     val opensAbove = bodyHeight > below && above > below
     val x = if (layoutDirection == LayoutDirection.Rtl) anchor.right - menu.width + shadow else anchor.left - shadow
     val y = if (opensAbove) anchor.top - gap - bodyHeight - shadow else anchor.bottom + gap - shadow
     return ChatListMenuPlacement(IntOffset(
-        x.coerceIn(0, (window.width - menu.width).coerceAtLeast(0)),
-        y.coerceIn(0, (window.height - menu.height).coerceAtLeast(0))), opensAbove)
+        x.coerceIn(workArea.left, (workArea.right - menu.width).coerceAtLeast(workArea.left)),
+        y.coerceIn(workArea.top, (workArea.bottom - menu.height).coerceAtLeast(workArea.top))), opensAbove)
 }
 
 /** One fixed source layer and an independently measured menu share the native overlay window. */
@@ -49,6 +55,8 @@ internal fun anchoredChatListMenuPlacement(anchor: IntRect, window: IntSize, men
 internal fun ChatListAnchoredMenuLayout(
     source: ChatListMenuPreview,
     viewport: IntSize,
+    workArea: IntRect?,
+    position: ChatListOverlayPosition,
     shadow: Int,
     gap: Int,
     expanded: Boolean,
@@ -62,8 +70,9 @@ internal fun ChatListAnchoredMenuLayout(
     val top = visible.top.roundToInt()
     val width = visible.width.roundToInt().coerceAtLeast(0)
     val height = visible.height.roundToInt().coerceAtLeast(0)
-    Layout(modifier = Modifier.requiredSize(with(density) { viewport.width.toDp() }, with(density) { viewport.height.toDp() })
-        .pointerInput(expanded) { detectTapGestures { if (expanded) onDismiss() } },
+    val sizeModifier = if (workArea != null) Modifier else Modifier.requiredSize(
+        with(density) { viewport.width.toDp() }, with(density) { viewport.height.toDp() })
+    Layout(modifier = sizeModifier.pointerInput(expanded) { detectTapGestures { if (expanded) onDismiss() } },
         content = {
             Box { menuContent() }
             Box(Modifier.clipToBounds().drawWithContent {
@@ -75,12 +84,19 @@ internal fun ChatListAnchoredMenuLayout(
         val menu = measurables[0].measure(Constraints(maxWidth = constraints.maxWidth, maxHeight = constraints.maxHeight))
         val card = measurables[1].measure(Constraints.fixed(width, height))
         val placement = anchoredChatListMenuPlacement(IntRect(left, top, left + width, top + height),
-            viewport, IntSize(menu.width, menu.height), shadow, gap, layoutDirection)
+            workArea ?: IntRect(IntOffset.Zero, viewport), IntSize(menu.width, menu.height), shadow, gap, layoutDirection)
         onDirection(placement.above)
-        layout(viewport.width, viewport.height) {
-            menu.place(placement.offset)
+        val origin = if (workArea == null) IntOffset.Zero else
+            IntOffset(minOf(left, placement.offset.x), minOf(top, placement.offset.y))
+        val overlaySize = if (workArea == null) viewport else IntSize(
+            maxOf(left + width, placement.offset.x + menu.width) - origin.x,
+            maxOf(top + height, placement.offset.y + menu.height) - origin.y,
+        )
+        position.origin = origin
+        layout(overlaySize.width, overlaySize.height) {
+            menu.place(placement.offset - origin)
             // The layer never scales or fades with the menu; its original composition remains mounted.
-            card.place(left, top)
+            card.place(left - origin.x, top - origin.y)
         }
     }
 }

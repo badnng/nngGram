@@ -40,6 +40,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.WindowPosition
@@ -749,11 +751,13 @@ private fun NucleusApplicationScope.DesktopWindow(
     val titleDark = appDark ?: forceDark ?: isSystemInDarkTheme()
     val themeController = remember(titleDark) { ThemeController(if (titleDark) ColorSchemeMode.Dark else ColorSchemeMode.Light) }
     val onAppTheme: (Boolean) -> Unit = remember(forceDark) { { appDark = it } }
+    val windowsHost = com.badnng.moe.platform.DesktopPlatform.current.isWindows
     MiuixTheme(controller = themeController) {
         NucleusDecoratedWindowTheme(isDark = titleDark) {
             DecoratedWindow(
                 onCloseRequest = onClose, title = title, state = state,
                 minimumSize = DpSize(geometry.minimumWidth.dp, geometry.minimumHeight.dp),
+                nativePopupLayers = windowsHost,
             ) {
                 val activity = remember(nucleusWindow) {
                     WindowActivityGate(nucleusWindow.focusFlow, nucleusWindow.minimizedFlow)
@@ -761,8 +765,21 @@ private fun NucleusApplicationScope.DesktopWindow(
                 DisposableEffect(activity) { onDispose { activity.close() } }
                 val active = activity.active.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.CREATED)
                 val nativeOwner = nucleusWindow.unsafe.taoWindow?.nativeHandle
+                val shortcutOwner = nativeOwner?.takeIf { it != 0L && windowsHost }
+                // Tao updates WindowState.position on native moves, so an open menu rechecks its monitor.
+                val shortcutWorkArea: (IntOffset) -> IntRect? = remember(shortcutOwner, shortcutOwner?.let { state.position }) {
+                    { anchor -> shortcutOwner?.let { WindowsShortcutWorkArea.find(it, anchor) } }
+                }
+                val ownerWindowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
+                val shortcutCapture = remember(shortcutOwner, ownerWindowInfo) {
+                    shortcutOwner?.let { handle ->
+                        ShortcutDesktopCapture({ ownerWindowInfo.containerSize }) { region ->
+                            WindowsShortcutBackdrop.capture(handle, region)
+                        }
+                    }
+                }
                 val clipboard: DesktopClipboardHost = remember(nativeOwner) {
-                    if (com.badnng.moe.platform.DesktopPlatform.current.isWindows) WindowsClipboard(checkNotNull(nativeOwner))
+                    if (windowsHost) WindowsClipboard(checkNotNull(nativeOwner))
                     else DesktopSystemClipboard()
                 }
                 val retryingClipboard = remember(clipboard) { RetryingClipboard(clipboard) }
@@ -771,6 +788,8 @@ private fun NucleusApplicationScope.DesktopWindow(
                     LocalClipboardManager provides clipboard.manager,
                     LocalAttachmentClipboard provides clipboard,
                     LocalNativeDialogOwner provides nativeOwner,
+                    LocalShortcutWorkArea provides shortcutWorkArea,
+                    LocalShortcutDesktopCapture provides shortcutCapture,
                     LocalWindowActivity provides activity.active,
                     LocalWindowActivityState provides active,
                     LocalAppThemeObserver provides onAppTheme,
