@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -26,6 +27,52 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 
 class ChatGlassRenderTest {
+    @Test
+    fun mixedWorkspaceSourceRecordsOnlyDuringAConsumerLifetime() {
+        val ownership = ContextMenuBackdropState()
+        val expanded = mutableStateOf<Boolean?>(null)
+        val sourceColor = mutableStateOf(Color.Red)
+        val plainModal = Any()
+        var sourceDraws = 0
+        ComposePixelScene(160, 100) {
+            val controller = remember { ThemeController(ColorSchemeMode.Light) }
+            MiuixTheme(controller = controller) {
+                val backdrop = assertNotNull(rememberWorkspaceMenuBackdrop(ownership))
+                Canvas(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+                    sourceDraws++
+                    drawRect(sourceColor.value)
+                }
+                CompositionLocalProvider(LocalContextMenuBackdrop provides ownership) {
+                    expanded.value?.let {
+                        ContextMenuBackdropRegistration(it, blurBackground = false, samplesWorkspaceGlass = true)
+                        Box(Modifier.size(80.dp).chatGlassSurface(15.dp, shadow = false,
+                            tintAlpha = 0f, backdrop = backdrop))
+                    }
+                }
+            }
+        }.use { scene ->
+            scene.settledFrame(frameCount = 3)
+            fun changedSourceFrame(phase: String, expected: Int): ComposePixelFrame {
+                sourceDraws = 0
+                sourceColor.value = if (sourceColor.value == Color.Red) Color.Blue else Color.Red
+                val frame = scene.settledFrame(frameCount = 1, stepMillis = 16)
+                assertEquals(expected, sourceDraws, phase)
+                return frame
+            }
+            changedSourceFrame("closed", 1)
+            ownership.update(plainModal, expanded = true)
+            changedSourceFrame("unrelated modal", 1)
+            expanded.value = true
+            val firstOpen = changedSourceFrame("first opening frame", 2)
+            assertTrue(distance(firstOpen[40, 40], firstOpen[100, 40]) < 4,
+                "The first mounted frame already samples the current workspace source.")
+            expanded.value = false
+            changedSourceFrame("closing with glass still mounted", 2)
+            expanded.value = null
+            changedSourceFrame("disposed", 1)
+        }
+    }
+
     @Test
     fun progressiveEdgesReallyBlurTheirSourceAndTheGlassTracksSourceChanges() {
         for (density in listOf(1f, 1.25f)) {

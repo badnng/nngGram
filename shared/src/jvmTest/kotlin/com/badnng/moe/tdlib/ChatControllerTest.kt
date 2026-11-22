@@ -821,6 +821,40 @@ class ChatControllerTest {
     }
 
     @Test
+    fun downloadProjectionPromotesEarlyProgressAndRetainsOutstandingOwners() {
+        val fixture = selectedFixture()
+        val file = MediaFile(4, size = 100, canDownload = true)
+        val early = file.copy(downloading = true, downloadedSize = 20)
+        fixture.event(ChatEvent.FileUpdated(early))
+        assertFalse(file.id in fixture.state.mediaFiles)
+        assertTrue(fixture.state.downloadingFiles.isEmpty())
+
+        fixture.event(ChatEvent.NewMessage(message(10).copy(kind = MessageKind.PHOTO, media = MessageMedia(file))))
+        assertEquals(early, fixture.state.mediaFiles[file.id])
+        val nativeDownloads = fixture.state.downloadingFiles
+        assertEquals(setOf(file.id), nativeDownloads)
+        fixture.event(ChatEvent.FileUpdated(early.copy(id = 5)))
+        fixture.event(ChatEvent.FileUpdated(early.copy(downloadedSize = 50)))
+        assertSame(nativeDownloads, fixture.state.downloadingFiles)
+        assertEquals(50L, fixture.state.mediaFiles.getValue(file.id).downloadedSize)
+
+        val token = fixture.state.token
+        val artwork = MediaDownloadOwner(token, 10, MediaDownloadPurpose.ARTWORK, 301)
+        fixture.controller.downloadFile(token, file.id)
+        val manualRequest = fixture.transport.downloads.single()
+        fixture.controller.acquireOwnedMedia(artwork, file.id)
+        assertEquals(2, fixture.transport.downloads.size)
+        fixture.event(ChatEvent.FileUpdated(file.copy(downloadedSize = 80)))
+        assertEquals(setOf(file.id), fixture.state.downloadingFiles)
+        manualRequest.result(ChatResult(early))
+        fixture.flush()
+        assertEquals(setOf(file.id), fixture.state.downloadingFiles)
+        fixture.controller.releaseOwnedMedia(artwork, file.id)
+        assertTrue(fixture.state.downloadingFiles.isEmpty())
+        assertEquals(setOf(file.id), nativeDownloads)
+    }
+
+    @Test
     fun fileDownloadFailureCanRetryAndContentReplacementUsesTheNewFile() {
         val fixture = selectedFixture()
         val first = MediaFile(4, canDownload = true)

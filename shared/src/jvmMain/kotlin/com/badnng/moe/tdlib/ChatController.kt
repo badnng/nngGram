@@ -147,6 +147,7 @@ internal class ChatController(
     private var files = persistentMapOf<Int, MediaFile>()
     private var knownFiles = persistentMapOf<Int, MediaFile>()
     private val knownFileIds = mutableSetOf<Int>()
+    private var nativeDownloadingFiles = persistentSetOf<Int>()
     private val fileRequests = mutableMapOf<Int, Long>()
     private val fileVersions = mutableMapOf<Int, Long>()
     private var fileErrors = persistentMapOf<Int, ChatError>()
@@ -205,9 +206,6 @@ internal class ChatController(
     private var nextRetrySecond: Long? = null
     private var peerPresentationRevision = 0L
     private var peerPresentation: PeerPresentation? = null
-    private var downloadingFilesSource = files
-    private var downloadingKnownFiles = knownFiles
-    private var nativeDownloadingFiles = persistentSetOf<Int>()
 
     fun start() {
         if (snapshot.enabled || deactivated) return
@@ -3609,7 +3607,14 @@ internal class ChatController(
 
     private fun storeFile(id: Int, file: MediaFile) {
         if (files[id] != file) files = files.putting(id, file)
-        if (id in knownFileIds && knownFiles[id] != file) knownFiles = knownFiles.putting(id, file)
+        if (id !in knownFileIds) return
+        val previous = knownFiles[id]
+        if (previous == file) return
+        knownFiles = knownFiles.putting(id, file)
+        if ((previous?.downloading == true) != file.downloading) {
+            nativeDownloadingFiles = if (file.downloading) nativeDownloadingFiles.adding(id)
+            else nativeDownloadingFiles.removing(id)
+        }
     }
 
     private fun rememberSender(id: Long) {
@@ -3734,13 +3739,6 @@ internal class ChatController(
     }
 
     private fun displayedDownloadingFiles(): PersistentSet<Int> {
-        if (downloadingFilesSource !== files || downloadingKnownFiles !== knownFiles) {
-            downloadingFilesSource = files
-            downloadingKnownFiles = knownFiles
-            val updated = files.values.asSequence().filter { it.downloading && it.id in knownFileIds }
-                .map { it.id }.toCollection(persistentSetOf<Int>().builder()).build()
-            if (nativeDownloadingFiles != updated) nativeDownloadingFiles = updated
-        }
         if (fileRequests.isEmpty() && ownedFullRequests.isEmpty()) return nativeDownloadingFiles
         return fileRequests.keys.toPersistentSet().addingAll(ownedFullRequests.keys.map { it.second }).addingAll(nativeDownloadingFiles)
     }

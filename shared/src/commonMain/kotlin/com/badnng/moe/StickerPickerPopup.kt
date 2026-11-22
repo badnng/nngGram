@@ -103,7 +103,7 @@ private fun StickerPickerForSelection(
     val shown = if (show) snapshot else retained ?: return
     // The selector keeps its anchor button visible while its own sampled glass softens
     // the background. It still owns timeline suppression through the retained exit.
-    ContextMenuBackdropRegistration(show, blurBackground = false)
+    ContextMenuBackdropRegistration(show, blurBackground = false, samplesWorkspaceGlass = true)
     val currentMounted by rememberUpdatedState(onMountedChange)
     val currentHover by rememberUpdatedState(onHoverChanged)
     DisposableEffect(Unit) {

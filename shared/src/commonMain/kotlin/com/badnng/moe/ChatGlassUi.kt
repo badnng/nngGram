@@ -42,13 +42,23 @@ internal val LocalWorkspaceMenuBackdrop = staticCompositionLocalOf<LayerBackdrop
 internal val ConversationComposerBlurFeather = 24.dp
 
 @Composable
-internal fun rememberChatBackdrop(surface: Color = MiuixTheme.colorScheme.surface): LayerBackdrop? {
+internal fun rememberChatBackdrop(
+    surface: Color = MiuixTheme.colorScheme.surface,
+    shouldCapture: () -> Boolean = { true },
+): LayerBackdrop? {
     if (!isRuntimeShaderSupported()) return null
     return rememberLayerBackdrop {
-        drawRect(surface)
-        drawContent()
+        if (shouldCapture()) {
+            drawRect(surface)
+            drawContent()
+        }
     }
 }
+
+/** Keep the source coordinates attached and record content while a glass consumer is mounted. */
+@Composable
+internal fun rememberWorkspaceMenuBackdrop(owners: ContextMenuBackdropState): LayerBackdrop? =
+    rememberChatBackdrop(shouldCapture = { owners.hasWorkspaceGlassOwners })
 
 /** The wallpaper source already draws its own backing and is shared across panels. */
 @Composable

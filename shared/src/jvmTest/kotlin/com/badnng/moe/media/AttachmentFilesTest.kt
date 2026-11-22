@@ -102,9 +102,18 @@ class AttachmentFilesTest {
         assertEquals(768, info.displayHeight)
         assertEquals(4.0, info.duration, "Playback and sending retain the existing full container timeline")
         assertEquals(576.0 / 768, info.aspectRatio)
+        assertEquals(405 to 540, playbackRasterSize(info.displayWidth, info.displayHeight))
         assertFailsWith<AttachmentFailure> {
             AttachmentFiles.parseVideoInfo("[STREAM]\ncodec_type=video\ncodec_name=mjpeg\nwidth=32\nheight=32\nattached_pic=1\nduration=3\n[/STREAM]", false)
         }
+    }
+
+    @Test
+    fun playbackRasterKeepsSmallFramesAndBoundsLargeFramesInBothAxes() {
+        assertEquals(64 to 48, playbackRasterSize(64, 48))
+        assertEquals(960 to 540, playbackRasterSize(1920, 1080))
+        assertEquals(960 to 240, playbackRasterSize(1920, 480))
+        assertEquals(1 to 1, playbackRasterSize(1, 1))
     }
 
     @Test

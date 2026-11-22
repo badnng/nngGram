@@ -14,6 +14,7 @@ import org.jetbrains.skia.Rect
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 @Immutable
 internal data class VideoPlayerState(
@@ -36,6 +37,13 @@ internal interface VideoAudioOutput : AutoCloseable {
     fun start()
     fun write(bytes: ByteArray, length: Int)
     fun drain()
+}
+
+/** Keep square-pixel display geometry without sending upscaled source frames through the pipe. */
+internal fun playbackRasterSize(displayWidth: Int, displayHeight: Int): Pair<Int, Int> {
+    val scale = minOf(1.0, 960.0 / displayWidth, 540.0 / displayHeight)
+    return (displayWidth * scale).roundToInt().coerceAtLeast(1) to
+        (displayHeight * scale).roundToInt().coerceAtLeast(1)
 }
 
 /** Streaming playback uses one displayed frame, one decoded frame, and bounded PCM buffers.
@@ -214,9 +222,7 @@ internal class InlineVideoPlayer(
         var audioJob: Job? = null
         try {
             if (!sourceIsActive()) return@coroutineScope
-            val ratio = metadata.aspectRatio.coerceIn(1.0 / 64, 64.0)
-            val width = min(960.0, 540.0 * ratio).toInt().coerceAtLeast(2)
-            val height = (width / ratio).toInt().coerceAtLeast(2)
+            val (width, height) = playbackRasterSize(metadata.displayWidth, metadata.displayHeight)
             // Keep decoder preroll so fps can supply the frame spanning a sparse timestamp
             // at a seek boundary, including the final interval before EOF.
             // Hold the final picture through an audio-only tail. Limit output to the

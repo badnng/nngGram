@@ -186,6 +186,8 @@ internal fun ConversationPane(
     val reading = mediaActive && !videoExpanded
     val currentEditShortcutActive by rememberUpdatedState(mediaActive && !videoExpanded)
     val currentSnapshot by rememberUpdatedState(snapshot)
+    val history = remember(snapshot.messages) { ConversationHistoryIndex(snapshot.messages) }
+    val currentHistory by rememberUpdatedState(history)
     val currentReadDraft by rememberUpdatedState(readDraft)
     val currentReadDraftRevision by rememberUpdatedState(readDraftRevision)
     val currentOnDraft by rememberUpdatedState(onDraft)
@@ -294,13 +296,17 @@ internal fun ConversationPane(
     }
     val visibleIds by remember {
         derivedStateOf {
-            val layout = messageScroll.layoutInfo
-            val byPresentation = currentSnapshot.messages.associateBy { it.presentationId }
-            if (composerBounds.height <= 0f) emptySet() else layout.visibleItemsInfo
-                .filter { it.offset + it.size > layout.viewportStartOffset && it.offset < layout.viewportEndOffset }
-                .mapNotNull { (it.key as? Long)?.let { key -> byPresentation[key]?.id } }.filter { id ->
-                    messageBounds[id]?.let { visibleConversationArea(it, videoViewport, headerBounds, composerBounds) > 0f } == true
-                }.toSet()
+            if (composerBounds.height <= 0f) emptySet() else buildSet {
+                val layout = messageScroll.layoutInfo
+                val historyIndex = currentHistory
+                for (item in layout.visibleItemsInfo) {
+                    if (item.offset + item.size <= layout.viewportStartOffset || item.offset >= layout.viewportEndOffset) continue
+                    val key = item.key as? Long ?: continue
+                    val id = historyIndex.messageIdAtPresentation(key) ?: continue
+                    val bounds = messageBounds[id] ?: continue
+                    if (visibleConversationArea(bounds, videoViewport, headerBounds, composerBounds) > 0f) add(id)
+                }
+            }
         }
     }
     val translationSettings = LocalSettingsPreferences.current.translation
@@ -311,8 +317,8 @@ internal fun ConversationPane(
     val translationMessages = {
         val latest = currentSnapshot
         if (latest.token != token || latest.selected?.supportsTranslation() != true) emptyList()
-        else latest.messages.asReversed().mapNotNull { message ->
-            if (message.chatId == chat.id && message.id in visibleIds) message.translationMessage() else null
+        else currentHistory.inHistoryOrder(visibleIds).asReversed().mapNotNull { message ->
+            if (message.chatId == chat.id) message.translationMessage() else null
         }
     }
     val translations = rememberConversationTranslation(translationSettings, translating,
@@ -327,7 +333,7 @@ internal fun ConversationPane(
         }
     }
     val entryTargetPresent = pendingEntryPosition?.let { position ->
-        snapshot.messages.any { it.id == position.messageId && it.chatId == position.chatId }
+        history.message(position.messageId)?.chatId == position.chatId
     } == true
     LaunchedEffect(token, pendingEntryPosition, snapshot.jumpRevision, snapshot.jumpMessageId,
         snapshot.historyLoading, entryTargetPresent) {
@@ -370,7 +376,7 @@ internal fun ConversationPane(
         val target = snapshot.jumpMessageId ?: return@LaunchedEffect
         if (appliedJumpRevision == snapshot.jumpRevision) return@LaunchedEffect
         if (snapshot.unreadBoundary?.firstUnreadMessageId == target && snapshot.pinned.loading) return@LaunchedEffect
-        val index = snapshot.messages.asReversed().indexOfFirst { it.id == target }
+        val index = history.reverseIndex(target)
         if (!snapshot.historyLoading && index >= 0) {
             val restoredPosition = pendingEntryPosition?.takeIf { it.messageId == target && it.chatId == chat.id }
             var placementLayout = messageScroll.layoutInfo
@@ -386,11 +392,11 @@ internal fun ConversationPane(
                         if (headerBounds.height > 0f && videoViewport.height > 0f &&
                             messageScroll.layoutInfo.afterContentPadding >= expectedTop - 1f)
                             messageScroll.layoutInfo.visibleItemsInfo.firstOrNull {
-                                it.key == currentSnapshot.messages.firstOrNull { message -> message.id == target }?.presentationId
+                                it.key == currentHistory.message(target)?.presentationId
                             }?.size else null
                     }.filterNotNull().first()
                 }
-                val currentIndex = currentSnapshot.messages.asReversed().indexOfFirst { it.id == target }
+                val currentIndex = currentHistory.reverseIndex(target)
                 if (itemHeight != null && currentIndex >= 0) {
                     val desiredTop = (headerBounds.bottom - videoViewport.top).coerceAtLeast(0f) + with(density) {
                         (16.dp + ConversationMessageVerticalOffset).toPx()
@@ -452,7 +458,7 @@ internal fun ConversationPane(
     LaunchedEffect(token, mediaActive, videoExpanded) {
         if (mediaActive && !videoExpanded) snapshotFlow {
             val state = currentSnapshot
-            val candidates = state.messages.mapNotNull { message ->
+            val candidates = currentHistory.inHistoryOrder(videoBounds.keys).mapNotNull { message ->
                 val media = message.media ?: return@mapNotNull null
                 val bounds = videoBounds[message.id] ?: return@mapNotNull null
                 val file = state.mediaFiles[media.file.id] ?: media.file
@@ -475,7 +481,7 @@ internal fun ConversationPane(
             }
         }
     }
-    val playingMessage = snapshot.messages.firstOrNull { it.id == playMessageId && it.media?.format == MediaFormat.VIDEO }
+    val playingMessage = playMessageId?.let(history::message)?.takeIf { it.media?.format == MediaFormat.VIDEO }
     val playbackSession = playingMessage?.let { message ->
         val media = checkNotNull(message.media)
         val file = snapshot.mediaFiles[media.file.id] ?: media.file
@@ -494,21 +500,21 @@ internal fun ConversationPane(
         }
     }
     LaunchedEffect(snapshot.messages, menuMessageId, reactionTarget, mutationTarget) {
-        if (playMessageId != null && snapshot.messages.none { it.id == playMessageId && it.media?.format == MediaFormat.VIDEO }) {
+        if (playMessageId?.let { history.message(it)?.media?.format != MediaFormat.VIDEO } == true) {
             playMessageId = null
             videoExpanded = false
         }
-        if (menuMessageId != null && snapshot.messages.none { it.id == menuMessageId }) {
+        if (menuMessageId?.let { history.message(it) == null } == true) {
             menuMessageId = null
             features.closeMessageActions(token)
         }
-        if (enlarged != null && snapshot.messages.none { it.id == enlarged?.id && it.kind == MessageKind.PHOTO }) enlarged = null
-        if (mutationTarget != null && snapshot.messages.none { it.id == mutationTarget?.messageId }) {
+        if (enlarged?.let { history.message(it.id)?.kind != MessageKind.PHOTO } == true) enlarged = null
+        if (mutationTarget?.let { history.message(it.messageId) == null } == true) {
             mutationTarget = null
             mutationSubmitted = false
             features.closeMessageActions(token)
         }
-        if (reactionTarget != null && snapshot.messages.none { it.id == reactionTarget }) {
+        if (reactionTarget?.let { history.message(it) == null } == true) {
             reactionTarget = null
             features.closeReactions(token)
         }
@@ -535,7 +541,9 @@ internal fun ConversationPane(
     }
     LaunchedEffect(token, reading) {
         if (reading) snapshotFlow {
-            currentSnapshot.messages.filter { it.id in visibleIds && !it.outgoing && it.delivery == MessageDelivery.SENT }.map { it.id }
+            currentHistory.inHistoryOrder(visibleIds).mapNotNull { message ->
+                message.id.takeIf { !message.outgoing && message.delivery == MessageDelivery.SENT }
+            }
         }.distinctUntilChanged().collectLatest { ids ->
             if (ids.isNotEmpty()) delay(300)
             currentVisibleAction(token, ids, true)
@@ -682,7 +690,7 @@ internal fun ConversationPane(
     }
     val save = saveTarget
     val saveAllowed = save?.let { snapshot.isCurrentMedia(it) &&
-        snapshot.messages.firstOrNull { message -> message.id == it.messageId }?.canBeSaved == true && !chat.hasProtectedContent } == true
+        history.message(it.messageId)?.canBeSaved == true && !chat.hasProtectedContent } == true
     LaunchedEffect(save, saveAllowed) {
         if (!saveAllowed) saveTarget = null
     }
@@ -771,6 +779,7 @@ internal fun ConversationPane(
                                     read = message.outgoing && message.delivery == MessageDelivery.SENT && message.id <= chat.lastReadOutboxId,
                                     pageInteractive = pageInteractive && !outgoingWindow,
                                     onRetry = { if (currentPageInteractive) onRetry(message.id) }, snapshot = snapshot, features = features,
+                                    messageInCurrentHistory = true,
                                     visible = enlarged == null && !videoExpanded && message.id in visibleIds,
                                     animate = reading && message.id in visibleIds,
                                     playing = playMessageId == message.id && !videoExpanded,
@@ -1386,6 +1395,7 @@ internal fun MessageBubble(
     onSaveAs: ((String, String) -> Unit)? = null,
     translation: String? = null,
     showTranslationOriginal: Boolean = false,
+    messageInCurrentHistory: Boolean = snapshot.messages.any { it.id == message.id && it.chatId == message.chatId },
 ) {
     val compactLayout = LocalDesktopChatLayout.current.compact
     val senderAvatarSize = 33.dp
@@ -1405,7 +1415,7 @@ internal fun MessageBubble(
     val copyAllowed = message.canBeSaved && snapshot.token.chatId == message.chatId &&
         snapshot.selected?.id == message.chatId && snapshot.selected?.hasProtectedContent == false
     val sourceAvailable = snapshot.enabled && snapshot.token.chatId == message.chatId &&
-        snapshot.selected?.id == message.chatId && snapshot.messages.any { it.id == message.id && it.chatId == message.chatId }
+        snapshot.selected?.id == message.chatId && messageInCurrentHistory
     if (message.media?.format == MediaFormat.FILE)
         AutomaticMediaVisibility(features, snapshot.token, message.id, visible && animate && pageInteractive && sourceAvailable)
     var menuOwnerToken by remember { mutableStateOf(snapshot.token) }

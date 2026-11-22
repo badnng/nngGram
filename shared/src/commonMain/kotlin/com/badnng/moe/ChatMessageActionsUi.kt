@@ -139,7 +139,7 @@ internal fun MessageActionsMenu(
     val mountedChange by rememberUpdatedState(onMountedChange)
     SideEffect { mountedChange(showPopup || tailSource != null) }
     DisposableEffect(Unit) { onDispose { mountedChange(false) } }
-    if (showPopup) ContextMenuBackdropRegistration(acceptsInput, owner = backdropOwner)
+    if (showPopup) ContextMenuBackdropRegistration(acceptsInput, owner = backdropOwner, samplesWorkspaceGlass = true)
     ContextMenuClearSourceRegistration(backdropOwner, tailSource)
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
     val copyScope = rememberCoroutineScope()

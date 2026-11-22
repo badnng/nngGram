@@ -118,14 +118,15 @@ class ShortcutMenuGlassRenderTest {
         for (density in listOf(1f, 1.25f)) for (mode in listOf(ColorSchemeMode.Light, ColorSchemeMode.Dark)) {
             val colored = mutableStateOf(false)
             val expanded = mutableStateOf(false)
+            val ownership = ContextMenuBackdropState()
             ComposePixelScene((900 * density).roundToInt(), (660 * density).roundToInt()) {
                 val controller = remember { ThemeController(mode) }
                 CompositionLocalProvider(LocalDensity provides Density(density)) {
                     MiuixTheme(controller = controller) {
-                        val workspaceBackdrop = assertNotNull(rememberChatBackdrop())
+                        val workspaceBackdrop = assertNotNull(rememberWorkspaceMenuBackdrop(ownership))
                         val listBackdrop = assertNotNull(rememberChatBackdrop())
                         CompositionLocalProvider(LocalWorkspaceMenuBackdrop provides workspaceBackdrop,
-                            LocalChatBackdrop provides listBackdrop) {
+                            LocalChatBackdrop provides listBackdrop, LocalContextMenuBackdrop provides ownership) {
                             Box(Modifier.fillMaxSize()) {
                                 StripedSource(workspaceBackdrop, colored)
                                 Box(Modifier.offset(490.dp, 160.dp).size(72.dp, 450.dp)) {

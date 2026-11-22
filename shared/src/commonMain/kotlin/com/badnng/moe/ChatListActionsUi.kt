@@ -144,7 +144,7 @@ internal fun ChatListActionsMenu(
     val currentMountedChange by rememberUpdatedState(onMountedChange)
     SideEffect { currentMountedChange(true) }
     DisposableEffect(Unit) { onDispose { currentMountedChange(false) } }
-    ContextMenuBackdropRegistration(expanded)
+    ContextMenuBackdropRegistration(expanded, samplesWorkspaceGlass = true)
     val token = snapshot.token
     val scope = rememberCoroutineScope()
     val currentToken by rememberUpdatedState(snapshot.token)

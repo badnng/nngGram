@@ -160,7 +160,7 @@ internal fun ChatWorkspace(
     }
     val accountMenuDrawn by remember(accountMenuProgress) { derivedStateOf { accountMenuProgress() > 0f } }
     val contextMenuBackdrop = remember(snapshot.token.generation) { ContextMenuBackdropState() }
-    val workspaceMenuBackdrop = rememberChatBackdrop()
+    val workspaceMenuBackdrop = rememberWorkspaceMenuBackdrop(contextMenuBackdrop)
     val wallpaperBackdrop = rememberChatWallpaperBackdrop()
     val contextMenuProgressState = animateFloatAsState(if (contextMenuBackdrop.hasExpandedBlurOwners) 1f else 0f,
         folmeSpring(damping = 1f, response = .23f, visibilityThreshold = .001f), label = "context menu backdrop")

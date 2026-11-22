@@ -23,7 +23,7 @@ import androidx.compose.ui.layout.positionInWindow
 /** Transient UI ownership only. Closing menus retain ownership through their exit frames. */
 @Stable
 internal class ContextMenuBackdropState {
-    private data class Owner(val expanded: Boolean, val blurBackground: Boolean)
+    private data class Owner(val expanded: Boolean, val blurBackground: Boolean, val samplesWorkspaceGlass: Boolean)
 
     private val owners = mutableStateMapOf<Any, Owner>()
     private val clearSources = mutableStateMapOf<Any, MessageMenuPreview>()
@@ -32,6 +32,7 @@ internal class ContextMenuBackdropState {
     val isExpanded: Boolean get() = owners.values.any { it.expanded }
     val hasExpandedBlurOwners: Boolean get() = owners.values.any { it.expanded && it.blurBackground }
     val hasMountedMenus: Boolean get() = owners.isNotEmpty()
+    val hasWorkspaceGlassOwners: Boolean get() = owners.values.any { it.samplesWorkspaceGlass }
     internal val hasClearSourceHost: Boolean get() = clearSourceHosts > 0
     internal val clearSourcePreviews: Collection<MessageMenuPreview> get() = clearSources.values
 
@@ -39,8 +40,8 @@ internal class ContextMenuBackdropState {
     internal fun hasExpandedBlurOwnerOtherThan(owner: Any): Boolean =
         owners.any { (key, value) -> key != owner && value.expanded && value.blurBackground }
 
-    internal fun update(owner: Any, expanded: Boolean, blurBackground: Boolean = true) {
-        owners[owner] = Owner(expanded, blurBackground)
+    internal fun update(owner: Any, expanded: Boolean, blurBackground: Boolean = true, samplesWorkspaceGlass: Boolean = false) {
+        owners[owner] = Owner(expanded, blurBackground, samplesWorkspaceGlass)
     }
     internal fun remove(owner: Any) { owners.remove(owner) }
     internal fun attachClearSourceHost() { clearSourceHosts++ }
@@ -57,9 +58,9 @@ internal val LocalContextMenuBlurProgress = staticCompositionLocalOf<() -> Float
 /** Call only while the popup is mounted, including its retained closing content. */
 @Composable
 internal fun ContextMenuBackdropRegistration(expanded: Boolean, blurBackground: Boolean = true,
-    owner: Any = remember { Any() }) {
+    owner: Any = remember { Any() }, samplesWorkspaceGlass: Boolean = false) {
     val state = LocalContextMenuBackdrop.current
-    SideEffect { state?.update(owner, expanded, blurBackground) }
+    SideEffect { state?.update(owner, expanded, blurBackground, samplesWorkspaceGlass) }
     DisposableEffect(state, owner) { onDispose { state?.remove(owner) } }
 }
 
