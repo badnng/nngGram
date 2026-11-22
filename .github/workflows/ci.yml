@@ -94,7 +94,6 @@ jobs:
     timeout-minutes: 180
     outputs:
       artifact_name: ${{ steps.package.outputs.artifact_name }}
-      artifact_url: ${{ steps.upload.outputs.artifact-url }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -191,7 +190,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Package metadata failed.' }
           "artifact_name=nngGram-windows-x64-${{ github.run_id }}-${{ github.run_attempt }}" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        id: upload
         with:
           name: ${{ steps.package.outputs.artifact_name }}
           path: |
@@ -250,8 +248,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B .github/scripts/release_ci.py "$RUNNER_TEMP/release-dist" --posix-directory "$RUNNER_TEMP/release-posix"
   telegram:
-    name: Send CI ZIP to Telegram
-    needs: [plan, native]
+    name: Send desktop CI packages to Telegram
+    needs: [plan, native, posix]
     # 在仓库 Variables 中显式启用；PR、fork 和其它分支不会向频道发消息。
     if: >-
       vars.TELEGRAM_ENABLED == 'true' && needs.plan.outputs.mode == 'quick' &&
@@ -259,7 +257,7 @@ jobs:
       vars.DISTRIBUTION_REPOSITORY != '' && github.repository == vars.DISTRIBUTION_REPOSITORY &&
       (github.ref_name == github.event.repository.default_branch || github.ref == 'refs/heads/dev')
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 160
     # 同一机器人在多个临时服务器之间切换前必须结束上一次发送。
     concurrency:
       group: telegram-ci-channel
@@ -282,10 +280,18 @@ jobs:
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
         run: python3 -B .github/scripts/telegram_ci.py --check-config
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - name: Download Windows CI packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: ${{ needs.native.outputs.artifact_name }}
           path: ${{ runner.temp }}/ci-dist
+
+      - name: Download macOS and Linux CI installers
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: nngGram-posix-*-${{ github.run_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/ci-posix
 
       - name: Restore official Bot API binary
         id: bot-api-cache
@@ -307,13 +313,12 @@ jobs:
           path: ${{ runner.temp }}/telegram-bot-api-bin
           key: ${{ steps.bot-api-cache.outputs.cache-primary-key }}
 
-      - name: Send ZIP or download link through selected Bot API
-        timeout-minutes: 25
+      - name: Send installers and any size-limit download links
+        timeout-minutes: 110
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           TELEGRAM_BOT_API_BINARY: ${{ runner.temp }}/telegram-bot-api-bin/telegram-bot-api
-          ARTIFACT_URL: ${{ needs.native.outputs.artifact_url }}
-        run: python3 -B .github/scripts/telegram_ci.py "$RUNNER_TEMP/ci-dist"
+        run: python3 -B .github/scripts/telegram_ci.py "$RUNNER_TEMP/ci-dist" --posix-directory "$RUNNER_TEMP/ci-posix"

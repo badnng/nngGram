@@ -1,4 +1,4 @@
-"""Upload a CI ZIP using local Bot API, or hosted Bot API without application credentials."""
+"""Send the CI installers through the configured Telegram Bot API."""
 
 import argparse
 from contextlib import contextmanager
@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -16,11 +17,19 @@ import urllib.error
 import urllib.request
 import uuid
 
+from build_mode import valid_version
+
 
 MAX_DOCUMENT_BYTES = 2_000_000_000  # 官方 local 模式上限为 2000 MB。
 CLOUD_MAX_DOCUMENT_BYTES = 50_000_000  # 官方托管 Bot API 的保守 50 MB 阈值。
 LOCAL_API = "http://127.0.0.1:8081"
 CLOUD_API = "https://api.telegram.org"
+DOCUMENT_CONTENT_TYPES = {
+    ".zip": "application/zip",
+    ".msi": "application/x-msdownload",
+    ".deb": "application/vnd.debian.binary-package",
+    ".dmg": "application/x-apple-diskimage",
+}
 
 
 class TelegramAPIError(RuntimeError):
@@ -105,26 +114,53 @@ def caption(info):
     )
 
 
-def notification_fields(info, artifact_url):
+def notification_fields(info):
+    run_url = info["runUrl"]
     return {
         "chat_id": normalize_chat_id(os.environ["TELEGRAM_CHAT_ID"]),
         "parse_mode": "HTML",
         "caption": caption(info),
         "reply_markup": json.dumps({"inline_keyboard": [[
-            {"text": "下载 Actions 产物", "url": artifact_url},
-            {"text": "构建详情", "url": info["runUrl"]},
+            {"text": "下载 Actions 产物", "url": f"{run_url}#artifacts"},
+            {"text": "构建详情", "url": run_url},
         ]]}, ensure_ascii=False),
     }
 
 
-def request_payload(info, archive, artifact_url):
-    size = archive.stat().st_size
-    if not 0 < size <= MAX_DOCUMENT_BYTES:
-        raise ValueError("ZIP must be nonempty and no larger than the local Bot API limit of 2000 MB")
-    fields = notification_fields(info, artifact_url)
-    # server 与脚本在同一 runner，直接读取文件；不将整个 ZIP 载入 Python 内存。
-    fields["document"] = archive.resolve().as_uri()
-    return fields
+def nonempty_file_size(path):
+    try:
+        entry = path.lstat()
+    except OSError:
+        raise ValueError(f"Distribution file is missing or unreadable: {path.name}") from None
+    if not stat.S_ISREG(entry.st_mode) or getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError(f"Distribution file must be a regular file: {path.name}")
+    if entry.st_size <= 0:
+        raise ValueError(f"Distribution file must be nonempty: {path.name}")
+    return entry.st_size
+
+
+def read_packages(windows_directory, posix_directory):
+    metadata = windows_directory / "build-info.json"
+    nonempty_file_size(metadata)
+    info = json.loads(metadata.read_text(encoding="utf-8"))
+    if not isinstance(info, dict) or not isinstance(info.get("versionName"), str):
+        raise ValueError("Build metadata requires a numeric package version")
+    version = valid_version(info["versionName"])
+    windows = (
+        ("zip", f"nngGram-{version}-windows-x64.zip"),
+        ("installer", f"nngGram-{version}-windows-x64.msi"),
+    )
+    artifacts = info.get("artifacts")
+    if not isinstance(artifacts, dict) or any(
+        not isinstance(artifacts.get(kind), dict) or artifacts[kind].get("file") != name
+        for kind, name in windows
+    ):
+        raise ValueError("Windows package metadata must match the ZIP and MSI for the build version")
+    paths = [windows_directory / name for _, name in windows]
+    paths.extend(posix_directory / f"nngGram-{version}-{target}" for target in (
+        "linux-x64.deb", "macos-arm64.dmg", "macos-x64.dmg",
+    ))
+    return info, [(path, nonempty_file_size(path)) for path in paths]
 
 
 def api_call(token, method, fields=None, *, endpoint=LOCAL_API, timeout=30, document=None):
@@ -141,9 +177,10 @@ def api_call(token, method, fields=None, *, endpoint=LOCAL_API, timeout=30, docu
             for name, value in (fields or {}).items()
         ]
         filename = document.name.replace('"', "%22").replace("\r", "%0D").replace("\n", "%0A")
+        document_type = DOCUMENT_CONTENT_TYPES[document.suffix]
         parts.append(
             f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="{filename}"\r\n'
-            'Content-Type: application/zip\r\n\r\n'.encode("utf-8")
+            f'Content-Type: {document_type}\r\n\r\n'.encode("utf-8")
         )
         parts.extend([document.read_bytes(), f"\r\n--{boundary}--\r\n".encode("utf-8")])
         body = b"".join(parts)
@@ -234,16 +271,48 @@ def local_server(binary):
                     process.wait(timeout=10)
 
 
-def publish(binary, token, fields):
+def publish_documents(token, fields, packages, endpoint):
+    cloud = endpoint == CLOUD_API
+    limit = CLOUD_MAX_DOCUMENT_BYTES if cloud else MAX_DOCUMENT_BYTES
+    attachments = [path for path, size in packages if size <= limit]
+    oversized = [path.name for path, size in packages if size > limit]
+    chat = {"chat_id": fields["chat_id"]}
+
+    if oversized:
+        summary = fields.copy()
+        reason = ("未配置完整的 Telegram App API，已回退到普通 Bot API。\n"
+                  "以下安装包超过 50 MB 上传限制" if cloud else "以下安装包超过 2000 MB 上传限制")
+        filenames = "\n".join(f"<code>{html.escape(name)}</code>" for name in oversized)
+        summary["text"] = (
+            f"{summary.pop('caption')}\n\n{reason}，请从 Actions 下载（需登录 GitHub）。\n{filenames}"
+        )
+        api_call(token, "sendMessage", summary, endpoint=endpoint)
+        print(f"Telegram CI download link sent for {len(oversized)} oversized packages")
+
+    for index, path in enumerate(attachments):
+        if oversized or index:
+            time.sleep(1)
+        document_fields = fields if index == 0 and not oversized else chat
+        try:
+            # 网络超时后不自动重发。Local Bot API 在同一 runner 上直接读取文件。
+            if cloud:
+                api_call(token, "sendDocument", document_fields, endpoint=endpoint, timeout=1200, document=path)
+            else:
+                api_call(token, "sendDocument", {**document_fields, "document": path.resolve().as_uri()},
+                         endpoint=endpoint, timeout=1200)
+        except RuntimeError as error:
+            raise RuntimeError(f"{path.name}: {error}") from None
+        print(f"Telegram CI package uploaded: {path.name}")
+
+
+def publish_local(binary, token, fields, packages):
     with local_server(binary) as process:
         local_started = False
         try:
             logout_cloud(token)
             local_started = True
             wait_ready(token, process)
-            # 只提交一次，网络超时后不自动重发，避免频道重复收到 ZIP。
-            api_call(token, "sendDocument", fields, timeout=1200)
-            print("Telegram CI ZIP uploaded")
+            publish_documents(token, fields, packages, LOCAL_API)
         finally:
             if local_started and process.poll() is None:
                 try:
@@ -253,38 +322,18 @@ def publish(binary, token, fields):
                     print("::warning::Local Bot API logout failed; the temporary server will still be stopped")
 
 
-def publish_cloud(token, info, archive, artifact_url):
-    size = archive.stat().st_size
-    if size <= 0:
-        raise ValueError("ZIP must be nonempty")
-    fields = notification_fields(info, artifact_url)
-    # 云端模式不启动本地服务，也不调用 logOut；只发送一次，避免超时后重复通知。
-    if size > CLOUD_MAX_DOCUMENT_BYTES:
-        fields["text"] = fields.pop("caption") + (
-            "\n\n未配置完整的 Telegram App API，已回退到普通 Bot API。"
-            "ZIP 超过 50 MB 上传限制，请从 Actions 下载（需登录 GitHub）。"
-        )
-        api_call(token, "sendMessage", fields, endpoint=CLOUD_API)
-        print("Telegram CI download link sent; ZIP exceeds the hosted Bot API 50 MB upload limit")
-    else:
-        api_call(token, "sendDocument", fields, endpoint=CLOUD_API, timeout=1200, document=archive)
-        print("Telegram CI ZIP uploaded through hosted Bot API")
-
-
-def main(directory):
+def main(windows_directory, posix_directory):
     mode = validate_config()
-    info = json.loads((directory / "build-info.json").read_text(encoding="utf-8"))
-    archive = directory / info["artifacts"]["zip"]["file"]
-    if archive.parent.resolve() != directory.resolve() or not archive.is_file():
-        raise ValueError("Invalid ZIP path")
+    token = os.environ["TELEGRAM_BOT_TOKEN"]
+    info, packages = read_packages(windows_directory, posix_directory)
+    fields = notification_fields(info)
     if mode == "cloud":
-        publish_cloud(os.environ["TELEGRAM_BOT_TOKEN"], info, archive, os.environ["ARTIFACT_URL"])
+        publish_documents(token, fields, packages, CLOUD_API)
     else:
         binary = Path(os.environ["TELEGRAM_BOT_API_BINARY"]).resolve()
         if not binary.is_file() or not os.access(binary, os.X_OK):
             raise ValueError("Local Bot API server binary is missing or not executable")
-        fields = request_payload(info, archive, os.environ["ARTIFACT_URL"])
-        publish(binary, os.environ["TELEGRAM_BOT_TOKEN"], fields)
+        publish_local(binary, token, fields, packages)
 
 
 if __name__ == "__main__":
@@ -295,15 +344,16 @@ if __name__ == "__main__":
     signal.signal(signal.SIGINT, interrupted)
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path, nargs="?")
+    parser.add_argument("--posix-directory", type=Path)
     parser.add_argument("--check-config", action="store_true")
     args = parser.parse_args()
     try:
         if args.check_config:
             check_config()
-        elif args.directory is not None:
-            main(args.directory)
+        elif args.directory is not None and args.posix_directory is not None:
+            main(args.directory, args.posix_directory)
         else:
-            parser.error("directory is required for upload")
+            parser.error("the Windows directory and --posix-directory are required for upload")
     except (ValueError, RuntimeError, KeyError) as error:
         print(f"Telegram notification failed: {error}", file=sys.stderr)
         sys.exit(1)

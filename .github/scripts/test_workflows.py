@@ -59,6 +59,19 @@ class WorkflowTests(unittest.TestCase):
         self.assertLess(build.index('actions/cache/save@'), build.index('Build the platform installer'))
         self.assertNotIn('gh release', build)
 
+    def test_telegram_uses_all_same_run_installers_on_trusted_quick_builds(self):
+        text = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')
+        telegram = text.split('  telegram:', 1)[1]
+        self.assertIn('needs: [plan, native, posix]', telegram)
+        self.assertIn("vars.TELEGRAM_ENABLED == 'true'", telegram)
+        self.assertIn("needs.plan.outputs.mode == 'quick'", telegram)
+        self.assertIn("github.event_name != 'pull_request'", telegram)
+        self.assertIn('github.repository == vars.DISTRIBUTION_REPOSITORY', telegram)
+        self.assertIn('name: ${{ needs.native.outputs.artifact_name }}', telegram)
+        self.assertIn('pattern: nngGram-posix-*-${{ github.run_id }}', telegram)
+        self.assertIn('merge-multiple: true', telegram)
+        self.assertIn('"$RUNNER_TEMP/ci-dist" --posix-directory "$RUNNER_TEMP/ci-posix"', telegram)
+
     def test_tdlib_dependency_retention_precedes_application_tests(self):
         action = (ROOT / '.github/actions/prepare-native/action.yml').read_text(encoding='utf-8')
         workflow = (ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8')

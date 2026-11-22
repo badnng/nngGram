@@ -186,7 +186,9 @@ git push origin v0.2.0
 
 只有白名单仓库的上述分发入口会注入正式应用身份。Actions 安装包及测试报告保存 14 天，正式版本附件保存在 GitHub Releases。源码中不公开真实凭据；客户端二进制内的应用身份可被提取，不能当作服务端秘密。
 
-可选 Telegram 分发沿用自动回退：设 `TELEGRAM_ENABLED=true`，提供 `TELEGRAM_BOT_TOKEN` 和 `TELEGRAM_CHAT_ID` Secrets。可选的 `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` 用于临时 Bot API 服务，和桌面应用身份分开。任一为空时跳过本地服务；50,000,000 字节以内发附件，超限发送 Actions 下载链接并提示需要登录 GitHub。未启用时不发送通知。
+设 `TELEGRAM_ENABLED=true` 并配置 `TELEGRAM_BOT_TOKEN` 和 `TELEGRAM_CHAT_ID` 后，受信任分支的日常 CI 会等各平台打包成功，再发送本次构建的 Windows x64 MSI 和便携 ZIP、Linux x64 DEB、macOS Apple Silicon 和 Intel DMG。
+
+`TELEGRAM_API_ID` / `TELEGRAM_API_HASH` 用于临时 Bot API 服务，与桌面应用身份分开。两项齐全时，每个附件可上传至 2,000 MB。任一为空时，CI 跳过本地服务并使用普通 Bot API，单个附件上限为 50 MB。能上传的包仍会发送，超限的文件列在同一条构建通知里，可登录 GitHub 从本次 Actions 运行下载。
 
 构建方式参考了 [Kotatogram Windows CI](https://github.com/kotatogram/kotatogram-desktop/blob/dev/.github/workflows/win.yml) 与 [Forkgram 构建说明](https://github.com/forkgram/TelegramAndroid/blob/dev/BUILDING.md)，保留本项目的 Kotlin/Nucleus/Tao 工具链，不使用其他客户端的应用凭据。
 

@@ -1,9 +1,7 @@
 """Offline regression checks for publishing boundaries; never contacts Telegram/GitHub."""
 
-from contextlib import contextmanager
 from email import policy
 from email.parser import BytesParser
-import hashlib
 import io
 import json
 import os
@@ -11,18 +9,40 @@ import subprocess
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 import urllib.error
 
 import telegram_ci
 
 class TelegramTests(unittest.TestCase):
+    package_names = (
+        "nngGram-1.0.0-windows-x64.zip", "nngGram-1.0.0-windows-x64.msi",
+        "nngGram-1.0.0-linux-x64.deb", "nngGram-1.0.0-macos-arm64.dmg", "nngGram-1.0.0-macos-x64.dmg",
+    )
+
     def setUp(self):
         self.info = {
-            "projectName": "澎湃记", "runNumber": "42", "versionName": "1.0", "branch": "master",
+            "projectName": "澎湃记", "runNumber": "42", "versionName": "1.0.0", "branch": "master",
             "commit": "a" * 40, "commitMessage": "<b>用户 & 提交</b> " + "😀" * 700,
             "runUrl": "https://github.com/test/repo/actions/runs/42",
         }
+        self.bot_credentials = {"TELEGRAM_BOT_TOKEN": "test-token", "TELEGRAM_CHAT_ID": "@test"}
+
+    def stage_packages(self, root):
+        windows, posix = Path(root) / "Windows packages", Path(root) / "POSIX packages"
+        windows.mkdir()
+        posix.mkdir()
+        paths = [directory / filename for directory, filename in zip([windows] * 2 + [posix] * 3, self.package_names)]
+        metadata = {**self.info, "artifacts": {
+            "zip": {"file": paths[0].name}, "installer": {"file": paths[1].name},
+        }}
+        (windows / "build-info.json").write_text(json.dumps(metadata), encoding="utf-8")
+        (windows / "payload-sha256.json").write_text("[]", encoding="utf-8")
+        for path in paths:
+            path.write_bytes(b"synthetic package")
+        for path in paths[2:]:
+            path.with_suffix(f"{path.suffix}.sha256").write_text("synthetic checksum", encoding="utf-8")
+        return windows, posix, paths
 
     def test_caption_escapes_untrusted_commit_text(self):
         text = telegram_ci.caption(self.info)
@@ -32,14 +52,14 @@ class TelegramTests(unittest.TestCase):
     def test_message_template_keeps_layout_and_accepts_other_project_names(self):
         with patch.dict(os.environ, {"TELEGRAM_CHAT_ID": "@test"}):
             info = {**self.info, "projectName": "模组 <CI> & 测试", "commitMessage": "修复采样"}
-            fields = telegram_ci.notification_fields(info, "https://github.com/artifact")
+            fields = telegram_ci.notification_fields(info)
         self.assertEqual(fields["caption"], (
             "<b>模组 &lt;CI&gt; &amp; 测试 | CI Build #42</b>\n"
-            "Version: 1.0\nBranch: master\nCommit: <code>aaaaaaa</code>\n\n"
+            "Version: 1.0.0\nBranch: master\nCommit: <code>aaaaaaa</code>\n\n"
             "Commit message:\n<pre>修复采样</pre>"
         ))
         self.assertEqual(json.loads(fields["reply_markup"])["inline_keyboard"], [[
-            {"text": "下载 Actions 产物", "url": "https://github.com/artifact"},
+            {"text": "下载 Actions 产物", "url": f"{self.info['runUrl']}#artifacts"},
             {"text": "构建详情", "url": self.info["runUrl"]},
         ]])
 
@@ -54,7 +74,7 @@ class TelegramTests(unittest.TestCase):
                 "TELEGRAM_API_ID": "", "TELEGRAM_API_HASH": "",
             }):
                 self.assertEqual(telegram_ci.validate_config(), "cloud")
-                fields = telegram_ci.notification_fields(self.info, "https://github.com/artifact")
+                fields = telegram_ci.notification_fields(self.info)
                 self.assertEqual(fields["chat_id"], expected)
 
     def test_chat_id_rejects_display_names_and_invite_links_without_echoing_them(self):
@@ -107,23 +127,6 @@ class TelegramTests(unittest.TestCase):
             self.assertIn(hint, str(captured.exception))
             self.assertNotIn(description, str(captured.exception))
 
-    def test_large_archive_uses_local_file_without_loading_it_into_memory(self):
-        with patch.dict(os.environ, {"TELEGRAM_CHAT_ID": "@test"}):
-            archive = MagicMock()
-            archive.resolve.return_value.as_uri.return_value = "file:///tmp/ci%20build.archive"
-            for size in (1, 50_000_000, 50_000_001, 2_000_000_000):
-                archive.stat.return_value.st_size = size
-                fields = telegram_ci.request_payload(self.info, archive, "https://github.com/artifact")
-                self.assertEqual(fields["document"], "file:///tmp/ci%20build.archive")
-                self.assertEqual(fields["parse_mode"], "HTML")
-                self.assertIn("https://github.com/artifact", fields["reply_markup"])
-                self.assertLess(len(json.dumps(fields)), 10000)
-            archive.read_bytes.assert_not_called()
-            for size in (0, 2_000_000_001):
-                archive.stat.return_value.st_size = size
-                with self.assertRaisesRegex(ValueError, "2000 MB"):
-                    telegram_ci.request_payload(self.info, archive, "https://github.com/artifact")
-
     def test_http_error_does_not_expose_token(self):
         token = "DO_NOT_LOG_THIS_TOKEN"
         error = urllib.error.HTTPError(f"https://api.telegram.org/bot{token}/sendDocument", 403, token, {}, io.BytesIO(b'{}'))
@@ -148,75 +151,125 @@ class TelegramTests(unittest.TestCase):
 
     def test_hosted_api_uploads_actual_multipart_document(self):
         opener = MagicMock()
-        opener.open.return_value.__enter__.return_value = io.BytesIO(b'{"ok":true,"result":{"message_id":2}}')
-        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {"TELEGRAM_CHAT_ID": "@test"}), \
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, self.bot_credentials), \
                 patch.object(telegram_ci.urllib.request, "build_opener", return_value=opener):
-            archive = Path(temporary) / "test build.archive"
-            archive.write_bytes(b"ZIP\x00\xff\r\nbytes")
-            telegram_ci.publish_cloud("test-token", self.info, archive, "https://github.com/artifact")
-            opener.open.assert_called_once()
-            request = opener.open.call_args.args[0]
-            self.assertEqual(request.full_url, "https://api.telegram.org/bottest-token/sendDocument")
-            message = BytesParser(policy=policy.default).parsebytes(
-                f"Content-Type: {request.get_header('Content-type')}\r\n\r\n".encode() + request.data
-            )
-            parts = {part.get_param("name", header="content-disposition"): part for part in message.iter_parts()}
-            self.assertEqual(parts["document"].get_filename(), archive.name)
-            self.assertEqual(parts["document"].get_payload(decode=True), archive.read_bytes())
-            self.assertEqual(parts["parse_mode"].get_payload(decode=True), b"HTML")
-            self.assertEqual(parts["caption"].get_payload(decode=True).decode(), telegram_ci.caption(self.info))
-            self.assertIn(b"https://github.com/artifact", parts["reply_markup"].get_payload(decode=True))
+            fields = telegram_ci.notification_fields(self.info)
+            for extension, mime_type in (
+                (".zip", "application/zip"), (".msi", "application/x-msdownload"),
+                (".deb", "application/vnd.debian.binary-package"), (".dmg", "application/x-apple-diskimage"),
+            ):
+                with self.subTest(extension=extension):
+                    opener.open.return_value.__enter__.return_value = io.BytesIO(b'{"ok":true,"result":{"message_id":2}}')
+                    archive = Path(temporary) / f"test build{extension}"
+                    archive.write_bytes(b"ZIP\x00\xff\r\nbytes")
+                    telegram_ci.api_call("test-token", "sendDocument", fields,
+                                         endpoint=telegram_ci.CLOUD_API, document=archive)
+                    request = opener.open.call_args.args[0]
+                    self.assertEqual(request.full_url, "https://api.telegram.org/bottest-token/sendDocument")
+                    message = BytesParser(policy=policy.default).parsebytes(
+                        f"Content-Type: {request.get_header('Content-type')}\r\n\r\n".encode() + request.data
+                    )
+                    parts = {part.get_param("name", header="content-disposition"): part for part in message.iter_parts()}
+                    self.assertEqual(parts["document"].get_filename(), archive.name)
+                    self.assertEqual(parts["document"].get_content_type(), mime_type)
+                    self.assertEqual(parts["document"].get_payload(decode=True), archive.read_bytes())
+                    self.assertEqual(parts["parse_mode"].get_payload(decode=True), b"HTML")
+                    self.assertEqual(parts["caption"].get_payload(decode=True).decode(), telegram_ci.caption(self.info))
+                    self.assertIn(f"{self.info['runUrl']}#artifacts".encode(), parts["reply_markup"].get_payload(decode=True))
 
-    def test_hosted_api_upload_limit_and_oversize_link_fallback(self):
-        with patch.dict(os.environ, {"TELEGRAM_CHAT_ID": "@test"}):
-            for size in (1, 50_000_000, 50_000_001, 2_000_000_001):
-                with self.subTest(size=size), patch.object(telegram_ci, "api_call") as api:
-                    archive = MagicMock()
-                    archive.stat.return_value.st_size = size
-                    telegram_ci.publish_cloud("test-token", self.info, archive, "https://github.com/artifact")
-                    api.assert_called_once()
-                    args, kwargs = api.call_args
-                    self.assertEqual(kwargs["endpoint"], telegram_ci.CLOUD_API)
-                    if size <= 50_000_000:
-                        self.assertEqual(args[1], "sendDocument")
-                        self.assertIs(kwargs["document"], archive)
-                    else:
-                        self.assertEqual(args[1], "sendMessage")
-                        self.assertIn("50 MB", args[2]["text"])
-                        self.assertNotIn("caption", args[2])
-                        self.assertNotIn("document", kwargs)
-                    self.assertIn("https://github.com/artifact", args[2]["reply_markup"])
-                    archive.read_bytes.assert_not_called()
-            with patch.object(telegram_ci, "api_call") as api:
-                archive.stat.return_value.st_size = 0
-                with self.assertRaisesRegex(ValueError, "nonempty"):
-                    telegram_ci.publish_cloud("test-token", self.info, archive, "https://github.com/artifact")
+    def test_cloud_sends_all_five_packages_and_has_no_local_server_dependency(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, self.bot_credentials, clear=True), \
+                patch.object(telegram_ci, "api_call") as api, patch.object(telegram_ci, "local_server") as server, \
+                patch.object(telegram_ci.time, "sleep") as sleep:
+            windows, posix, paths = self.stage_packages(temporary)
+            telegram_ci.main(windows, posix)
+            server.assert_not_called()
+            summary = telegram_ci.notification_fields(self.info)
+            expected = [call("test-token", "sendDocument", summary if index == 0 else {"chat_id": "@test"},
+                             endpoint=telegram_ci.CLOUD_API, timeout=1200, document=path)
+                        for index, path in enumerate(paths)]
+            self.assertEqual(api.call_args_list, expected)
+            self.assertEqual(sleep.call_args_list, [call(1)] * 4)
+
+    def test_oversized_packages_share_one_link_notice_and_fitting_packages_still_upload(self):
+        with patch.dict(os.environ, self.bot_credentials):
+            fields = telegram_ci.notification_fields(self.info)
+            paths = tuple(Path(name) for name in self.package_names)
+            for endpoint, limit, label in (
+                (telegram_ci.CLOUD_API, 50_000_000, "50 MB"), (telegram_ci.LOCAL_API, 2_000_000_000, "2000 MB"),
+            ):
+                with self.subTest(endpoint=endpoint), patch.object(telegram_ci, "api_call") as api, \
+                        patch.object(telegram_ci.time, "sleep") as sleep, patch.object(Path, "read_bytes") as read:
+                    sizes = (limit + 1, limit, limit + 1, 20, 20)
+                    telegram_ci.publish_documents("test-token", fields, list(zip(paths, sizes)), endpoint)
+                    methods = [request.args[1] for request in api.call_args_list]
+                    self.assertEqual(methods, ["sendMessage", "sendDocument", "sendDocument", "sendDocument"])
+                    summary = api.call_args_list[0].args[2]
+                    self.assertIn(label, summary["text"])
+                    self.assertIn("需登录 GitHub", summary["text"])
+                    self.assertNotIn("caption", summary)
+                    self.assertIn(paths[0].name, summary["text"])
+                    self.assertIn(paths[2].name, summary["text"])
+                    self.assertIn(f"{self.info['runUrl']}#artifacts", summary["reply_markup"])
+                    for request, path in zip(api.call_args_list[1:], (paths[1], paths[3], paths[4])):
+                        self.assertNotIn(path.name, summary["text"])
+                        self.assertNotIn("caption", request.args[2])
+                        if endpoint == telegram_ci.CLOUD_API:
+                            self.assertEqual(request.kwargs["document"], path)
+                        else:
+                            self.assertEqual(request.args[2]["document"], path.resolve().as_uri())
+                            self.assertNotIn("document", request.kwargs)
+                    self.assertEqual(sleep.call_args_list, [call(1)] * 3)
+                    read.assert_not_called()
+
+    def test_all_packages_over_cloud_limit_send_only_one_notification(self):
+        with patch.dict(os.environ, self.bot_credentials), patch.object(telegram_ci, "api_call") as api, \
+                patch.object(telegram_ci.time, "sleep") as sleep:
+            fields = telegram_ci.notification_fields(self.info)
+            packages = [(Path(name), 50_000_001) for name in self.package_names]
+            telegram_ci.publish_documents("test-token", fields, packages, telegram_ci.CLOUD_API)
+            api.assert_called_once()
+            self.assertEqual(api.call_args.args[1], "sendMessage")
+            self.assertTrue(all(name in api.call_args.args[2]["text"] for name in self.package_names))
+            sleep.assert_not_called()
+
+    def test_preflight_rejects_missing_or_empty_packages_before_any_post(self):
+        for issue in ("missing", "nonempty", "regular file"):
+            with self.subTest(issue=issue), tempfile.TemporaryDirectory() as temporary, \
+                    patch.dict(os.environ, self.bot_credentials, clear=True), patch.object(telegram_ci, "api_call") as api:
+                windows, posix, paths = self.stage_packages(temporary)
+                paths[-1].unlink()
+                if issue == "nonempty":
+                    paths[-1].touch()
+                elif issue == "regular file":
+                    paths[-1].mkdir()
+                with self.assertRaisesRegex(ValueError, issue):
+                    telegram_ci.main(windows, posix)
                 api.assert_not_called()
 
-    def test_cloud_main_needs_no_application_credentials_binary_or_runner(self):
-        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {
-            "TELEGRAM_BOT_TOKEN": "test-token", "TELEGRAM_CHAT_ID": "@test",
-            "ARTIFACT_URL": "https://github.com/artifact",
-        }, clear=True), patch.object(telegram_ci, "api_call") as api, \
-                patch.object(telegram_ci, "local_server") as server:
-            directory = Path(temporary)
-            (directory / "app.archive").write_bytes(b"fake ZIP")
-            (directory / "build-info.json").write_text(json.dumps({**self.info, "artifacts": {"zip": {"file": "app.archive"}}}), encoding="utf-8")
-            telegram_ci.main(directory)
-            server.assert_not_called()
-            api.assert_called_once()
-            self.assertEqual(api.call_args.args[1], "sendDocument")
-            self.assertEqual(api.call_args.kwargs["endpoint"], telegram_ci.CLOUD_API)
+    def test_preflight_rejects_wrong_version_or_path_in_windows_metadata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            windows, posix, _ = self.stage_packages(temporary)
+            metadata = windows / "build-info.json"
+            info = json.loads(metadata.read_text(encoding="utf-8"))
+            originals = info["artifacts"]
+            for name in ("../nngGram-1.0.0-windows-x64.zip", "nngGram-2.0.0-windows-x64.zip"):
+                with self.subTest(name=name):
+                    info["artifacts"] = {**originals, "zip": {"file": name}}
+                    metadata.write_text(json.dumps(info), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "package metadata"):
+                        telegram_ci.read_packages(windows, posix)
 
     def test_cloud_failure_is_not_retried_or_replaced_with_another_message(self):
-        for size in (10, 50_000_001):
-            with self.subTest(size=size), patch.dict(os.environ, {"TELEGRAM_CHAT_ID": "@test"}), \
-                    patch.object(telegram_ci, "api_call", side_effect=telegram_ci.TelegramAPIError("sendDocument", 0)) as api:
-                archive = MagicMock()
-                archive.stat.return_value.st_size = size
-                with self.assertRaises(telegram_ci.TelegramAPIError):
-                    telegram_ci.publish_cloud("test-token", self.info, archive, "https://github.com/artifact")
+        for size, method in ((10, "sendDocument"), (50_000_001, "sendMessage")):
+            with self.subTest(size=size), patch.dict(os.environ, self.bot_credentials), \
+                    patch.object(telegram_ci, "api_call", side_effect=telegram_ci.TelegramAPIError(method, 0)) as api:
+                fields = telegram_ci.notification_fields(self.info)
+                packages = [(Path(self.package_names[0]), size), (Path(self.package_names[1]), 10)]
+                with self.assertRaisesRegex(RuntimeError, f"Telegram {method} failed"):
+                    telegram_ci.publish_documents("test-token", fields, packages, telegram_ci.CLOUD_API)
                 api.assert_called_once()
+                self.assertEqual(api.call_args.args[1], method)
 
     def test_cloud_logout_tolerates_only_already_logged_out_or_cooldown(self):
         for code in (401, 429, 403, 500, 0):
@@ -227,25 +280,38 @@ class TelegramTests(unittest.TestCase):
                     with self.assertRaises(telegram_ci.TelegramAPIError):
                         telegram_ci.logout_cloud("test-token")
 
-    def test_local_server_logs_out_even_if_upload_fails_without_reposting(self):
+    def test_local_batch_uses_one_server_and_logs_out_even_after_a_partial_upload(self):
         process = MagicMock()
         process.poll.return_value = None
         for failed in (True, False):
             with self.subTest(failed=failed):
-                def call(token, method, *args, **kwargs):
-                    if failed and method == "sendDocument":
+                def send(token, method, fields=None, **kwargs):
+                    if failed and method == "sendDocument" and fields["document"].endswith(self.package_names[1]):
                         raise telegram_ci.TelegramAPIError(method, 0)
                     return True
 
-                with patch.object(telegram_ci, "local_server") as server, patch.object(telegram_ci, "logout_cloud"), \
-                        patch.object(telegram_ci, "wait_ready"), patch.object(telegram_ci, "api_call", side_effect=call) as api:
+                with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, self.bot_credentials), \
+                        patch.object(telegram_ci, "local_server") as server, \
+                        patch.object(telegram_ci, "logout_cloud") as logout, patch.object(telegram_ci, "wait_ready") as ready, \
+                        patch.object(telegram_ci, "api_call", side_effect=send) as api, \
+                        patch.object(telegram_ci.time, "sleep"), patch.object(Path, "read_bytes") as read:
+                    windows, posix, paths = self.stage_packages(temporary)
+                    info, packages = telegram_ci.read_packages(windows, posix)
+                    fields = telegram_ci.notification_fields(info)
                     server.return_value.__enter__.return_value = process
                     if failed:
-                        with self.assertRaises(telegram_ci.TelegramAPIError):
-                            telegram_ci.publish(Path("server"), "test-token", {"document": "file:///tmp/a.archive"})
+                        with self.assertRaisesRegex(RuntimeError, "windows-x64.msi: Telegram sendDocument failed"):
+                            telegram_ci.publish_local(Path("server"), "test-token", fields, packages)
+                        paths = paths[:2]
                     else:
-                        telegram_ci.publish(Path("server"), "test-token", {"document": "file:///tmp/a.archive"})
-                    self.assertEqual([item.args[1] for item in api.call_args_list], ["sendDocument", "logOut"])
+                        telegram_ci.publish_local(Path("server"), "test-token", fields, packages)
+                    server.assert_called_once_with(Path("server"))
+                    logout.assert_called_once_with("test-token")
+                    ready.assert_called_once_with("test-token", process)
+                    read.assert_not_called()
+                    self.assertEqual([item.args[1] for item in api.call_args_list], ["sendDocument"] * len(paths) + ["logOut"])
+                    self.assertEqual([item.args[2]["document"] for item in api.call_args_list[:-1]],
+                                     [path.resolve().as_uri() for path in paths])
 
     def test_native_process_is_stopped_and_session_directory_removed_on_failure(self):
         process = MagicMock()
