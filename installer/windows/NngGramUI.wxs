@@ -73,7 +73,7 @@
       </Dialog>
       <Dialog Id="ShortcutOptionsDlg" Width="370" Height="270" Title="nngGram 安装">
         <Control Id="Title" Type="Text" X="20" Y="20" Width="330" Height="25" Text="{\WixUI_Font_Bigger}选择快捷方式" />
-        <Control Id="Description" Type="Text" X="20" Y="55" Width="330" Height="30" Text="将 nngGram 安装到所选目录。使用本程序无需另装 JVM。" />
+        <Control Id="Description" Type="Text" X="20" Y="55" Width="330" Height="30" Text="nngGram 将安装到当前用户所选的目录。Windows 可能会请求管理员授权，以便在安装失败时恢复原文件。" />
         <Control Id="StartMenu" Type="CheckBox" X="20" Y="95" Width="330" Height="18" Property="CREATE_START_MENU" CheckBoxValue="1" Text="创建开始菜单快捷方式" />
         <Control Id="Desktop" Type="CheckBox" X="20" Y="125" Width="330" Height="18" Property="CREATE_DESKTOP" CheckBoxValue="1" Text="创建桌面快捷方式" />
         <Control Id="DataNote" Type="Text" X="20" Y="160" Width="330" Height="45" Text="升级和卸载会保留账号、数据库、已下载媒体与本地设置。安装过程不会登录账号或发送消息。" />

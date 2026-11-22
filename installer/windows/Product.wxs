@@ -2,11 +2,15 @@
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="nngGram" Language="2052" Version="$(var.ProductVersion)" Manufacturer="nngGram"
            UpgradeCode="{2D13D644-7FAE-4FC2-9E41-E608B981A3D9}">
-    <Package Id="*" InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64"
+    <!-- ALLUSERS stays unset for upgrades of existing per-user installs. WiX 3's
+         InstallScope="perUser" also suppresses the UAC prompt that MSI may need
+         to secure rollback copies of files owned by Administrators. -->
+    <Package Id="*" InstallerVersion="500" Compressed="yes" InstallPrivileges="elevated" Platform="x64"
              Description="nngGram Windows x64" />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <MajorUpgrade DowngradeErrorMessage="已安装较新的 nngGram。请使用相同或更高版本的安装程序。" Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" />
     <Condition Message="nngGram 需要 64 位 Windows。">Installed OR VersionNT64</Condition>
+    <Condition Message="nngGram 仅支持为当前用户安装。">NOT ALLUSERS</Condition>
     <Property Id="ARPNOMODIFY" Value="1" />
     <!-- The app must finish its own TDLib close; an installer must not force-kill it. -->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
@@ -23,8 +27,8 @@
         <FileSearch Id="ExistingConfiguration" Name="tdlib.properties" />
       </DirectorySearch>
     </Property>
-    <Property Id="CREATE_START_MENU" Value="1" />
-    <Property Id="CREATE_DESKTOP" Value="1" />
+    <Property Id="CREATE_START_MENU" Value="1" Secure="yes" />
+    <Property Id="CREATE_DESKTOP" Value="1" Secure="yes" />
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="启动 nngGram" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
@@ -84,7 +88,12 @@
     <CustomAction Id="ConfigureInitialDataDirectory" FileKey="MainExecutable"
                   ExeCommand="--configure-installation &quot;[DATAFOLDER].&quot; &quot;[INSTALLFOLDER].&quot;"
                   Execute="deferred" Impersonate="yes" Return="check" />
+    <!-- A silent per-user install cannot prompt for UAC and may otherwise report success
+         after error 1926. Check the server's actual token before changing the old product. -->
+    <CustomAction Id="RequireElevatedUpgrade"
+                  Error="更新、修复或卸载 nngGram 需要管理员授权以保护原文件。请从原 Windows 登录账户打开 MSI 并允许授权。静默操作请使用该账户的管理员终端。" />
     <InstallExecuteSequence>
+      <Custom Action="RequireElevatedUpgrade" Before="InstallInitialize">(Installed OR WIX_UPGRADE_DETECTED) AND NOT MsiRunningElevated</Custom>
       <Custom Action="ConfigureInitialDataDirectory" After="InstallFiles">NOT Installed AND NOT NNGGRAM_EXISTING_CONFIG AND NOT (REMOVE = "ALL")</Custom>
     </InstallExecuteSequence>
     <UIRef Id="NngGramUI" />

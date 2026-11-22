@@ -93,6 +93,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(1, native.count('prepare-wix-ci.ps1'))
         self.assertLess(native.index('prepare-wix-ci.ps1'), native.index('-CompileSyntheticMsi'))
         self.assertLess(native.index('-CompileSyntheticMsi'), native.index('Build native application'))
+        self.assertIn('-CompileSyntheticMsi -TestSyntheticUpgrade', native)
         self.assertLess(native.index('Build native application'), native.index('package-desktop.ps1'))
         self.assertIn('-WixDirectory "$env:RUNNER_TEMP/wix311"', native)
         self.assertNotIn('-SkipMsiValidation', native)

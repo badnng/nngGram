@@ -1,6 +1,7 @@
-param([switch]$CompileSyntheticMsi, [switch]$SkipMsiValidation, [switch]$TestReparsePoint, [string]$WixDirectory)
+param([switch]$CompileSyntheticMsi, [switch]$TestSyntheticUpgrade, [switch]$ExpectUnelevatedRefusal, [switch]$SkipMsiValidation, [switch]$TestReparsePoint, [string]$WixDirectory)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+if ($ExpectUnelevatedRefusal -and !$TestSyntheticUpgrade) { throw '-ExpectUnelevatedRefusal requires -TestSyntheticUpgrade.' }
 Import-Module (Join-Path $PSScriptRoot 'InstallerPayload.psm1') -Force
 $workspace = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $caseName = 'installer-contracts-' + [Guid]::NewGuid().ToString('N')
@@ -26,7 +27,7 @@ function New-SyntheticPayload([string]$name) {
         $path = Join-Path $root $relative
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
         if ($relative -match '\.(dll|exe)$') {
-            # A non-executable synthetic header only. The fixture is never started or installed.
+            # A non-executable synthetic header. The isolated upgrade test never launches it.
             $bytes = [byte[]]::new(128)
             $bytes[0] = 0x4d; $bytes[1] = 0x5a; $bytes[0x3c] = 64
             $bytes[64] = 0x50; $bytes[65] = 0x45; $bytes[68] = 0x64; $bytes[69] = 0x86
@@ -123,10 +124,22 @@ if ($TestReparsePoint) {
 [xml]$product = Get-Content -LiteralPath (Join-Path $workspace 'installer/windows/Product.wxs') -Raw
 $productNamespace = [Xml.XmlNamespaceManager]::new($product.NameTable)
 $productNamespace.AddNamespace('w', 'http://schemas.microsoft.com/wix/2006/wi')
-Assert-True ($product.SelectSingleNode('/w:Wix/w:Product/w:Package', $productNamespace).InstallScope -eq 'perUser') 'Installation must remain per-user.'
+$package = $product.Wix.Product.Package
+Assert-True ($package.GetAttribute('InstallPrivileges') -eq 'elevated' -and !$package.HasAttribute('InstallScope') -and
+    $null -eq $product.SelectSingleNode('//w:Property[@Id="ALLUSERS"]', $productNamespace) -and
+    $null -ne $product.SelectSingleNode('/w:Wix/w:Product/w:Condition[normalize-space(.)="NOT ALLUSERS"]', $productNamespace)) 'MSI must allow elevation for rollback while requiring a per-user installation.'
+$publishedUpgradeCode = '{2D13D644-7FAE-4FC2-9E41-E608B981A3D9}'
+Assert-True ($product.Wix.Product.UpgradeCode -eq $publishedUpgradeCode -and $product.Wix.Product.Id -eq '*' -and
+    $product.Wix.Product.MajorUpgrade.AllowSameVersionUpgrades -eq 'yes') 'Rebuilt and newer packages must replace the installed product in the published per-user upgrade family.'
+$savedInstall = $product.SelectSingleNode('//w:Property[@Id="INSTALLFOLDER"]/w:RegistrySearch', $productNamespace)
+$writtenInstall = $product.SelectSingleNode('//w:Component[@Id="InstallLocation"]/w:RegistryValue', $productNamespace)
+Assert-True ($savedInstall.Root -eq 'HKCU' -and $savedInstall.Key -eq 'Software\nngGram\Installer' -and
+    $savedInstall.Name -eq 'InstallFolder' -and $savedInstall.Win64 -eq 'yes' -and
+    $writtenInstall.Root -eq $savedInstall.Root -and $writtenInstall.Key -eq $savedInstall.Key -and
+    $writtenInstall.Name -eq $savedInstall.Name -and $writtenInstall.Value -eq '[INSTALLFOLDER]') 'Upgrade must recover the previous custom program directory from the same 64-bit per-user registry value.'
 Assert-True ($product.SelectSingleNode('/w:Wix/w:Product/w:MajorUpgrade', $productNamespace).Schedule -eq 'afterInstallInitialize') 'Major upgrades must support rollback and remove old program files before installing new ones.'
 Assert-True ($product.SelectNodes('//w:RemoveFile', $productNamespace).Count -eq 0) 'Product uninstall must never recursively delete account data.'
-Assert-True ($product.SelectNodes('//w:CustomAction', $productNamespace).Count -eq 2) 'Only the initial configuration helper and user-selected finished-page launch belong in this installer.'
+Assert-True ($product.SelectNodes('//w:CustomAction', $productNamespace).Count -eq 3) 'Only the elevation check, initial configuration helper and finished-page launch belong in this installer.'
 Assert-True ($product.SelectSingleNode('//w:CustomAction[@Id="ConfigureInitialDataDirectory"]', $productNamespace).ExeCommand -eq '--configure-installation "[DATAFOLDER]." "[INSTALLFOLDER]."') 'The helper must receive exactly the selected unified data directory and install directory, with safe trailing-directory quoting.'
 Assert-True ($product.SelectSingleNode('//w:CustomAction[@Id="ConfigureInitialDataDirectory"]', $productNamespace).Impersonate -eq 'yes') 'The helper must configure the installing user without elevation.'
 Assert-True ($product.SelectSingleNode('//w:InstallExecuteSequence/w:Custom[@Action="ConfigureInitialDataDirectory"]', $productNamespace).InnerText.Contains('NOT NNGGRAM_EXISTING_CONFIG')) 'An upgrade must preserve existing local configuration.'
@@ -139,6 +152,7 @@ Assert-True ($defaultData.Value -eq '[LocalAppDataFolder]nngGram\data\' -and $de
     $defaultData.Sequence -eq 'both' -and $defaultData.InnerText -eq 'NOT DATAFOLDER') 'The default path must resolve during both costing sequences and preserve an explicit user choice.'
 Assert-True ($product.SelectSingleNode('//w:Property[@Id="MSIRESTARTMANAGERCONTROL"]', $productNamespace).Value -eq 'Disable') 'An installer must not force shutdown of an active TDLib client.'
 Assert-True ($product.SelectSingleNode('//w:Property[@Id="REBOOT"]', $productNamespace).Value -eq 'ReallySuppress') 'An installer must not automatically reboot the user machine.'
+$passed.Add('per-user-upgrade-family-and-previous-install-directory')
 $passed.Add('owned-install-and-uninstall-boundaries')
 
 $validationBuildName = $caseName + '-validate'
@@ -189,16 +203,26 @@ $invalidRoot = New-SyntheticPayload 'empty-executable'
 Assert-Rejected { Get-NngGramPayload $invalidRoot } 'An empty application must never become an installer or archive.'
 $passed.Add('empty-executable-rejected')
 
-if ($CompileSyntheticMsi) {
+if ($CompileSyntheticMsi -or $TestSyntheticUpgrade) {
     $buildName = $caseName + '-synthetic-msi'
     $syntheticWixDirectory = if ($WixDirectory) { (Resolve-Path -LiteralPath $WixDirectory).Path } else { Join-Path $workspace 'build/wix311' }
     $compiled = & (Join-Path $PSScriptRoot 'build-windows-installer.ps1') -AppDirectory $validRoot -BuildName $buildName -ProductVersion '0.0.1' -WixDirectory $syntheticWixDirectory -SkipMsiValidation:$SkipMsiValidation
     Assert-True ($compiled.Status -eq 'MSI_COMPILED_NOT_INSTALLED') 'Synthetic package compilation must report its actual scope.'
     # Open only this synthetic MSI database read-only; never invoke an installation session.
     Add-Type -Path (Join-Path $syntheticWixDirectory 'Microsoft.Deployment.WindowsInstaller.dll')
+    $summary = [Microsoft.Deployment.WindowsInstaller.SummaryInfo]::new($compiled.Msi, $false)
+    try {
+        Assert-True (($summary.WordCount -band 8) -eq 0) 'The compiled package must allow an elevated Windows Installer transaction to protect its rollback files.'
+    } finally { $summary.Dispose() }
     $database = [Microsoft.Deployment.WindowsInstaller.Database]::new($compiled.Msi,
         [Microsoft.Deployment.WindowsInstaller.DatabaseOpenMode]::ReadOnly)
     try {
+        Assert-True ($database.ExecuteStringQuery('SELECT `Value` FROM `Property` WHERE `Property`=''ALLUSERS''').Count -eq 0 -and
+            'NOT ALLUSERS' -in $database.ExecuteStringQuery('SELECT `Condition` FROM `LaunchCondition`')) 'Compiled installs must default to per-user and reject machine scope.'
+        $secureProperties = $database.ExecuteScalar('SELECT `Value` FROM `Property` WHERE `Property`=''SecureCustomProperties''').Split(';')
+        foreach ($property in @('INSTALLFOLDER','DATAFOLDER','NNGGRAM_EXISTING_CONFIG','CREATE_START_MENU','CREATE_DESKTOP')) {
+            Assert-True ($property -in $secureProperties) "The selected $property must reach the elevated installer service."
+        }
         $view = $database.OpenView('SELECT `Dialog` FROM `Dialog`')
         $dialogs = @{}
         try {
@@ -232,6 +256,11 @@ if ($CompileSyntheticMsi) {
         } finally { $view.Dispose() }
         Assert-True ($sequence['RemoveExistingProducts'] -gt $sequence['InstallInitialize'] -and
             $sequence['RemoveExistingProducts'] -lt $sequence['ProcessComponents']) 'The actual compiled upgrade removal must stay inside the rollback transaction before installing new components.'
+        $elevationGate = 'RequireElevatedUpgrade'
+        Assert-True ($database.ExecuteScalar('SELECT `Type` FROM `CustomAction` WHERE `Action`=''RequireElevatedUpgrade''') -eq 19 -and
+            $sequence[$elevationGate] -gt $sequence['FindRelatedProducts'] -and $sequence[$elevationGate] -lt $sequence['InstallInitialize']) 'Unprivileged maintenance and upgrades must stop before entering the transaction.'
+        Assert-True ($database.ExecuteScalar('SELECT `Condition` FROM `InstallExecuteSequence` WHERE `Action`=''RequireElevatedUpgrade''') -eq '(Installed OR WIX_UPGRADE_DETECTED) AND NOT MsiRunningElevated' -and
+            $elevationGate -notin $database.ExecuteStringQuery('SELECT `Action` FROM `InstallUISequence`')) 'The elevation check must use server-side privilege state after related product discovery.'
 
         $view = $database.OpenView('SELECT `DirProperty`, `FileName`, `InstallMode` FROM `RemoveFile`')
         $removedDirectories = @{}
@@ -267,8 +296,108 @@ if ($CompileSyntheticMsi) {
     $passed.Add('synthetic-costing-default-and-selected-data-directory')
     $passed.Add($(if ($SkipMsiValidation) { 'synthetic-wix-compilation-ice-skipped-not-installed' } else { 'synthetic-wix-compilation-ice-passed-not-installed' }))
 }
+
+if ($TestSyntheticUpgrade) {
+    Import-Module (Join-Path $PSScriptRoot 'InstallerUpgradeFixture.psm1') -Force
+    $transactionRoot = Join-Path $caseRoot 'upgrade'
+    $fixtureId = [guid]::NewGuid()
+    $program = Join-Path $transactionRoot 'program files'
+    $config = Join-Path $transactionRoot 'config/tdlib.properties'
+    $chatData = Join-Path $transactionRoot 'data/account-sentinel.bin'
+    foreach ($path in @($config,$chatData)) {
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))
+        [IO.File]::WriteAllText($path, [guid]::NewGuid().ToString())
+    }
+    $configHash = (Get-FileHash -LiteralPath $config).Hash
+    $chatHash = (Get-FileHash -LiteralPath $chatData).Hash
+    $marker = 'licenses/synthetic/NOTICE.txt'
+    $obsolete = 'extra/a & b.txt'
+    $newFile = 'extra/current-only.txt'
+    $fixtures = @{}
+    $roles = @('Old','Update')
+    if (!$ExpectUnelevatedRefusal) { $roles += 'Failure' }
+    foreach ($role in $roles) {
+        $inputMsi = $compiled.Msi
+        if ($role -ne 'Old') {
+            $source = New-SyntheticPayload $role
+            [IO.File]::WriteAllText((Join-Path $source $marker), $role)
+            Rename-Item -LiteralPath (Join-Path $source $obsolete) -NewName 'current-only.txt'
+            $built = & (Join-Path $PSScriptRoot 'build-windows-installer.ps1') -AppDirectory $source -BuildName "$caseName-$role" `
+                -ProductVersion '0.0.1' -WixDirectory $syntheticWixDirectory -SkipMsiValidation:$SkipMsiValidation
+            $inputMsi = $built.Msi
+        }
+        $fixtures[$role] = New-InstallerUpgradeFixture -InputMsi $inputMsi -OutputMsi (Join-Path $transactionRoot "$role.msi") `
+            -TestId $fixtureId -CaseRoot $transactionRoot -Role $role
+    }
+
+    function Invoke-FixtureMsi([string]$stage, [string]$operation, [string]$package, [int]$expectedExit = 0, [string]$installFolder) {
+        $log = Join-Path $transactionRoot "$stage.log"
+        $start = [Diagnostics.ProcessStartInfo]::new((Join-Path ([Environment]::SystemDirectory) 'msiexec.exe'))
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.Arguments = '{0} "{1}" /qn /norestart /L*V "{2}"' -f $operation, $package, $log
+        if ($installFolder) {
+            # msiexec parses PROPERTY="value with spaces", not a quoted whole assignment.
+            $start.Arguments += ' INSTALLFOLDER="{0}"' -f $installFolder
+        }
+        $process = [Diagnostics.Process]::Start($start)
+        try {
+            $process.WaitForExit()
+            Assert-True ($process.ExitCode -eq $expectedExit) "$stage returned $($process.ExitCode), expected $expectedExit. See $log"
+        } finally { $process.Dispose() }
+        $rollbackError = Select-String -LiteralPath $log -Quiet -Pattern '(?:\b1:\s*|Error\s+|错误\s*)1926\b'
+        if ($rollbackError -and $stage.StartsWith('cleanup-')) {
+            Write-Warning "Fixture cleanup also reported error 1926 in $log"
+        } else {
+            Assert-True (!$rollbackError) "Windows Installer reported error 1926 in $log"
+        }
+    }
+    function Test-FixtureInstalled($fixture) {
+        [Microsoft.Deployment.WindowsInstaller.ProductInstallation]::new($fixture.ProductCode).IsInstalled
+    }
+    function Assert-PreservedUserFiles {
+        Assert-True ((Get-FileHash -LiteralPath $config).Hash -eq $configHash -and
+            (Get-FileHash -LiteralPath $chatData).Hash -eq $chatHash) 'The upgrade must preserve the existing configuration and chat file byte for byte.'
+    }
+    try {
+        Invoke-FixtureMsi 'install-old' '/i' $fixtures.Old.Msi -installFolder $program
+        Assert-True ((Test-FixtureInstalled $fixtures.Old) -and (Test-Path -LiteralPath (Join-Path $program $obsolete)) -and
+            (Get-FileHash -LiteralPath (Join-Path $program $marker)).Hash -eq (Get-FileHash -LiteralPath (Join-Path $validRoot $marker)).Hash) 'The old installation must contain the original payload in the selected program path.'
+        if ($ExpectUnelevatedRefusal) {
+            Invoke-FixtureMsi 'upgrade-refused' '/i' $fixtures.Update.Msi -expectedExit 1603
+            $refusalLog = Join-Path $transactionRoot 'upgrade-refused.log'
+            $gateMessage = $product.SelectSingleNode('//w:CustomAction[@Id="RequireElevatedUpgrade"]', $productNamespace).Error
+            Assert-True (Select-String -LiteralPath $refusalLog -Quiet -SimpleMatch $gateMessage) 'The non-elevated upgrade must return the actionable elevation message.'
+            Assert-True ((Test-FixtureInstalled $fixtures.Old) -and !(Test-FixtureInstalled $fixtures.Update) -and
+                (Get-FileHash -LiteralPath (Join-Path $program $marker)).Hash -eq (Get-FileHash -LiteralPath (Join-Path $validRoot $marker)).Hash -and
+                (Test-Path -LiteralPath (Join-Path $program $obsolete)) -and !(Test-Path -LiteralPath (Join-Path $program $newFile))) 'A refused upgrade must preserve the old registration and files.'
+            $passed.Add('unelevated-upgrade-stops-with-original-program-and-data')
+        } else {
+            Invoke-FixtureMsi 'upgrade' '/i' $fixtures.Update.Msi
+            Assert-True (!(Test-FixtureInstalled $fixtures.Old) -and (Test-FixtureInstalled $fixtures.Update) -and
+                !(Test-Path -LiteralPath (Join-Path $program $obsolete)) -and (Test-Path -LiteralPath (Join-Path $program $newFile)) -and
+                [IO.File]::ReadAllText((Join-Path $program $marker)) -ceq 'Update') 'A same-version replacement must update real bytes, remove obsolete files and reuse the saved program directory.'
+            Assert-PreservedUserFiles
+            Invoke-FixtureMsi 'failed-upgrade' '/i' $fixtures.Failure.Msi -expectedExit 1603
+            Assert-True (Select-String -LiteralPath (Join-Path $transactionRoot 'failed-upgrade.log') -Quiet -SimpleMatch 'Intentional synthetic upgrade failure') 'The injected transaction failure must appear in the verbose log.'
+            Assert-True ((Test-FixtureInstalled $fixtures.Update) -and !(Test-FixtureInstalled $fixtures.Failure) -and
+                [IO.File]::ReadAllText((Join-Path $program $marker)) -ceq 'Update') 'A failed upgrade must restore the previous program bytes and its registration.'
+            Assert-PreservedUserFiles
+            Invoke-FixtureMsi 'uninstall' '/x' $fixtures.Update.ProductCode
+            Assert-True (!(Test-FixtureInstalled $fixtures.Update) -and !(Test-Path -LiteralPath $program)) 'Uninstall must remove the updated program and registration.'
+            $passed.Add('same-version-upgrade-rollback-and-uninstall-with-isolated-msi-identities')
+        }
+        Assert-PreservedUserFiles
+    } finally {
+        foreach ($fixture in $fixtures.Values) {
+            if (Test-FixtureInstalled $fixture) {
+                Invoke-FixtureMsi "cleanup-$($fixture.ProductCode)" '/x' $fixture.ProductCode
+            }
+        }
+    }
+}
 $result = [pscustomobject]@{ Status = 'INSTALLER_CONTRACTS_PASSED'; Count = $passed.Count; Cases = @($passed);
-    SyntheticOnly = $true; RealInstallerStarted = $false; IceValidationSkipped = [bool]$SkipMsiValidation;
+    SyntheticOnly = $true; RealInstallerStarted = $false; SyntheticInstallerStarted = [bool]$TestSyntheticUpgrade; IceValidationSkipped = [bool]$SkipMsiValidation;
     ReparsePointFixtureRequested = [bool]$TestReparsePoint; Root = $caseRoot }
 $result | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $caseRoot 'result.json') -Encoding utf8
 $result

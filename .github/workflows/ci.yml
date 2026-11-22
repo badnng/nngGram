@@ -152,7 +152,7 @@ jobs:
           python -B -m unittest discover -s .github/scripts -p 'test_*.py'
           if ($LASTEXITCODE -ne 0) { throw 'CI script tests failed.' }
           ./.github/scripts/prepare-wix-ci.ps1
-          ./scripts/test-windows-installer.ps1 -CompileSyntheticMsi -WixDirectory "$env:RUNNER_TEMP/wix311"
+          ./scripts/test-windows-installer.ps1 -CompileSyntheticMsi -TestSyntheticUpgrade -WixDirectory "$env:RUNNER_TEMP/wix311"
       - name: Build native application with builder-owned Telegram identity
         shell: pwsh
         env:
