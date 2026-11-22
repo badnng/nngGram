@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercise the installed DEB launcher through X11 with real pixels and no account data.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "X11 smoke check failed at line $LINENO (exit $?)" >&2' ERR
 
 if [ "$#" -ne 2 ] || [ ! -x "$1" ]; then
     echo "Usage: bash $0 /path/to/opt/nnggram/bin/nngGram /path/to/evidence-dir" >&2
@@ -62,13 +63,23 @@ cc -std=c11 -O2 -Wall -Wextra -Werror "$scripts/test-linux-x11-shm-probe.c" \
 Xvfb -displayfd 3 -screen 0 1280x960x24 -dpi 96 -nolisten tcp -ac \
     3>"$work/display" >"$evidence/xvfb.log" 2>&1 &
 xvfb_pid=$!
-for attempt in {1..50}; do
-    if [ -s "$work/display" ]; then break; fi
-    kill -0 "$xvfb_pid"
+# Wait for the complete -displayfd line after Xvfb finishes initializing its screen.
+deadline=$((SECONDS + 60))
+display_number=
+while (( SECONDS < deadline )); do
+    if [ -s "$work/display" ] && IFS= read -r candidate <"$work/display" && [[ $candidate =~ ^[0-9]+$ ]]; then
+        display_number=$candidate
+        break
+    fi
+    if ! kill -0 "$xvfb_pid" 2>/dev/null; then break; fi
     sleep 0.1
 done
-test -s "$work/display"
-export DISPLAY=:$(cat "$work/display")
+if [ -z "$display_number" ]; then
+    echo "Xvfb did not publish its display number." >&2
+    cat "$evidence/xvfb.log" >&2
+    exit 1
+fi
+export DISPLAY=":$display_number"
 unset XAUTHORITY
 
 capture_window() {
