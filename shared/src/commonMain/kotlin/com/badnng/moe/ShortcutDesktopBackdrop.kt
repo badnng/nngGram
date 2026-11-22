@@ -1,6 +1,7 @@
 package com.badnng.moe
 
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.isSpecified
@@ -15,13 +16,24 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-/** Supplies a transient, already blurred sample in owner-window pixels. */
+/** Captures owner-window pixels before paint. The returned sample prepares its own pixels on a worker. */
 class ShortcutDesktopCapture(
     val ownerSize: () -> IntSize,
-    val capture: (IntRect) -> ImageBitmap?,
+    val capture: (IntRect) -> ShortcutDesktopSample?,
 )
+
+fun interface ShortcutDesktopSample {
+    fun prepare(): ImageBitmap?
+}
 
 val LocalShortcutDesktopCapture = compositionLocalOf<ShortcutDesktopCapture?> { null }
 
@@ -36,17 +48,46 @@ internal fun shortcutExteriorRegions(body: IntRect, owner: IntSize): List<IntRec
     ).filter { it.width > 0 && it.height > 0 }
 }
 
-internal class ShortcutDesktopBackdrop(private val capture: ShortcutDesktopCapture) {
-    private var tiles: List<Pair<IntRect, ImageBitmap>>? = null
+internal class ShortcutDesktopBackdrop(
+    private val capture: ShortcutDesktopCapture,
+    private val scope: CoroutineScope,
+) {
+    private val tiles = mutableStateOf(emptyList<Pair<IntRect, ImageBitmap>>())
+    private var captured = false
+    private var preparation: Job? = null
 
     fun prepare(body: IntRect) {
-        if (tiles != null) return
+        if (captured) return
         val owner = capture.ownerSize()
         if (owner.width <= 0 || owner.height <= 0 || body.width <= 0 || body.height <= 0) return
-        // Keep this sample for the popup's lifetime so resizing cannot sample the popup itself.
-        tiles = shortcutExteriorRegions(body, owner).mapNotNull { region ->
+        captured = true
+        // Copy every exterior band before paint so this popup can never sample its own pixels.
+        val samples = shortcutExteriorRegions(body, owner).mapNotNull { region ->
             capture.capture(region)?.let { region to it }
         }
+        if (samples.isEmpty()) return
+        preparation = scope.launch {
+            val prepared = withContext(Dispatchers.Default) {
+                samples.mapNotNull { (region, sample) ->
+                    ensureActive()
+                    try {
+                        sample.prepare()?.let { region to it }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }
+            ensureActive()
+            tiles.value = prepared
+        }
+    }
+
+    fun close() {
+        captured = true
+        preparation?.cancel()
+        tiles.value = emptyList()
     }
 
     fun draw(scope: DrawScope, coordinates: LayoutCoordinates, ownerPath: Path, fallback: Color) = with(scope) {
@@ -60,7 +101,7 @@ internal class ShortcutDesktopBackdrop(private val capture: ShortcutDesktopCaptu
         ownerPath.addRect(Rect(ownerStart, ownerEnd))
         clipPath(ownerPath, ClipOp.Difference) {
             drawRect(fallback)
-            tiles?.forEach { (region, image) ->
+            tiles.value.forEach { (region, image) ->
                 val start = coordinates.windowToLocal(Offset(region.left.toFloat(), region.top.toFloat()))
                 val end = coordinates.windowToLocal(Offset(region.right.toFloat(), region.bottom.toFloat()))
                 if (start.isSpecified && end.isSpecified) {

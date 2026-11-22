@@ -28,7 +28,7 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 
 class ChatGlassRenderTest {
     @Test
-    fun mixedWorkspaceSourceRecordsOnlyDuringAConsumerLifetime() {
+    fun mixedWorkspaceReusesOneSourceRecordingThroughMenuLifetime() {
         val ownership = ContextMenuBackdropState()
         val expanded = mutableStateOf<Boolean?>(null)
         val sourceColor = mutableStateOf(Color.Red)
@@ -38,7 +38,7 @@ class ChatGlassRenderTest {
             val controller = remember { ThemeController(ColorSchemeMode.Light) }
             MiuixTheme(controller = controller) {
                 val backdrop = assertNotNull(rememberWorkspaceMenuBackdrop(ownership))
-                Canvas(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+                Canvas(Modifier.fillMaxSize().workspaceMenuBackdropSource(backdrop)) {
                     sourceDraws++
                     drawRect(sourceColor.value)
                 }
@@ -52,24 +52,26 @@ class ChatGlassRenderTest {
             }
         }.use { scene ->
             scene.settledFrame(frameCount = 3)
-            fun changedSourceFrame(phase: String, expected: Int): ComposePixelFrame {
+            fun changedSourceFrame(phase: String): ComposePixelFrame {
                 sourceDraws = 0
                 sourceColor.value = if (sourceColor.value == Color.Red) Color.Blue else Color.Red
                 val frame = scene.settledFrame(frameCount = 1, stepMillis = 16)
-                assertEquals(expected, sourceDraws, phase)
+                assertEquals(1, sourceDraws, phase)
                 return frame
             }
-            changedSourceFrame("closed", 1)
+            changedSourceFrame("closed")
             ownership.update(plainModal, expanded = true)
-            changedSourceFrame("unrelated modal", 1)
+            changedSourceFrame("unrelated modal")
             expanded.value = true
-            val firstOpen = changedSourceFrame("first opening frame", 2)
+            val firstOpen = changedSourceFrame("first opening frame")
             assertTrue(distance(firstOpen[40, 40], firstOpen[100, 40]) < 4,
                 "The first mounted frame already samples the current workspace source.")
             expanded.value = false
-            changedSourceFrame("closing with glass still mounted", 2)
+            val closing = changedSourceFrame("closing with glass still mounted")
+            assertTrue(distance(closing[40, 40], closing[100, 40]) < 4,
+                "The closing frame samples a changed source while glass is still mounted.")
             expanded.value = null
-            changedSourceFrame("disposed", 1)
+            changedSourceFrame("disposed")
         }
     }
 

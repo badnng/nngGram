@@ -63,7 +63,12 @@ internal fun Modifier.chatShortcutAnimatedSurface(
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val observer = LocalChatShortcutPreviewBounds.current
     val desktopCapture = LocalShortcutDesktopCapture.current?.takeIf { LocalChatBackdrop.current != null }
-    val desktopBackdrop = remember(desktopCapture) { desktopCapture?.let(::ShortcutDesktopBackdrop) }
+    val desktopBackdrop = if (desktopCapture != null) {
+        val scope = rememberCoroutineScope()
+        val backdrop = remember(desktopCapture, scope) { ShortcutDesktopBackdrop(desktopCapture, scope) }
+        DisposableEffect(backdrop) { onDispose { backdrop.close() } }
+        backdrop
+    } else null
     val desktopFallback = MiuixTheme.colorScheme.surfaceContainer
     DisposableEffect(observer) { onDispose { observer?.invoke(null) } }
     val origin = remember(popupLayoutPosition) {

@@ -41,7 +41,7 @@ internal object WindowsShortcutBackdrop {
     private val stretchBlt = gdi32.function("StretchBlt")
     private val flush = gdi32.function("GdiFlush")
 
-    fun capture(window: Long, region: IntRect): ImageBitmap? {
+    fun capture(window: Long, region: IntRect): ShortcutDesktopSample? {
         if (window == 0L || region.width !in 1..MAX_SOURCE_EDGE || region.height !in 1..MAX_SOURCE_EDGE) return null
         val position = Memory(8).use { point ->
             point.setInt(0, region.left)
@@ -52,6 +52,10 @@ internal object WindowsShortcutBackdrop {
         val width = (region.width + DOWNSAMPLE - 1) / DOWNSAMPLE
         val height = (region.height + DOWNSAMPLE - 1) / DOWNSAMPLE
         val pixels = captureDesktop(position, region.width, region.height, width, height) ?: return null
+        return ShortcutDesktopSample { prepare(pixels, width, height) }
+    }
+
+    private fun prepare(pixels: ByteArray, width: Int, height: Int): ImageBitmap? {
         blur(pixels, width, height)
 
         val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE, ColorSpace.sRGB)

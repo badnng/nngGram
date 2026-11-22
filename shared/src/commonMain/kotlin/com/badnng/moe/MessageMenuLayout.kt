@@ -128,9 +128,7 @@ internal fun MessageAnchoredMenuLayout(
             Box(Modifier.clipToBounds().drawWithContent {
                 val exclude = sourceExclusion[0]
                 val progress = fractionProgress().coerceIn(0f, 1f)
-                if (exclude == null || progress <= 0f || alphaProgress() <= 0f) {
-                    translate(source.bounds.left - left, source.bounds.top - top) { drawLayer(source.layer) }
-                } else {
+                if (exclude != null && progress > 0f && alphaProgress() > 0f) {
                     // Match chatShortcutAnimatedSurface's native Miuix outline, revealed
                     // height and scale. Only its actually revealed pixels replace source
                     // pixels; the source paints over shadow, including on tall media.
@@ -139,24 +137,32 @@ internal fun MessageAnchoredMenuLayout(
                     val scale = 0.15f + 0.85f * progress
                     val originX = if (rightAligned) exclude.width.toFloat() else 0f
                     val originY = if (placement.above) exclude.height.toFloat() else 0f
-                    val outline = shape.createOutline(Size(exclude.width.toFloat(), visibleHeight), layoutDirection, this)
-                    val path = Path().apply {
-                        when (outline) {
-                            is Outline.Generic -> addPath(outline.path)
-                            is Outline.Rounded -> addRoundRect(outline.roundRect)
-                            is Outline.Rectangle -> addRect(outline.rect)
+                    val menuX = exclude.left - left + originX * (1f - scale)
+                    val menuY = exclude.top - top + originY * (1f - scale) + clipTop * scale
+                    // Leave a physical pixel for the antialiased edge before skipping the clip.
+                    if (menuX <= size.width + 1f && menuY <= size.height + 1f &&
+                        menuX + exclude.width * scale >= -1f && menuY + visibleHeight * scale >= -1f) {
+                        val outline = shape.createOutline(Size(exclude.width.toFloat(), visibleHeight), layoutDirection, this)
+                        val path = Path().apply {
+                            when (outline) {
+                                is Outline.Generic -> addPath(outline.path)
+                                is Outline.Rounded -> addRoundRect(outline.roundRect)
+                                is Outline.Rectangle -> addRect(outline.rect)
+                            }
+                            transform(Matrix().apply {
+                                this[0, 0] = scale
+                                this[1, 1] = scale
+                                this[3, 0] = menuX
+                                this[3, 1] = menuY
+                            })
                         }
-                        transform(Matrix().apply {
-                            this[0, 0] = scale
-                            this[1, 1] = scale
-                            this[3, 0] = exclude.left - left + originX * (1f - scale)
-                            this[3, 1] = exclude.top - top + originY * (1f - scale) + clipTop * scale
-                        })
-                    }
-                    clipPath(path, ClipOp.Difference) {
-                        translate(source.bounds.left - left, source.bounds.top - top) { drawLayer(source.layer) }
+                        clipPath(path, ClipOp.Difference) {
+                            translate(source.bounds.left - left, source.bounds.top - top) { drawLayer(source.layer) }
+                        }
+                        return@drawWithContent
                     }
                 }
+                translate(source.bounds.left - left, source.bounds.top - top) { drawLayer(source.layer) }
             }
                 .then(if (expanded) Modifier.semantics { contentDescription = "原位消息" }
                     else Modifier.clearAndSetSemantics {}))

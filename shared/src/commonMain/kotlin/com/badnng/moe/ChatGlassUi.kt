@@ -12,6 +12,7 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.layout
@@ -59,6 +60,10 @@ internal fun rememberChatBackdrop(
 @Composable
 internal fun rememberWorkspaceMenuBackdrop(owners: ContextMenuBackdropState): LayerBackdrop? =
     rememberChatBackdrop(shouldCapture = { owners.hasWorkspaceGlassOwners })
+
+/** The visible workspace and popup backdrop replay the same recorded workspace content. */
+internal fun Modifier.workspaceMenuBackdropSource(backdrop: LayerBackdrop?): Modifier =
+    if (backdrop != null) layerBackdrop(backdrop).graphicsLayer() else this
 
 /** The wallpaper source already draws its own backing and is shared across panels. */
 @Composable

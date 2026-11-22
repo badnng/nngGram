@@ -40,7 +40,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.window.WindowDialog
@@ -313,7 +312,7 @@ internal fun ChatWorkspace(
                 clip = true
                 val radius = 14.dp.toPx() * workspaceBlurProgress()
                 renderEffect = if (radius > 0.01f) BlurEffect(radius, radius) else null
-            }.then(if (workspaceMenuBackdrop != null) Modifier.layerBackdrop(workspaceMenuBackdrop) else Modifier)) {
+            }.workspaceMenuBackdropSource(workspaceMenuBackdrop)) {
                 Box(Modifier.matchParentSize().chatBackdropSource(wallpaperBackdrop)) {
                     ConversationWallpaper(Modifier.matchParentSize(), darkTheme,
                         artwork = ConversationWallpaperArtwork.WORKSPACE)

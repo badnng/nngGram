@@ -52,6 +52,8 @@ import java.awt.event.KeyEvent
 import java.awt.image.BufferedImage
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -292,11 +294,19 @@ class ChatListMenuPlacementRenderTest {
         val desktopColor = Color(0xff18283a)
         val ownerColor = Color(0xffb8b8b8)
         val captures = mutableListOf<IntRect>()
+        val workerStarted = CountDownLatch(1)
+        val releaseWorker = CountDownLatch(1)
         val desktopCapture = ShortcutDesktopCapture(ownerSize = { viewport.value }) { region ->
             captures += region
-            ImageBitmap(region.width, region.height).apply {
-                Canvas(this).drawRect(Rect(0f, 0f, width.toFloat(), height.toFloat()),
-                    Paint().apply { color = Color(0xff35cc5a) })
+            val captureThread = Thread.currentThread()
+            ShortcutDesktopSample {
+                assertTrue(Thread.currentThread() !== captureThread, "Prepare the copied pixels outside layout.")
+                workerStarted.countDown()
+                assertTrue(releaseWorker.await(10, TimeUnit.SECONDS), "The opened menu must draw while preparation waits.")
+                ImageBitmap(region.width, region.height).apply {
+                    Canvas(this).drawRect(Rect(0f, 0f, width.toFloat(), height.toFloat()),
+                        Paint().apply { color = Color(0xff35cc5a) })
+                }
             }
         }
         var dispatched: Pair<Long, ChatListAction>? = null
@@ -363,15 +373,29 @@ class ChatListMenuPlacementRenderTest {
 
             captures.clear()
             scene.secondaryClickAt(source.center.x, source.center.y)
-            val opened = scene.settledFrame()
+            fun hasSample(pixel: Int): Boolean {
+                val green = pixel ushr 8 and 255
+                return green - (pixel ushr 16 and 255) >= 12 && green - (pixel and 255) >= 6
+            }
+            try {
+                val fallback = scene.settledFrame()
+                assertTrue(workerStarted.await(3, TimeUnit.SECONDS))
+                assertTrue(colorDistance(desktopColor.toArgb(), fallback[pinX, pinY]) > 32 &&
+                    !hasSample(fallback[pinX, pinY]), "The tinted menu draws before its desktop pixels are ready.")
+            } finally {
+                releaseWorker.countDown()
+            }
+            val sampleDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            var opened = scene.settledFrame(1)
+            while (!hasSample(opened[pinX, pinY]) && System.nanoTime() < sampleDeadline) {
+                opened = scene.settledFrame(1)
+            }
             assertEquals(2, captures.size, "The right and bottom bands are sampled once each.")
             assertTrue(captures.all { it.left >= viewport.value.width || it.top >= viewport.value.height },
                 "The native capture is confined to the exterior bands of the menu body: $captures")
             assertTrue(captures.sumOf { it.width * it.height } < 238 * 236,
                 "The samples must cover less than one menu body.")
-            val exterior = opened[pinX, pinY]
-            val green = exterior ushr 8 and 255
-            assertTrue(green - (exterior ushr 16 and 255) >= 12 && green - (exterior and 255) >= 6,
+            assertTrue(hasSample(opened[pinX, pinY]),
                 "The exterior menu should show its synthetic blurred backdrop through the Miuix tint.")
             assertEquals(Color.Magenta.toArgb(), opened[source.center.x.roundToInt(), source.center.y.roundToInt()])
             saveFrame(opened, "monitor-outside-owner-backdrop")
