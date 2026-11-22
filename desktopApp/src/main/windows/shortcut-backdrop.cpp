@@ -53,9 +53,21 @@ struct CompositionThread {
     DispatcherQueueController dispatcher{nullptr};
     Compositor compositor{nullptr};
     com_ptr<ID2D1Factory> geometryFactory;
+    bool apartmentInitialized = false;
+
+    ~CompositionThread() {
+        geometryFactory = nullptr;
+        compositor = nullptr;
+        dispatcher = nullptr;
+        if (apartmentInitialized) uninit_apartment();
+    }
 
     void initialize() {
         // Tao owns this STA and its native message pump. Keep our queue available between popups.
+        if (!apartmentInitialized) {
+            init_apartment(apartment_type::single_threaded);
+            apartmentInitialized = true;
+        }
         if (!dispatcher && !DispatcherQueue::GetForCurrentThread()) {
             DispatcherQueueOptions options{sizeof(options), DQTYPE_THREAD_CURRENT, DQTAT_COM_NONE};
             check_hresult(CreateDispatcherQueueController(options,

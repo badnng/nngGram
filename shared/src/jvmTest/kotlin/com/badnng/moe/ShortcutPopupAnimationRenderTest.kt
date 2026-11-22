@@ -1,10 +1,14 @@
 package com.badnng.moe
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,6 +17,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path as GraphicsPath
+import androidx.compose.ui.graphics.PathSegment
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -31,8 +38,11 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import top.yukonga.miuix.kmp.basic.PopupLayoutPosition
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -41,6 +51,91 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 
 /** Exercises the real header, relocated Scaffold host and every sampled enter/exit frame. */
 class ShortcutPopupAnimationRenderTest {
+    @Test
+    fun nativeBackdropUsesTheSameAnimatedContourEvenInsideTheOwner() {
+        val progress = mutableStateOf(0f)
+        val alpha = mutableStateOf(0f)
+        val mounted = mutableStateOf(true)
+        val background = Color(0xff14242f)
+        var drawnBounds: Rect? = null
+        var nativeBounds: Rect? = null
+        var nativeClipTop = 0f
+        var nativeOpacity = 0f
+        var hasCurvedCorner = false
+        var hides = 0
+        var closes = 0
+        val fake = object : ShortcutLiveBackdrop {
+            override fun isAvailable() = true
+
+            override fun reveal(path: GraphicsPath, coordinates: LayoutCoordinates,
+                clipTop: Float, opacity: Float): Boolean {
+                val bounds = path.getBounds()
+                nativeBounds = Rect(
+                    coordinates.localToWindow(Offset(bounds.left, bounds.top + clipTop)),
+                    coordinates.localToWindow(Offset(bounds.right, bounds.bottom + clipTop)),
+                )
+                nativeClipTop = clipTop
+                nativeOpacity = opacity
+                val iterator = path.iterator()
+                val points = FloatArray(8)
+                while (iterator.hasNext()) {
+                    when (iterator.next(points)) {
+                        PathSegment.Type.Quadratic, PathSegment.Type.Conic, PathSegment.Type.Cubic -> hasCurvedCorner = true
+                        else -> Unit
+                    }
+                }
+                return true
+            }
+
+            override fun hide() { hides++; nativeBounds = null }
+            override fun close() { closes++ }
+        }
+        val factory: @Composable () -> ShortcutLiveBackdrop? = { fake }
+        ComposePixelScene(420, 320) {
+            val controller = remember { ThemeController(ColorSchemeMode.Light) }
+            CompositionLocalProvider(LocalDensity provides Density(1f),
+                LocalShortcutLiveBackdrop provides factory,
+                LocalChatShortcutPreviewBounds provides { drawnBounds = it }) {
+                MiuixTheme(controller = controller) {
+                    Box(Modifier.fillMaxSize().background(background)) {
+                        if (mounted.value) Box(Modifier.offset(100.dp, 80.dp).size(220.dp, 120.dp)
+                            .chatShortcutAnimatedSurface({ progress.value }, { alpha.value },
+                                PopupLayoutPosition(false, true, false), surfaceOpacity = 0f))
+                    }
+                }
+            }
+        }.use { scene ->
+            val source = scene.settledFrame()
+            val initialHides = hides
+            progress.value = 0.55f
+            alpha.value = 0.7f
+            scene.settledFrame(4)
+            assertTrue(hasCurvedCorner, "The native brush receives the curved shape, including the corners.")
+            assertEquals(54f, nativeClipTop, 0.1f)
+            assertEquals(0.7f, nativeOpacity)
+            val partialBounds = assertNotNull(nativeBounds)
+            assertEquals(drawnBounds, partialBounds)
+            assertTrue(partialBounds.height < 120f)
+
+            progress.value = 1f
+            alpha.value = 1f
+            val revealed = scene.settledFrame(4)
+            assertEquals(Rect(100f, 80f, 320f, 200f), nativeBounds)
+            assertEquals(drawnBounds, nativeBounds)
+            assertTrue(distance(source[210, 140], revealed[210, 140]) < 55,
+                "A successful native reveal must let the system brush show through the requested tint.")
+
+            alpha.value = 0f
+            scene.settledFrame(4)
+            assertNull(nativeBounds)
+            assertTrue(hides > initialHides, "A transparent exit hides the native brush before removing its owner.")
+            assertEquals(0, closes)
+            mounted.value = false
+            scene.settledFrame(4)
+            assertEquals(1, closes, "Removing the shortcut releases its native backdrop exactly once.")
+        }
+    }
+
     @Test
     fun headerOperationsHaveOneAnimatedGlassOutlineAndAnUnclippedBottomShadow() {
         for (density in listOf(1f, 1.25f)) for (mode in listOf(ColorSchemeMode.Light, ColorSchemeMode.Dark)) {

@@ -62,9 +62,8 @@ internal fun Modifier.chatShortcutAnimatedSurface(
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val observer = LocalChatShortcutPreviewBounds.current
     val desktopCapture = LocalShortcutDesktopCapture.current?.takeIf { LocalChatBackdrop.current != null }
-    val liveBackdrop = if (desktopCapture != null) LocalShortcutLiveBackdrop.current?.invoke() else null
+    val liveBackdrop = LocalShortcutLiveBackdrop.current?.invoke()
     var liveDesktop by remember(liveBackdrop) { mutableStateOf(false) }
-    val bodyBounds = remember { arrayOfNulls<IntRect>(1) }
     DisposableEffect(liveBackdrop) { onDispose { liveBackdrop?.close() } }
     val desktopBackdrop = if (desktopCapture != null) {
         val scope = rememberCoroutineScope()
@@ -94,14 +93,12 @@ internal fun Modifier.chatShortcutAnimatedSurface(
         chatShortcutShadowOutsets(shadowPadding)
     }.onGloballyPositioned {
         coordinates[0] = it
-        if (desktopBackdrop != null && desktopCapture != null) {
+        if (desktopBackdrop != null && liveBackdrop?.isAvailable() != true) {
             // Scale leaves the pivot fixed. Recover the unanimated bounds before the first paint.
             val pivot = Offset(it.size.width * origin.pivotFractionX, it.size.height * origin.pivotFractionY)
             val topLeft = it.localToWindow(pivot) - pivot
             if (topLeft.x.isFinite() && topLeft.y.isFinite()) {
-                val body = IntRect(IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()), it.size)
-                bodyBounds[0] = body
-                if (!desktopCapture.extendsOutside(body) || liveBackdrop?.isAvailable() != true) desktopBackdrop.prepare(body)
+                desktopBackdrop.prepare(IntRect(IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()), it.size))
             }
         }
     }.drawWithCache {
@@ -121,10 +118,9 @@ internal fun Modifier.chatShortcutAnimatedSurface(
                 is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
                 is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
             }
-            if (liveBackdrop != null && desktopCapture != null) {
+            if (liveBackdrop != null) {
                 val local = coordinates[0]?.takeIf { it.isAttached }
-                val body = bodyBounds[0]
-                if (local != null && body != null && desktopCapture.extendsOutside(body)) {
+                if (local != null) {
                     // This menu and the native brush use the same transformed reveal contour.
                     liveDesktop = liveBackdrop.reveal(path, local, clipTop, alphaProgress())
                 } else if (liveDesktop) {

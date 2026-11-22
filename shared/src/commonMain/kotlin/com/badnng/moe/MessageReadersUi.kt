@@ -1,9 +1,10 @@
 package com.badnng.moe
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -36,6 +38,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.badnng.moe.chat.*
+import top.yukonga.miuix.kmp.basic.PopupLayoutPosition
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -101,52 +104,61 @@ private fun MessageReadersFlyout(
     Popup(popupPositionProvider = position, onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = true)) {
         AnimatedVisibility(visibleState = appearing,
-            enter = fadeIn(tween(120)) + scaleIn(tween(120), initialScale = 0.96f, transformOrigin = TransformOrigin(0.5f, 0f))) {
-            ChatShortcutShadowSpace {
-            Column(Modifier.width(width).heightIn(max = maxHeight).chatShortcutShadow()
-                .chatSquircleSurface(colors.surfaceContainer, 15.dp).padding(4.dp)) {
-                when {
-                    loading -> ReaderStatus("正在查询读者……")
-                    error != null -> {
-                        ReaderStatus(when (error) {
-                            ChatError.FORBIDDEN -> "Telegram 未允许查看此消息的读者。"
-                            ChatError.UNSUPPORTED -> "此消息不支持查询读者。"
-                            else -> "读者信息获取失败。"
-                        })
-                        Text("重试", fontSize = 12.sp, color = colors.primary,
-                            modifier = Modifier.fillMaxWidth().chatSquircleSurface(colors.surfaceContainer, 15.dp)
-                                .clickable(role = Role.Button, onClick = onRetry).padding(10.dp))
-                    }
-                    details?.availability == MessageReadAvailability.AVAILABLE -> {
-                        if (details.readers.isEmpty()) ReaderStatus("Telegram 暂未返回已读成员。")
-                        else LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                            items(details.readers, key = { it.userId }) { reader ->
-                                Row(Modifier.fillMaxWidth().heightIn(min = 45.dp).padding(horizontal = 8.dp, vertical = 5.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (features != null && reader.avatar != null) NativeAvatarStack(listOf(reader.avatar), snapshot, features, size = 32.dp)
-                                    else Spacer(Modifier.size(32.dp))
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Text(reader.name.ifBlank { "用户" }, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurface)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            ReaderDoubleCheck(Modifier.size(16.dp, 13.dp))
-                                            Text(readerReadTime(reader.readDate), fontSize = 11.sp,
-                                                color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            enter = scaleIn(tween(120), initialScale = 0.96f, transformOrigin = TransformOrigin(0.5f, 0f))) {
+            val opacity = transition.animateFloat(transitionSpec = { tween(120) }, label = "reader flyout opacity") {
+                if (it == EnterExitState.Visible) 1f else 0f
+            }
+            CompositionLocalProvider(LocalChatBackdrop provides null) {
+                ChatShortcutShadowSpace {
+                    Column(Modifier.width(width).heightIn(max = maxHeight)
+                        .chatShortcutAnimatedSurface(
+                            fractionProgress = { 1f },
+                            alphaProgress = { opacity.value },
+                            popupLayoutPosition = PopupLayoutPosition(showBelow = true, showAbove = false, isRightAligned = false),
+                        ).padding(4.dp)) {
+                        when {
+                            loading -> ReaderStatus("正在查询读者……")
+                            error != null -> {
+                                ReaderStatus(when (error) {
+                                    ChatError.FORBIDDEN -> "Telegram 未允许查看此消息的读者。"
+                                    ChatError.UNSUPPORTED -> "此消息不支持查询读者。"
+                                    else -> "读者信息获取失败。"
+                                })
+                                Text("重试", fontSize = 12.sp, color = colors.primary,
+                                    modifier = Modifier.fillMaxWidth().chatSquircleSurface(colors.surfaceContainer, 15.dp)
+                                        .clickable(role = Role.Button, onClick = onRetry).padding(10.dp))
+                            }
+                            details?.availability == MessageReadAvailability.AVAILABLE -> {
+                                if (details.readers.isEmpty()) ReaderStatus("Telegram 暂未返回已读成员。")
+                                else LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                                    items(details.readers, key = { it.userId }) { reader ->
+                                        Row(Modifier.fillMaxWidth().heightIn(min = 45.dp).padding(horizontal = 8.dp, vertical = 5.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            if (features != null && reader.avatar != null) NativeAvatarStack(listOf(reader.avatar), snapshot, features, size = 32.dp)
+                                            else Spacer(Modifier.size(32.dp))
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Text(reader.name.ifBlank { "用户" }, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurface)
+                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    ReaderDoubleCheck(Modifier.size(16.dp, 13.dp))
+                                                    Text(readerReadTime(reader.readDate), fontSize = 11.sp,
+                                                        color = colors.onSurfaceVariantSummary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
+                            else -> ReaderStatus(when (details?.availability) {
+                                MessageReadAvailability.UNREAD -> "对方尚未阅读这条消息。"
+                                MessageReadAvailability.TOO_OLD -> "这条消息已超过 Telegram 可查询已读时间的期限。"
+                                MessageReadAvailability.USER_PRIVACY_RESTRICTED -> "对方的隐私设置不允许显示已读时间。"
+                                MessageReadAvailability.MY_PRIVACY_RESTRICTED -> "你的已读时间隐私设置限制了查看对方的已读时间。"
+                                else -> "Telegram 未提供这条消息的读者信息。"
+                            })
                         }
                     }
-                    else -> ReaderStatus(when (details?.availability) {
-                        MessageReadAvailability.UNREAD -> "对方尚未阅读这条消息。"
-                        MessageReadAvailability.TOO_OLD -> "这条消息已超过 Telegram 可查询已读时间的期限。"
-                        MessageReadAvailability.USER_PRIVACY_RESTRICTED -> "对方的隐私设置不允许显示已读时间。"
-                        MessageReadAvailability.MY_PRIVACY_RESTRICTED -> "你的已读时间隐私设置限制了查看对方的已读时间。"
-                        else -> "Telegram 未提供这条消息的读者信息。"
-                    })
                 }
-            }
             }
         }
     }

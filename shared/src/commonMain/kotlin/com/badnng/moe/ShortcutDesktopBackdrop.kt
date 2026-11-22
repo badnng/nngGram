@@ -30,13 +30,7 @@ import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 class ShortcutDesktopCapture(
     val ownerSize: () -> IntSize,
     val capture: (IntRect) -> ShortcutDesktopSample?,
-) {
-    internal fun extendsOutside(body: IntRect): Boolean {
-        val owner = ownerSize()
-        return owner.width > 0 && owner.height > 0 &&
-            (body.left < 0 || body.top < 0 || body.right > owner.width || body.bottom > owner.height)
-    }
-}
+)
 
 fun interface ShortcutDesktopSample {
     fun prepare(): ImageBitmap?
