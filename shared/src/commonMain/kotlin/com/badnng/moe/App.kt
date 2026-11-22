@@ -283,7 +283,6 @@ fun App(
     SettingsFontHost(preferences, active = !exitRequested && !localRootBlocked, reloadKey = fontReloadRevision) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).localLockUserActivity(onAppActivity)) {
             val contentDensity = LocalDensity.current
-            val captionInset = desktopCaptionInset()
             val contentWidth = with(contentDensity) { constraints.maxWidth.toDp() }
             val wide = contentWidth >= 980.dp
             val nativeWelcome = live?.appWelcomeState(active = !exitRequested,
@@ -311,7 +310,7 @@ fun App(
                 // A direct branch removes the whole old page, including native Popup,
                 // recording and media owners. App-owned drafts and revisions stay above it.
                 LocalLockScreen(runtime.localLock, settingsActions.localLock, windowFocused,
-                    modifier = Modifier.fillMaxSize().padding(top = captionInset), awaitingLock = pendingRootLockEpoch != null,
+                    modifier = Modifier.fillMaxSize(), awaitingLock = pendingRootLockEpoch != null,
                     onStop = onStop, onExit = onExit, active = !exitRequested,
                     onRecheckProtection = onStart.takeIf { runtime.canStart && !exitRequested &&
                         runtime.localLock.phase == com.badnng.moe.settings.LocalLockPhase.RECOVERY })
@@ -320,7 +319,7 @@ fun App(
                 // owners must dispose immediately, while the App-owned drafts above survive.
                 LoginEmailSetupPage(runtime.loginEmail, settingsActions.loginEmail,
                     com.badnng.moe.settings.LoginEmailEntryKind.MANDATORY,
-                    modifier = Modifier.fillMaxSize().padding(top = captionInset),
+                    modifier = Modifier.fillMaxSize(),
                     ready = runtime.status.authorization == AuthorizationPhase.READY &&
                         runtime.status.engine == EnginePhase.INITIALIZED &&
                         runtime.proxy in setOf(ProxyStatus.DIRECT, ProxyStatus.ENABLED),
@@ -333,7 +332,6 @@ fun App(
                     (slideInHorizontally(tween(240)) { direction * it / 5 } + fadeIn(tween(200))) togetherWith
                         (slideOutHorizontally(tween(220)) { -direction * it / 5 } + fadeOut(tween(160)))
                 }) { chatPage ->
-             Box(Modifier.fillMaxSize().padding(top = if (chatPage == "chat") 0.dp else captionInset)) {
             if (chatPage == "chat" && live != null) {
                 val visibilityRevision = settingsVisibility.revision
                 val chatThemeLease = remember(live.generation, route == "chat", visibilityRevision) { ThemePageLease() }
@@ -499,7 +497,6 @@ fun App(
                 }
                 if (diagnostics && live != null) EventHistory(live)
                 Text("nngGram  ·  Windows x64  ·  聊天与媒体", fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
             }
             }
              }

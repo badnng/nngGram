@@ -81,7 +81,7 @@ internal fun ConversationSearchPane(
     session: ConversationSearchSession = remember(snapshot.token.generation) {
         ConversationSearchSession(initialQuery ?: snapshot.search.query, initialQuery == null || initialQuery == snapshot.search.query)
     },
-    headerTrailingContent: (@Composable () -> Unit)? = null,
+    headerLeadingContent: (@Composable () -> Unit)? = null,
 ) {
     val state = snapshot.search
     val token = snapshot.token
@@ -147,6 +147,7 @@ internal fun ConversationSearchPane(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     ToolsIcon(MiuixIcons.Regular.Back, "关闭搜索", onClose)
+                    headerLeadingContent?.invoke()
                     TextField(text, { if (interactive) { text = it; query = query.copy(text = it.text) } },
                         modifier = Modifier.weight(1f).heightIn(min = 42.dp).focusRequester(searchFocus)
                             .semantics { contentDescription = "搜索消息" },
@@ -165,7 +166,6 @@ internal fun ConversationSearchPane(
                         ToolsIcon(MiuixIcons.Regular.Contacts, "按发送者筛选", { chooseAuthor = true })
                         SearchDateIcon { chooseDate = true }
                     }
-                    headerTrailingContent?.invoke()
                 }
                 if (stackedFilters) {
                     Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 12.dp, top = 6.dp),

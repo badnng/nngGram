@@ -8,7 +8,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -226,8 +225,6 @@ internal fun ChatWorkspace(
         val workspaceHeight = with(density) { constraints.maxHeight.toDp() }
         val layout = desktopChatLayout(workspaceWidth, workspaceHeight)
         val wide = layout.threeColumns
-        val captionInset = desktopCaptionInset()
-        val wideCaptionInset = if (wide) captionInset else 0.dp
         val navigation = rememberWorkspaceConversationMotion(conversationReady, wide)
         val listInteractive = pageActive && navigation.listInteractive
         val conversationInteractive = pageActive && navigation.conversationInteractive && !(showConversation && !conversationReady)
@@ -244,8 +241,9 @@ internal fun ChatWorkspace(
         val railVisible = layout.showRail && folderPreferences.placement == FolderTabPlacement.LEFT
         val railWidth = if (railVisible) layout.railWidth else 0.dp
         val accountAvatarAvailable = pageActive && navigation.listMounted
-        LaunchedEffect(accountAvatarAvailable, navigation.listInteractive) {
-            if (!accountAvatarAvailable || !navigation.listInteractive) accountMenuOpen = false
+        DisposableEffect(accountAvatarAvailable, navigation.listInteractive, railVisible) {
+            // Retire the old menu when its page or its rail/header anchor is replaced.
+            onDispose { accountMenuOpen = false }
         }
         val embeddedInfo = wide &&
             maximumChatListWidth(workspaceWidth, railWidth, WorkspaceInformationWidth) >= MinimumExpandedChatListWidth
@@ -319,10 +317,6 @@ internal fun ChatWorkspace(
                     ConversationWallpaper(Modifier.matchParentSize(), darkTheme,
                         artwork = ConversationWallpaperArtwork.WORKSPACE)
                 }
-                val listCaptionColor = MiuixTheme.colorScheme.surfaceContainer
-                val listCaptionFill = if (wideCaptionInset > 0.dp) Modifier.drawBehind {
-                    drawRect(listCaptionColor, size = Size(size.width, wideCaptionInset.toPx().coerceAtMost(size.height)))
-                } else Modifier
                 val listContent: @Composable (Modifier) -> Unit = { modifier ->
                     Row(modifier.workspacePageInput(listInput)) {
                         // The rail belongs to the departing list, including compact widths with a rail.
@@ -331,19 +325,17 @@ internal fun ChatWorkspace(
                             ChatFolderRail(snapshot, onSelect = selectList,
                                 modifier = Modifier.width(layout.railWidth).fillMaxHeight(),
                                 features = features, accountMenuOpen = accountMenuOpen,
-                                onAccountBounds = { if (navigation.listInteractive) onAccountBounds(it) },
+                                onAccountBounds = { if (listInteractive) onAccountBounds(it) },
                                 onAccount = onAccount, preferences = folderPreferences, hideAccountAvatar = true,
-                                showAccount = false, onManageFolders = { manageFolders = true },
-                                contentTopInset = wideCaptionInset)
+                                onManageFolders = { manageFolders = true })
                             Spacer(Modifier.width(WorkspaceColumnGap))
                         }
-                        WorkspaceSearchTransition(searchOpen, Modifier.weight(1f).fillMaxHeight().chatSquircleClip(20.dp)
-                            .then(listCaptionFill).padding(top = wideCaptionInset)) { searching, interactive ->
-                            val accountAnchor: @Composable () -> Unit = {
+                        WorkspaceSearchTransition(searchOpen, Modifier.weight(1f).fillMaxHeight().chatSquircleClip(20.dp)) { searching, interactive ->
+                            val accountAnchor: (@Composable () -> Unit)? = if (!mountedRail) ({
                                 AccountAvatarButton(snapshot, features, accountMenuOpen,
                                     onBounds = { if (interactive && listInteractive) onAccountBounds(it) },
                                     onClick = onAccount, hideContent = true)
-                            }
+                            }) else null
                             if (searching) key(searchOpenRevision) {
                                 ConversationSearchPane(if (searchOpen) snapshot else retainedSearchSnapshot, features,
                                     onSelectChat = { chatId -> requestConversation(chatId) { features.selectSearchChat(snapshot.token, chatId) } },
@@ -360,7 +352,7 @@ internal fun ChatWorkspace(
                                     }, modifier = Modifier.fillMaxSize(), initialQuery = initialSearchQuery,
                                     interactive = interactive && listInput,
                                     session = checkNotNull(session.searchPaneSession),
-                                    headerTrailingContent = accountAnchor)
+                                    headerLeadingContent = accountAnchor)
                             } else {
                                 val listSnapshot = snapshot
                                 ChatListPane(listSnapshot,
@@ -443,12 +435,7 @@ internal fun ChatWorkspace(
                         }
                     }
                 }
-                val panelArea = Modifier.fillMaxSize().padding(
-                    start = WorkspaceColumnGap,
-                    top = (if (wide) 0.dp else captionInset) + WorkspaceColumnGap,
-                    end = WorkspaceColumnGap,
-                    bottom = WorkspaceColumnGap,
-                )
+                val panelArea = Modifier.fillMaxSize().padding(WorkspaceColumnGap)
                 if (wide) WorkspaceColumns(
                     modifier = panelArea,
                     railWidth = railWidth,
@@ -457,17 +444,15 @@ internal fun ChatWorkspace(
                     },
                     list = { listContent(Modifier.fillMaxSize()) },
                     divider = {
-                        Box(Modifier.fillMaxSize().padding(top = wideCaptionInset)) {
-                            ChatListDivider(currentListWidth, maximumListWidth,
-                                onDelta = { delta -> listResize.resizeBy(delta, layout.listWidth, maximumListWidth()) },
-                                onSetWidth = setListWidth)
-                        }
+                        ChatListDivider(currentListWidth, maximumListWidth,
+                            onDelta = { delta -> listResize.resizeBy(delta, layout.listWidth, maximumListWidth()) },
+                            onSetWidth = setListWidth)
                     },
                     conversation = {
-                        conversationContent(Modifier.fillMaxSize().padding(top = wideCaptionInset).chatSquircleClip(20.dp))
+                        conversationContent(Modifier.fillMaxSize().chatSquircleClip(20.dp))
                     },
                     information = {
-                        Row(Modifier.padding(top = wideCaptionInset)) {
+                        Row {
                             if (embeddedInfo) snapshot.selected?.let { selectedChat ->
                                 ConversationInfoTransition(infoOpen && conversationInteractive, onWidthChanged = { infoPaneWidth = it }) {
                                     ConversationInfoPane(selectedChat, snapshot, features,

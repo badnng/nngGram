@@ -8,7 +8,9 @@ import com.badnng.moe.media.rememberProfileStickerAvatarArtwork
 import com.badnng.moe.notifications.DeviceNotificationActions
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,11 +32,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -762,7 +766,6 @@ private fun NucleusApplicationScope.DesktopWindow(
                     else DesktopSystemClipboard()
                 }
                 val retryingClipboard = remember(clipboard) { RetryingClipboard(clipboard) }
-                val captionHeightPx = with(LocalDensity.current) { DesktopCaptionHeight.roundToPx() }
                 CompositionLocalProvider(
                     LocalClipboard provides retryingClipboard,
                     LocalClipboardManager provides clipboard.manager,
@@ -772,55 +775,82 @@ private fun NucleusApplicationScope.DesktopWindow(
                     LocalWindowActivityState provides active,
                     LocalAppThemeObserver provides onAppTheme,
                     LocalTextInputSessionHost provides { editor -> WindowsImeTextInputHost(editor) },
-                    LocalDesktopCaptionHeightPx provides captionHeightPx,
                 ) {
                     // Areas exposed by a live resize or maximize are cleared with this colour
                     // before the next composed frame; keep it equal to the painted surface.
                     val windowSurface = MiuixTheme.colorScheme.surface
                     WindowBackground(windowSurface)
-                    Box(Modifier.fillMaxSize()) {
-                        content(active.value, activity.active)
+                    DesktopWindowLayout(titleBar = {
                         val titleBarStyle = LocalTitleBarStyle.current
-                        TitleBar(modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().height(DesktopCaptionHeight),
-                            style = titleBarStyle.copy(metrics = titleBarStyle.metrics.copy(height = DesktopCaptionHeight),
+                        TitleBar(
+                            modifier = Modifier.height(DesktopTitleBarHeight),
+                            style = titleBarStyle.copy(
+                                metrics = titleBarStyle.metrics.copy(height = DesktopTitleBarHeight),
                                 colors = titleBarStyle.colors.copy(
-                                    background = Color.Transparent, inactiveBackground = Color.Transparent, border = Color.Transparent,
-                                )),
-                            backgroundContent = {}) {
+                                    background = windowSurface, inactiveBackground = windowSurface, border = Color.Transparent,
+                                ),
+                            ),
+                        ) {
+                            DesktopTitleBrand(Modifier.align(Alignment.Start).padding(start = 18.dp))
                             val phase = if (connection != null) {
                                 val current by connection.collectAsStateWithLifecycle(initialValue = initialConnection ?: ConnectionPhase.UNKNOWN)
                                 current
                             } else initialConnection
                             phase?.let {
-                                DesktopTitleConnection(it, Modifier.align(Alignment.End).padding(horizontal = 12.dp),
+                                DesktopTitleConnection(it, Modifier.align(Alignment.End).padding(horizontal = 16.dp),
                                     showLabel = state.size.width >= 520.dp)
                             }
                         }
-                    }
+                    }) { content(active.value, activity.active) }
                 }
             }
         }
     }
 }
 
-internal val DesktopCaptionHeight = 32.dp
+internal val DesktopTitleBarHeight = 44.dp
 
-/** Uses application-owned connection state only; it never reads chat content. */
 @Composable
-internal fun DesktopTitleContent(connection: ConnectionPhase?, modifier: Modifier = Modifier, showLabel: Boolean = true) {
-    Box(modifier.fillMaxWidth().height(DesktopCaptionHeight).padding(end = 12.dp)) {
-        if (connection != null) DesktopTitleConnection(connection, Modifier.align(Alignment.CenterEnd), showLabel)
+internal fun DesktopWindowLayout(titleBar: @Composable () -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        titleBar()
+        Box(Modifier.fillMaxWidth().height(1.dp).background(MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.65f)))
+        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
 }
 
 @Composable
-private fun DesktopTitleConnection(connection: ConnectionPhase, modifier: Modifier = Modifier, showLabel: Boolean = true) {
+internal fun DesktopTitleBrand(modifier: Modifier = Modifier) {
+    val colors = MiuixTheme.colorScheme
+    Row(modifier.height(DesktopTitleBarHeight), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(23.dp)) {
+            val plane = Path().apply {
+                moveTo(size.width * 0.05f, size.height * 0.43f)
+                lineTo(size.width * 0.96f, size.height * 0.08f)
+                lineTo(size.width * 0.73f, size.height * 0.94f)
+                lineTo(size.width * 0.48f, size.height * 0.63f)
+                lineTo(size.width * 0.27f, size.height * 0.81f)
+                lineTo(size.width * 0.31f, size.height * 0.50f)
+                close()
+            }
+            drawPath(plane, colors.primary, style = Stroke(1.4.dp.toPx()))
+        }
+        Spacer(Modifier.width(10.dp))
+        Text("nngGram", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurface, maxLines = 1)
+    }
+}
+
+private val ReadyConnectionIndicator = Color(0xFF3BA56C)
+
+/** Uses application-owned connection state only. */
+@Composable
+internal fun DesktopTitleConnection(connection: ConnectionPhase, modifier: Modifier = Modifier, showLabel: Boolean = true) {
     val colors = MiuixTheme.colorScheme
     val label = connection.presentation().label
-    Row(modifier.height(DesktopCaptionHeight).clearAndSetSemantics { contentDescription = label },
+    Row(modifier.height(DesktopTitleBarHeight).clearAndSetSemantics { contentDescription = label },
         verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(6.dp)) {
-            drawCircle(if (connection == ConnectionPhase.READY) colors.onSurface else colors.onSurfaceVariantActions)
+            drawCircle(if (connection == ConnectionPhase.READY) ReadyConnectionIndicator else colors.onSurfaceVariantActions)
         }
         if (showLabel) {
             Spacer(Modifier.width(9.dp))

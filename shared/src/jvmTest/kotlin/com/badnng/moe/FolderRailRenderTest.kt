@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import com.badnng.moe.chat.AccountProfile
 import com.badnng.moe.chat.ChatFolderInfo
 import com.badnng.moe.chat.ChatListRef
 import com.badnng.moe.chat.ChatSnapshot
@@ -41,6 +42,7 @@ class FolderRailRenderTest {
         var list by mutableStateOf(ChatListRef(1))
         var wallpaper by mutableStateOf(Color(0xFF68994C))
         var railSize = IntSize.Zero
+        var accountClicks = 0
         var managementClicks = 0
         var selectedInk = 0
         ComposePixelScene(width, height) {
@@ -52,15 +54,15 @@ class FolderRailRenderTest {
                         Box(Modifier.matchParentSize().chatBackdropSource(backdrop).background(wallpaper))
                         CompositionLocalProvider(LocalWorkspaceWallpaperBackdrop provides backdrop) {
                             ChatFolderRail(
-                                ChatSnapshot(activeList = list, folders = folders.toPersistentList(), mainListPosition = 1,
+                                ChatSnapshot(enabled = true, account = AccountProfile(43, "Synthetic account"),
+                                    activeList = list, folders = folders, mainListPosition = 1,
                                     unreadChats = persistentMapOf(ChatListRef(1) to 24)),
                                 onSelect = { list = it },
                                 modifier = Modifier.onSizeChanged { railSize = it },
                                 features = ChatFeatureActions(),
                                 accountMenuOpen = false,
                                 onAccountBounds = {},
-                                onAccount = {},
-                                showAccount = false,
+                                onAccount = { accountClicks++ },
                                 onManageFolders = { managementClicks++ },
                             )
                         }
@@ -70,8 +72,10 @@ class FolderRailRenderTest {
         }.use { scene ->
             val before = scene.settledFrame()
             assertEquals(IntSize((72 * density).roundToInt(), height), railSize)
+            val account = scene.description("打开账号菜单")
             val first = scene.folder("分组 1", selected = true)
             val main = scene.folder("全部", selected = false)
+            assertTrue(account.bottom < first.top, "The account button has its own area above the native folders.")
             assertTrue(first.top < main.top, "Use TDLib's explicit place for the main list.")
             val badge = scene.description("24 条未读")
             assertTrue(badge.center.x > first.center.x && badge.center.y < first.center.y)
@@ -79,6 +83,11 @@ class FolderRailRenderTest {
             val button = scene.description("管理文件夹")
             assertTrue(button.bottom <= height && button.top > height - 65 * density)
 
+            scene.moveTo(account.center.x, account.center.y)
+            scene.pressAt(account.center.x, account.center.y)
+            scene.releaseAt(account.center.x, account.center.y)
+            assertEquals(1, accountClicks)
+            scene.moveTo(main.center.x, main.center.y)
             scene.pressAt(main.center.x, main.center.y)
             scene.releaseAt(main.center.x, main.center.y)
             assertEquals(ChatListRef(), list)
@@ -98,6 +107,7 @@ class FolderRailRenderTest {
                 scene.settledFrame(4, 32)
             }
             assertEquals(button, scene.description("管理文件夹"), "The bottom button stays anchored while rows scroll.")
+            assertEquals(account, scene.description("打开账号菜单"), "The account remains anchored while native folders scroll.")
             assertTrue(scene.folderBounds("分组 12").any { it.height > 0f }, "Wheel input reaches the last native folder.")
             assertTrue(scene.folderBounds("分组 1").none { it.height > 0f })
             scene.moveTo(button.center.x, button.center.y)

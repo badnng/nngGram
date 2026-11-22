@@ -1,9 +1,16 @@
 package com.badnng.moe
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -14,12 +21,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
+import com.badnng.moe.platform.DesktopPlatform
 import com.badnng.moe.status.ConnectionPhase
+import dev.nucleusframework.window.utils.windows.windowsTitleBarIcons
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
@@ -103,11 +111,12 @@ internal fun handleDesktopMainRender(args: Array<String>): Boolean {
             ImageComposeScene(width, height) {
                 val controller = remember { ThemeController(if (dark) ColorSchemeMode.Dark else ColorSchemeMode.Light) }
                 MiuixTheme(controller = controller) {
-                    val captionHeight = with(LocalDensity.current) { DesktopCaptionHeight.roundToPx() }
-                    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
+                    DesktopWindowLayout(titleBar = {
+                        DesktopTitlePreview(ConnectionPhase.READY, dark, showLabel = width >= 520,
+                            windowsControls = DesktopPlatform.current.isWindows)
+                    }) {
                         CompositionLocalProvider(
                             LocalAccountMenuPreviewProgress provides menuProgress,
-                            LocalDesktopCaptionHeightPx provides captionHeight,
                             LocalAppAppearancePreviewDark provides dark.takeIf { appearance },
                         ) {
                             DesktopMainPreview(windowFocused = true, dark = dark, unread = "--unread" in args,
@@ -115,9 +124,6 @@ internal fun handleDesktopMainRender(args: Array<String>): Boolean {
                                     width < 980 && (accountMenuOpen || chatListMenuOpen || menuProgress != null && menuProgress > 0f),
                                 appearance = appearance)
                         }
-                        // Match the caption overlay while leaving host window controls to Tao.
-                        DesktopTitleContent(ConnectionPhase.READY, Modifier.align(Alignment.TopCenter).padding(end = 138.dp),
-                            showLabel = !slim)
                     }
                 }
             }
@@ -283,6 +289,25 @@ internal fun handleDesktopMainRender(args: Array<String>): Boolean {
     Files.write(target, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
     println("DESKTOP_MAIN_RENDER_OK")
     return true
+}
+
+@Composable
+internal fun DesktopTitlePreview(connection: ConnectionPhase, dark: Boolean, showLabel: Boolean, windowsControls: Boolean) {
+    Row(Modifier.fillMaxWidth().height(DesktopTitleBarHeight).background(MiuixTheme.colorScheme.surface),
+        verticalAlignment = Alignment.CenterVertically) {
+        DesktopTitleBrand(Modifier.padding(start = 18.dp))
+        Spacer(Modifier.weight(1f))
+        DesktopTitleConnection(connection, Modifier.padding(horizontal = 16.dp), showLabel)
+        if (windowsControls) {
+            val icons = windowsTitleBarIcons(isDark = dark)
+            // Static Windows artwork at the pinned Nucleus caption's resting dimensions.
+            for (icon in listOf(icons.minimize, icons.maximize, icons.close)) {
+                Box(Modifier.width(46.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Image(icon, contentDescription = null)
+                }
+            }
+        }
+    }
 }
 
 private fun <T> renderOnEventThread(action: () -> T): T {

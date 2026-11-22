@@ -26,7 +26,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,12 +63,11 @@ internal fun ChatFolderRail(
     features: ChatFeatureActions, accountMenuOpen: Boolean, onAccountBounds: (Rect) -> Unit, onAccount: () -> Unit,
     preferences: ChatFolderPreferences = ChatFolderPreferences(),
     hideAccountAvatar: Boolean = false,
-    showAccount: Boolean = true,
-    contentTopInset: Dp = 0.dp,
     onManageFolders: (() -> Unit)? = null,
 ) {
     val entries = folderNavigationEntries(snapshot)
     val colors = MiuixTheme.colorScheme
+    val compact = LocalDesktopChatLayout.current.compact
     val backdrop = LocalWorkspaceWallpaperBackdrop.current
     val state = rememberLazyListState()
     val selectedIndex = entries.indexOfFirst { it.list == snapshot.activeList }
@@ -89,13 +87,11 @@ internal fun ChatFolderRail(
     Column(modifier.width(72.dp).fillMaxHeight()
         .chatGlassSurface(cornerRadius = 18.dp, shadow = false, tintAlpha = .66f,
             backdrop = backdrop, fallbackSurface = colors.surface)
-        .padding(start = 5.dp, top = contentTopInset + 6.dp, end = 5.dp, bottom = 6.dp),
+        .padding(start = 5.dp, top = if (compact) 12.dp else 16.dp, end = 5.dp, bottom = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        if (showAccount) {
-            AccountAvatarButton(snapshot, features, accountMenuOpen, onAccountBounds, onAccount,
-                hideContent = hideAccountAvatar)
-            Spacer(Modifier.height(6.dp))
-        }
+        AccountAvatarButton(snapshot, features, accountMenuOpen, onAccountBounds, onAccount,
+            hideContent = hideAccountAvatar)
+        Spacer(Modifier.height(if (compact) 14.dp else 20.dp))
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
             if (selectedIndex >= 0) {
                 Box(Modifier.align(Alignment.TopCenter).offset {

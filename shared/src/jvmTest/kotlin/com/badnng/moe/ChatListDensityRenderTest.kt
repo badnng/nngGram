@@ -44,6 +44,68 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 /** Actual list measurement and Popup source capture, using synthetic chats and no account requests. */
 class ChatListDensityRenderTest {
     @Test
+    fun standaloneHeadingStaysCenteredWithAsymmetricControlsAndTheCardCanHostTheActualAccount() {
+        for ((density, mode) in listOf(1f to ColorSchemeMode.Light, 1.25f to ColorSchemeMode.Dark)) {
+            val width = (340f * density).roundToInt()
+            val actions = mutableListOf<String>()
+            val cardOwnsAccount = mutableStateOf(false)
+            val snapshot = ChatSnapshot(enabled = true, listEnd = true, account = AccountProfile(11, "合成账号"))
+            val features = ChatFeatureActions()
+            ComposePixelScene(width, (500f * density).roundToInt()) {
+                val theme = remember { ThemeController(mode) }
+                CompositionLocalProvider(LocalDensity provides Density(density)) {
+                    MiuixTheme(controller = theme) {
+                        ChatListPane(
+                            snapshot, onSelect = {}, onRetryLoad = {}, onSelectList = {}, onManageFolders = {},
+                            features = features, onSearch = { actions += "search" }, onLockNow = { actions += "lock" },
+                            leadingContent = if (cardOwnsAccount.value) ({
+                                AccountAvatarButton(snapshot, features, expanded = false, onBounds = {},
+                                    onClick = { actions += "account" })
+                            }) else null,
+                            chrome = ChatListCardChrome(onStartChat = { actions += "start" }, onOpenSettings = {},
+                                onToggleCollapsed = { actions += "collapse" }),
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }.use { scene ->
+                scene.settledFrame()
+                val search = assertNotNull(scene.descriptionBounds("搜索当前聊天列表").singleOrNull())
+                val heading = assertNotNull(scene.unmergedSemanticsBounds { config ->
+                    config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "聊天" }
+                }.singleOrNull { it.bottom <= search.top })
+                val collapse = assertNotNull(scene.descriptionBounds("收起聊天栏").singleOrNull())
+                val lock = assertNotNull(scene.descriptionBounds("锁定应用").singleOrNull())
+                val start = assertNotNull(scene.descriptionBounds("开始聊天").singleOrNull())
+                assertTrue(abs(width / 2f - heading.center.x) <= 1f,
+                    "A centered title must use the whole panel width, including the side with the lock action.")
+                assertTrue(collapse.right < heading.left && heading.right < lock.left && lock.right < start.left)
+                assertTrue(scene.descriptionBounds("打开账号菜单").isEmpty())
+                assertTrue(scene.descriptionBounds("账号资料暂不可用").isEmpty())
+
+                for (button in listOf(collapse, lock, start, search)) scene.click(button)
+                assertEquals(listOf("collapse", "lock", "start", "search"), actions)
+
+                cardOwnsAccount.value = true
+                scene.settledFrame()
+                val account = assertNotNull(scene.descriptionBounds("打开账号菜单").singleOrNull())
+                val fallbackCollapse = assertNotNull(scene.descriptionBounds("收起聊天栏").singleOrNull())
+                val fallbackHeading = assertNotNull(scene.unmergedSemanticsBounds { config ->
+                    config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == "聊天" }
+                }.singleOrNull { it.bottom <= search.top })
+                close(search.left, account.left, "Without a rail, the avatar is the first control on the left edge.")
+                assertTrue(account.bottom <= search.top && account.right < fallbackCollapse.left)
+                assertTrue(fallbackCollapse.right < fallbackHeading.left && fallbackHeading.right < lock.left)
+                assertTrue(abs(width / 2f - fallbackHeading.center.x) <= 1f,
+                    "Moving the avatar into the left group must leave the title centered.")
+                assertTrue(scene.descriptionBounds("账号资料暂不可用").isEmpty())
+                scene.click(account)
+                assertEquals(listOf("collapse", "lock", "start", "search", "account"), actions)
+            }
+        }
+    }
+
+    @Test
     fun expandedCardsKeepTheirMeasuredWorkspaceDensityAcrossWindowSizesAndThemes() {
         for (width in listOf(280, 420)) for (density in listOf(1f, 1.25f)) {
             for (mode in listOf(ColorSchemeMode.Light, ColorSchemeMode.Dark)) {

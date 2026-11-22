@@ -18,6 +18,7 @@ import com.badnng.moe.status.ConnectionPhase
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -68,7 +69,15 @@ class AccountMenuWorkspaceRenderTest {
             }
         }.use { scene ->
             scene.settledFrame()
-            val avatar = assertNotNull(scene.descriptionBounds("打开账号菜单").firstOrNull(), fixture)
+            val avatar = assertNotNull(scene.descriptionBounds("打开账号菜单").singleOrNull(), fixture)
+            val search = assertNotNull(scene.descriptionBounds("搜索当前聊天列表").singleOrNull(), fixture)
+            if (widthDp >= 1000) {
+                assertTrue(avatar.right < search.left,
+                    "The wide workspace's only account trigger must belong to the left rail: $fixture")
+            } else {
+                assertTrue(abs(avatar.left - search.left) <= 1f && avatar.bottom <= search.top,
+                    "Without a rail, the real account trigger must sit above the capsule's left edge: $fixture")
+            }
             assertTrue(scene.buttonTextBounds("我的资料").isEmpty(), "The menu must initially be closed: $fixture")
 
             scene.click(avatar)
@@ -93,7 +102,8 @@ class AccountMenuWorkspaceRenderTest {
             scene.releaseAt(width - 8f, height - 8f)
             scene.settledFrame()
             assertTrue(scene.buttonTextBounds("我的资料").isEmpty(), "An outside click must finish dismissing the menu: $fixture")
-            val restoredAvatar = assertNotNull(scene.descriptionBounds("打开账号菜单").firstOrNull(), fixture)
+            val restoredAvatar = assertNotNull(scene.descriptionBounds("打开账号菜单").singleOrNull(), fixture)
+            assertEquals(avatar, restoredAvatar, "Reopening must keep the same account anchor: $fixture")
             scene.click(restoredAvatar)
             val reopened = scene.settledFrame()
             val reopenedProfile = assertNotNull(scene.buttonTextBounds("我的资料").firstOrNull(),

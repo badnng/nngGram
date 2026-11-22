@@ -111,6 +111,19 @@ class FolderHeaderStaticRenderTest {
                 }
                 if (width > 1000) assertNotNull(navigation["collapse"], "Wide navigation keeps the list-width control.")
                 val sourceRow = scene.row(source.first().title)
+                val avatar = navigation.getValue("avatar")
+                val firstFolder = navigation.getValue("folder:全部")
+                if (width > 1000 && placement == FolderTabPlacement.LEFT) {
+                    assertTrue(avatar.right < sourceRow.left && avatar.bottom < firstFolder.top,
+                        "The real account avatar belongs to the top of the left rail, above the native folders.")
+                    assertTrue(firstFolder.top < navigation.getValue("folder:My Github").top &&
+                        navigation.getValue("folder:My Github").top < navigation.getValue("folder:科技").top,
+                        "The rail must retain the native folder order below the avatar.")
+                } else {
+                    assertTrue(avatar.left >= sourceRow.left && avatar.right <= sourceRow.right &&
+                        avatar.bottom <= navigation.getValue("search").top,
+                        "Top placement or a narrow window keeps one account button in the card header.")
+                }
                 assertTrue(navigation.getValue("archive").top > sourceRow.bottom,
                     "The unique archive entry belongs to the bottom bar, below the list body.")
                 val masks = listOf(

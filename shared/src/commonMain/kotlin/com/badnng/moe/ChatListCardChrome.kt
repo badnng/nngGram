@@ -9,13 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -106,27 +105,39 @@ internal fun ChatListCardHeader(
     enabled: Boolean,
 ) {
     val colors = MiuixTheme.colorScheme
-    Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        val toggle = chrome.onToggleCollapsed
-        if (toggle != null) {
-            WorkspaceActionIcon(MiuixIcons.Regular.Sidebar, "收起聊天栏", toggle, enabled = enabled)
-        } else if (chrome.showInlineFolders) {
-            WorkspaceActionIcon(MiuixIcons.Regular.Tune, "管理文件夹", onManageFolders, enabled = enabled)
-        } else Spacer(Modifier.width(35.dp))
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically) {
+    Layout(content = {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             account?.invoke()
-            if (account != null) Spacer(Modifier.width(7.dp))
-            // Folder titles vary in width; reserve the title slot so the account anchor stays put.
-            val titleSlot = if (account != null) Modifier.width(96.dp) else Modifier.weight(1f, fill = false)
-            Text(title, modifier = titleSlot, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val toggle = chrome.onToggleCollapsed
+            if (toggle != null) {
+                WorkspaceActionIcon(MiuixIcons.Regular.Sidebar, "收起聊天栏", toggle, enabled = enabled)
+            } else if (chrome.showInlineFolders) {
+                WorkspaceActionIcon(MiuixIcons.Regular.Tune, "管理文件夹", onManageFolders, enabled = enabled)
+            }
         }
-        if (onLockNow != null) WorkspaceActionIcon(MiuixIcons.Regular.Lock, "锁定应用", onLockNow, enabled = enabled)
-        IconButton(chrome.onStartChat, Modifier.size(35.dp).clip(CircleShape).chatHandCursor(enabled), enabled = enabled,
-            minWidth = 35.dp, minHeight = 35.dp, cornerRadius = 17.5.dp, backgroundColor = colors.secondaryContainer) {
-            Icon(MiuixIcons.Regular.Edit, "开始聊天", Modifier.size(20.dp), tint = colors.primary)
+        Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.onSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onLockNow != null) WorkspaceActionIcon(MiuixIcons.Regular.Lock, "锁定应用", onLockNow, enabled = enabled)
+            IconButton(chrome.onStartChat, Modifier.size(35.dp).clip(CircleShape).chatHandCursor(enabled), enabled = enabled,
+                minWidth = 35.dp, minHeight = 35.dp, cornerRadius = 17.5.dp, backgroundColor = colors.secondaryContainer) {
+                Icon(MiuixIcons.Regular.Edit, "开始聊天", Modifier.size(20.dp), tint = colors.primary)
+            }
+        }
+    }, modifier = Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 12.dp)) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val contentConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val start = measurables[0].measure(contentConstraints)
+        val end = measurables[2].measure(contentConstraints)
+        // Both edges reserve the larger action group so the title has an independent center.
+        val inset = maxOf(start.width, end.width) + 6.dp.roundToPx()
+        val titleWidth = (width - inset * 2).coerceAtLeast(0)
+        val heading = measurables[1].measure(contentConstraints.copy(maxWidth = titleWidth))
+        layout(width, height) {
+            start.placeRelative(0, (height - start.height) / 2)
+            heading.placeRelative((width - heading.width) / 2, (height - heading.height) / 2)
+            end.placeRelative(width - end.width, (height - end.height) / 2)
         }
     }
     WorkspaceSearchCapsule(onSearch, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), enabled = enabled)

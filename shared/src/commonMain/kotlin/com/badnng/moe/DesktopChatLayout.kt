@@ -5,17 +5,12 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 internal val WorkspaceColumnGap = 8.dp
 internal val WorkspaceRailWidth = 72.dp
-val LocalDesktopCaptionHeightPx = staticCompositionLocalOf { 0 }
-
-@Composable
-internal fun desktopCaptionInset(): Dp = with(LocalDensity.current) { LocalDesktopCaptionHeightPx.current.toDp() }
 
 @Immutable
 internal data class DesktopChatLayout(

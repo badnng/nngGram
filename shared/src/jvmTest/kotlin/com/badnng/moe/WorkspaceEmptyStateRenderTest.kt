@@ -1,12 +1,13 @@
 package com.badnng.moe
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -58,44 +59,53 @@ class WorkspaceEmptyStateRenderTest {
     }
 
     @Test
-    fun wideSurfacesExtendUnderTheCaptionWithoutTakingItsInput() {
-        val captionHeight = 32
-        val wallpaper = ComposePixelScene(1160, 796) {
+    fun workspaceKeepsItsOwnTopMarginBelowTheIndependentTitleBarAndDivider() {
+        val titleHeight = 44
+        val bodyTop = titleHeight + 1
+        val wallpaper = ComposePixelScene(1160, 796 - bodyTop) {
             MiuixTheme(controller = remember { ThemeController(ColorSchemeMode.Light) }) {
                 ConversationWallpaper(Modifier.fillMaxSize(), darkTheme = false,
                     artwork = ConversationWallpaperArtwork.WORKSPACE)
             }
         }.use { it.settledFrame() }
         var cardFill = 0
-        var captionClicks = 0
+        var titleFill = 0
+        var titleClicks = 0
         ComposePixelScene(1160, 796) {
             MiuixTheme(controller = remember { ThemeController(ColorSchemeMode.Light) }) {
-                val surface = MiuixTheme.colorScheme.surfaceContainer.toArgb()
-                SideEffect { cardFill = surface }
-                Box(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalDesktopCaptionHeightPx provides captionHeight) {
+                val colors = MiuixTheme.colorScheme
+                SideEffect {
+                    cardFill = colors.surfaceContainer.toArgb()
+                    titleFill = colors.surface.toArgb()
+                }
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxWidth().height(titleHeight.dp).background(colors.surface).clickable { titleClicks++ })
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(colors.dividerLine))
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
                         EmptyWorkspace()
                     }
-                    Box(Modifier.fillMaxWidth().height(captionHeight.dp).clickable { captionClicks++ })
                 }
             }
         }.use { scene ->
             val frame = scene.settledFrame()
-            val captionY = 16
-            assertEquals(cardFill, frame[250, captionY], "The rounded list surface must start above the controls.")
-            assertNotEquals(wallpaper[44, captionY], frame[44, captionY], "The glass rail must also extend to the top margin.")
-            for (gutter in listOf(84, 432)) assertEquals(wallpaper[gutter, captionY], frame[gutter, captionY])
-            assertEquals(wallpaper[250, 4], frame[250, 4], "The panel must keep its 8 dp top margin.")
+            val titleY = 16
+            val sampleY = 10
+            assertEquals(titleFill, frame[44, titleY], "The account rail must leave the title bar's own surface intact.")
+            assertEquals(titleFill, frame[250, titleY], "The list card must begin in the body below the title bar.")
+            assertEquals(cardFill, frame[250, bodyTop + sampleY], "The card starts 8 dp into the measured body.")
+            assertNotEquals(wallpaper[44, sampleY], frame[44, bodyTop + sampleY], "The glass rail must start at the same body margin.")
+            for (gutter in listOf(84, 432)) assertEquals(wallpaper[gutter, sampleY], frame[gutter, bodyTop + sampleY])
+            assertEquals(wallpaper[250, 4], frame[250, bodyTop + 4], "The 8 dp workspace margin exposes its wallpaper.")
 
-            for (label in listOf("全部", "开始聊天", "搜索当前聊天列表", "调整聊天列表宽度", "Close tips")) {
+            for (label in listOf("打开账号菜单", "全部", "开始聊天", "搜索当前聊天列表", "调整聊天列表宽度", "Close tips")) {
                 val control = assertNotNull(scene.description(label), label)
-                assertTrue(control.top >= captionHeight, "$label intersects the window caption.")
+                assertTrue(control.top >= bodyTop + 8, "$label intersects the title bar or workspace margin.")
             }
             for (x in listOf(44f, 250f)) {
-                scene.pressAt(x, captionY.toFloat())
-                scene.releaseAt(x, captionY.toFloat())
+                scene.pressAt(x, titleY.toFloat())
+                scene.releaseAt(x, titleY.toFloat())
             }
-            assertEquals(2, captionClicks)
+            assertEquals(2, titleClicks)
 
             val close = assertNotNull(scene.description("Close tips"))
             scene.pressAt(close.center.x, close.center.y)
