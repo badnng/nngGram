@@ -8,6 +8,7 @@ import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.util.concurrent.LinkedBlockingQueue
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -92,7 +93,7 @@ class ChatTranslationTest {
         assertFalse(group.copy(isChannel = true).supportsTranslation())
         val message = ChatMessage(12, 1, text = "こんにちは", canBeSaved = true)
         assertNull(message.copy(canBeSaved = false).translationMessage())
-        assertNull(message.copy(entities = listOf(MessageEntity(0, 5, MessageEntityKind.SPOILER))).translationMessage())
+        assertNull(message.copy(entities = persistentListOf(MessageEntity(0, 5, MessageEntityKind.SPOILER))).translationMessage())
         assertNotEquals(message.translationMessage(), message.copy(text = "おはよう").translationMessage())
     }
 

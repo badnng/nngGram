@@ -30,6 +30,7 @@ import com.badnng.moe.chat.ChatSnapshot
 import com.badnng.moe.chat.ChatToken
 import com.badnng.moe.chat.MessageActions
 import com.badnng.moe.chat.MessageDelivery
+import kotlinx.collections.immutable.persistentListOf
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -101,7 +102,7 @@ class MessageTranslationSelectionRenderTest {
             enabled = true,
             token = ChatToken(1, 1, 10),
             selected = ChatItem(10, "Synthetic translation chat", privateUserId = 20),
-            messages = listOf(ChatMessage(id = 201, chatId = 10, senderId = 20, outgoing = true,
+            messages = persistentListOf(ChatMessage(id = 201, chatId = 10, senderId = 20, outgoing = true,
                 text = ORIGINAL, delivery = MessageDelivery.SENT, canBeSaved = true)),
             actionsMessageId = 201,
             messageActions = MessageActions(),
