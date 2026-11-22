@@ -87,12 +87,12 @@ capture_window() {
 welcome_button() {
     local image=$1 width=$2 height=$3
     convert "$image" -depth 8 rgb:"$work/pixels.rgb" || return 1
-    python3 - "$work/pixels.rgb" "$width" "$height" <<'PY'
+    python3 - "$work/pixels.rgb" "$width" "$height" "${4:-any}" <<'PY'
 import pathlib
 import sys
 
 pixels = pathlib.Path(sys.argv[1]).read_bytes()
-width, height = map(int, sys.argv[2:])
+width, height = map(int, sys.argv[2:4])
 if len(pixels) != width * height * 3:
     sys.exit(1)
 
@@ -109,7 +109,14 @@ if len(button_rows) < 18:
 tile_rows = [y for count, y in counts if 12 <= count <= 46 and y < button_rows[0] - 45]
 if len(tile_rows) < 25:
     sys.exit(1)
-print(width // 2, button_rows[len(button_rows) // 2])
+button_y = button_rows[len(button_rows) // 2]
+blue_columns = [x for x in range(width) if blue_at(x, button_y)]
+button_x = (blue_columns[0] + blue_columns[-1]) // 2
+# X11 can report the new geometry while still displaying a crop of the old frame.
+# The welcome page centers its action after Compose has laid it out at the new size.
+if sys.argv[4] == "centered" and abs(button_x - width // 2) > 3:
+    sys.exit(1)
+print(button_x, button_y)
 PY
 }
 
@@ -118,7 +125,7 @@ wait_for_welcome() {
     for attempt in {1..40}; do
         if size=$(capture_window "$window" "$image") && { [ -z "$expected_size" ] || [ "$size" = "$expected_size" ]; }; then
             read -r width height <<<"$size"
-            if coordinates=$(welcome_button "$image" "$width" "$height"); then
+            if coordinates=$(welcome_button "$image" "$width" "$height" centered); then
                 printf '%s\n' "$coordinates"
                 return 0
             fi
