@@ -172,7 +172,12 @@ diff --git a/dev/nucleusframework/window/tao/TaoApplicationCompose.kt b/dev/nucl
 diff --git a/dev/nucleusframework/window/tao/popup/TaoPopupSceneLayerWindows.kt b/dev/nucleusframework/window/tao/popup/TaoPopupSceneLayerWindows.kt
 --- a/dev/nucleusframework/window/tao/popup/TaoPopupSceneLayerWindows.kt
 +++ b/dev/nucleusframework/window/tao/popup/TaoPopupSceneLayerWindows.kt
-@@ -9,7 +9,9 @@
+@@ -6,9 +6,13 @@
+ import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.runtime.MutableState
++import androidx.compose.runtime.ProvidableCompositionLocal
+ import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.staticCompositionLocalOf
  import androidx.compose.ui.InternalComposeUiApi
  import androidx.compose.ui.geometry.Offset
  import androidx.compose.ui.graphics.Color
@@ -181,33 +186,122 @@ diff --git a/dev/nucleusframework/window/tao/popup/TaoPopupSceneLayerWindows.kt 
 +import androidx.compose.ui.input.key.key
  import androidx.compose.ui.input.pointer.PointerButton
  import androidx.compose.ui.input.pointer.PointerEventType
- import androidx.compose.ui.input.pointer.PointerType
-@@ -72,6 +74,7 @@
-     private var _compositionLocalContext: CompositionLocalContext? = null
+@@ -19,4 +23,5 @@
+ import androidx.compose.ui.scene.ComposeSceneLayer
+ import androidx.compose.ui.unit.Density
++import androidx.compose.ui.unit.DpSize
+ import androidx.compose.ui.unit.IntOffset
+ import androidx.compose.ui.unit.IntRect
+@@ -34,4 +39,17 @@
+ import dev.nucleusframework.window.tao.scene.renderGlFrame
+ import org.jetbrains.skia.DirectContext
++
++/** An initialized Windows popup and its owner, valid only while the layer is mounted. */
++public data class TaoWindowsPopupPanel(
++    val popupState: Long,
++    val ownerHwnd: Long,
++    val originInWindow: IntOffset,
++) {
++    public companion object {
++        /** Invoke the getter during drawing; the popup HWND is created after initial composition. */
++        public val Local: ProvidableCompositionLocal<() -> TaoWindowsPopupPanel?> =
++            staticCompositionLocalOf { { null } }
++    }
++}
+ 
+ /**
+@@ -73,4 +91,5 @@
  
      private val rendererToken: Any = Any()
 +    private val keyHandlerToken: Any = Any()
      private val moveListenerToken: Any = Any()
  
-     /**
-@@ -278,6 +281,7 @@
-         // Register the per-frame renderer + owner-move listener now; both
+@@ -86,12 +105,10 @@
+     private var released = false
+ 
+-    // Work-area sized (not parent-window sized) so a popup larger than its
+-    // owner window lays out at full size — mirrors the macOS
+-    // TaoPopupSceneLayer contract. Critical for tiny owner windows (e.g. the
+-    // tray-popup anchor pattern) where the parent is only a few px.
+-    private val sceneLayoutSize: IntSize =
+-        host.workAreaSize.let {
+-            IntSize(it.width.coerceAtLeast(1), it.height.coerceAtLeast(1))
+-        }
++    // Transient popups can be larger than the owner. Dialogs switch to owner
++    // dimensions as soon as Compose sets their scrim, including a transparent scrim.
++    private val popupLayoutSize = host.workAreaSize.let {
++        IntSize(it.width.coerceAtLeast(1), it.height.coerceAtLeast(1))
++    }
++    private val sceneLayoutSize = mutableStateOf(popupLayoutSize)
+     private var drawBounds: IntRect = IntRect(0, 0, 1, 1)
+     private var widthPx: Int = 1
+@@ -120,4 +137,14 @@
+      */
+     private var panelHandle: Long = 0L
++    private var ownedPanel: TaoWindowsPopupPanel? = null
++    private val currentPanel: () -> TaoWindowsPopupPanel? = {
++        val panel = ownedPanel
++        val origin = drawBounds.topLeft
++        if (panel != null && panel.originInWindow != origin) {
++            panel.copy(originInWindow = origin).also { ownedPanel = it }
++        } else {
++            panel
++        }
++    }
+ 
+     /** Set once [ensurePanel] fails, so we don't retry every frame. */
+@@ -147,4 +174,5 @@
+         }
+         panelHandle = handle
++        ownedPanel = TaoWindowsPopupPanel(handle, host.parentHwnd, drawBounds.topLeft)
+         // Replay the deferred state set during composition (init block below
+         // no longer touches the native panel — it didn't exist yet).
+@@ -163,5 +191,9 @@
+         object : androidx.compose.ui.platform.WindowInfo {
+             override val isWindowFocused: Boolean = true
+-            override val containerSize: IntSize get() = sceneLayoutSize
++            override val containerSize: IntSize get() = sceneLayoutSize.value
++            override val containerDpSize: DpSize
++                get() = with(densityState.value) {
++                    DpSize(containerSize.width.toDp(), containerSize.height.toDp())
++                }
+         }
+ 
+@@ -171,5 +203,5 @@
+             density = _density,
+             layoutDirection = _layoutDirection,
+-            size = sceneLayoutSize,
++            size = sceneLayoutSize.value,
+             platformContext =
+                 object : TaoPlatformContextBase() {
+@@ -279,4 +311,5 @@
          // defer / no-op until the panel exists.
          host.registerRenderer(rendererToken) { renderFrame() }
 +        host.registerKeyHandler(keyHandlerToken, ::dispatchOwnerEscape)
          host.registerOwnerMoveListener(moveListenerToken) {
              if (panelHandle != 0L && _bounds != IntRect.Zero) {
-                 updateNativeFrame()
-@@ -337,6 +341,7 @@
+@@ -320,4 +353,5 @@
+         set(value) {
+             _scrimColor = value
++            syncLayoutSize()
+         }
+ 
+@@ -336,6 +370,8 @@
+     override fun close() {
          released = true
++        ownedPanel = null
          host.notifyPopupClosing()
          host.unregisterRenderer(rendererToken)
 +        host.unregisterKeyHandler(keyHandlerToken)
          host.unregisterOwnerMoveListener(moveListenerToken)
          PopupNativeBridgeWindows.nativeUninstallOutsideClickMonitor(panelHandle)
-         PopupNativeBridgeWindows.nativeSetEventCallback(panelHandle, null)
-@@ -367,6 +372,14 @@
-         host.requestRedraw()
+@@ -355,4 +391,5 @@
+                     LocalDensity provides densityState.value,
+                     LocalLayoutDirection provides layoutDirectionState.value,
++                    TaoWindowsPopupPanel.Local provides currentPanel,
+                 ) {
+                     content()
+@@ -368,4 +405,12 @@
      }
  
 +    /** The non-activating HWND can leave Escape on the owner until a popup control takes focus. */
@@ -220,4 +314,54 @@ diff --git a/dev/nucleusframework/window/tao/popup/TaoPopupSceneLayerWindows.kt 
 +
      override fun setKeyEventListener(
          onPreviewKeyEvent: ((KeyEvent) -> Boolean)?,
-         onKeyEvent: ((KeyEvent) -> Boolean)?,
+@@ -390,6 +435,17 @@
+     override fun calculateLocalPosition(positionInWindow: IntOffset): IntOffset = positionInWindow
+ 
++    private fun syncLayoutSize() {
++        val size = if (_scrimColor == null) popupLayoutSize else host.parentWindowSize.let {
++            IntSize(it.width.coerceAtLeast(1), it.height.coerceAtLeast(1))
++        }
++        if (size == sceneLayoutSize.value) return
++        sceneLayoutSize.value = size
++        innerScene.size = size
++        updateDrawBoundsFromBounds()
++    }
++
+     private fun renderFrame() {
+         if (released) return
++        if (_scrimColor != null) syncLayoutSize()
+         if (drawBounds == IntRect.Zero) return
+         if (widthPx <= 0 || heightPx <= 0) return
+@@ -423,11 +479,12 @@
+     private fun updateDrawBoundsFromBounds(): Boolean {
+         if (_bounds == IntRect.Zero) return false
+-        val nextDrawBounds =
+-            IntRect(
+-                left = _bounds.left,
+-                top = _bounds.top,
+-                right = _bounds.right,
+-                bottom = _bounds.bottom,
+-            )
++        // Constrain an old measured frame immediately during owner resize, before
++        // Compose remeasures and centers the dialog in the new client rectangle.
++        val nextDrawBounds = if (_scrimColor == null) {
++            _bounds
++        } else {
++            val cropped = _bounds.intersect(IntRect(IntOffset.Zero, sceneLayoutSize.value))
++            if (cropped.width > 0 && cropped.height > 0) cropped else IntRect(0, 0, 1, 1)
++        }
+         val changed = nextDrawBounds != drawBounds
+         drawBounds = nextDrawBounds
+@@ -450,8 +507,8 @@
+             widthPx = drawBounds.width.coerceAtLeast(1),
+             heightPx = drawBounds.height.coerceAtLeast(1),
+-            contentXPx = _bounds.left - drawBounds.left,
+-            contentYPx = _bounds.top - drawBounds.top,
+-            contentWidthPx = _bounds.width.coerceAtLeast(1),
+-            contentHeightPx = _bounds.height.coerceAtLeast(1),
++            contentXPx = 0,
++            contentYPx = 0,
++            contentWidthPx = drawBounds.width.coerceAtLeast(1),
++            contentHeightPx = drawBounds.height.coerceAtLeast(1),
+         )
+     }

@@ -19,7 +19,6 @@ import org.jetbrains.skia.ImageInfo
 internal object WindowsShortcutBackdrop {
     private const val MAX_SOURCE_EDGE = 2048
     private const val DOWNSAMPLE = 4
-    private const val BLUR_RADIUS = 5
     private const val BYTES_PER_PIXEL = 4
     private const val BITMAP_INFO_HEADER_SIZE = 40
     private const val SRCCOPY = 0x00cc0020
@@ -56,8 +55,8 @@ internal object WindowsShortcutBackdrop {
     }
 
     private fun prepare(pixels: ByteArray, width: Int, height: Int): ImageBitmap? {
-        blur(pixels, width, height)
-
+        // The Miuix filter blurs these pixels together with the workspace at the owner edge.
+        for (index in 3 until pixels.size step BYTES_PER_PIXEL) pixels[index] = 0xff.toByte()
         val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE, ColorSpace.sRGB)
         val bitmap = Bitmap()
         if (!bitmap.installPixels(info, pixels, width * BYTES_PER_PIXEL)) {
@@ -108,27 +107,6 @@ internal object WindowsShortcutBackdrop {
             }
         } finally {
             releaseDc.invokeInt(arrayOf(null, screen))
-        }
-    }
-
-    private fun blur(pixels: ByteArray, width: Int, height: Int) {
-        val horizontal = ByteArray(pixels.size)
-        blurLines(pixels, horizontal, width, height, BYTES_PER_PIXEL, width * BYTES_PER_PIXEL)
-        blurLines(horizontal, pixels, height, width, width * BYTES_PER_PIXEL, BYTES_PER_PIXEL)
-        for (index in 3 until pixels.size step BYTES_PER_PIXEL) pixels[index] = 0xff.toByte()
-    }
-
-    private fun blurLines(source: ByteArray, target: ByteArray, length: Int, lines: Int, step: Int, stride: Int) {
-        val kernel = BLUR_RADIUS * 2 + 1
-        for (line in 0 until lines) for (channel in 0..2) {
-            val offset = line * stride + channel
-            fun pixel(index: Int): Int = source[offset + index.coerceIn(0, length - 1) * step].toInt() and 0xff
-            var sum = 0
-            for (index in -BLUR_RADIUS..BLUR_RADIUS) sum += pixel(index)
-            for (index in 0 until length) {
-                target[offset + index * step] = ((sum + kernel / 2) / kernel).toByte()
-                sum += pixel(index + BLUR_RADIUS + 1) - pixel(index - BLUR_RADIUS)
-            }
         }
     }
 

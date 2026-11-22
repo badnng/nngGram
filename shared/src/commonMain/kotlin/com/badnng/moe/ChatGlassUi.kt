@@ -89,9 +89,16 @@ internal fun Modifier.chatGlassSurface(
     backdrop: LayerBackdrop? = LocalChatBackdrop.current,
     fallbackSurface: Color = MiuixTheme.colorScheme.surfaceContainer,
     clipContent: Boolean = true,
+    desktopBackdrop: ShortcutDesktopBackdrop? = null,
+    liveDesktop: Boolean = false,
 ): Modifier {
     val colors = MiuixTheme.colorScheme
-    val samplingBackdrop = remember(backdrop) { backdrop?.let(::WindowAlignedChatBackdrop) }
+    val samplingBackdrop = remember(backdrop, desktopBackdrop, fallbackSurface) {
+        backdrop?.let { source ->
+            val workspace = WindowAlignedChatBackdrop(source)
+            desktopBackdrop?.mixWith(workspace, fallbackSurface) ?: workspace
+        }
+    }
     val dark = colors.surface.luminance() < 0.5f
     val tintOpacity = (tintAlpha ?: if (dark) 0.88f else 0.78f).coerceIn(0f, 1f)
     val shadowModifier = if (shadow) {
@@ -109,7 +116,9 @@ internal fun Modifier.chatGlassSurface(
         circular -> Modifier.clip(CircleShape)
         else -> Modifier.chatSquircleClip(cornerRadius)
     }
-    val surfaceModifier = if (samplingBackdrop != null) {
+    val surfaceModifier = if (liveDesktop) {
+        Modifier.background(fallbackSurface.copy(alpha = tintOpacity))
+    } else if (samplingBackdrop != null) {
         val tint = fallbackSurface.copy(alpha = tintOpacity)
         val blendColors = remember(tint) { listOf(BlendColorEntry(tint)) }
         val blurColors = BlurDefaults.blurColors(blendColors = blendColors, saturation = 1.1f)

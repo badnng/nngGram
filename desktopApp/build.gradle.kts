@@ -82,6 +82,50 @@ if (desktopNativeProfile.startsWith("linux-")) {
     }
 }
 
+val shortcutBackdropResource = "nnggram/windows/nnggram-shortcut-backdrop.dll"
+if (desktopNativeProfile == "windows-x64") {
+    val msvcInclude = providers.environmentVariable("INCLUDE").orNull
+    val msvcLib = providers.environmentVariable("LIB").orNull
+    val msvcTarget = providers.environmentVariable("VSCMD_ARG_TGT_ARCH").orNull
+    val compiler = providers.environmentVariable("PATH").orNull.orEmpty().split(File.pathSeparatorChar)
+        .asSequence().filter { it.isNotBlank() }
+        .map { File(it.trim('"'), "cl.exe") }.firstOrNull(File::isFile)
+    if (compiler != null && !msvcInclude.isNullOrBlank() && !msvcLib.isNullOrBlank() &&
+        (msvcTarget == null || msvcTarget.equals("x64", ignoreCase = true))) {
+        val sdkVersion = providers.environmentVariable("WindowsSDKVersion").orNull?.trimEnd('\\', '/')
+        val cppWinRtHeaders = providers.environmentVariable("WindowsSdkDir").orNull?.let { sdk ->
+            sdkVersion?.let { version -> File(sdk, "Include/$version/cppwinrt") }
+        }?.takeIf(File::isDirectory)
+        val source = layout.projectDirectory.file("src/main/windows/shortcut-backdrop.cpp")
+        val buildPath = layout.buildDirectory.dir("generated/windows-shortcut-backdrop")
+        val output = buildPath.map { it.file("nnggram-shortcut-backdrop.dll") }
+        val compileWindowsShortcutBackdrop by tasks.registering(Exec::class) {
+            val workingDirectory = buildPath.get().asFile
+            inputs.file(source)
+            inputs.file(compiler)
+            inputs.property("msvcInclude", msvcInclude)
+            inputs.property("msvcLib", msvcLib)
+            inputs.property("windowsSdkVersion", sdkVersion.orEmpty())
+            outputs.file(output)
+            workingDir(workingDirectory)
+            environment("TMP", workingDirectory.absolutePath)
+            environment("TEMP", workingDirectory.absolutePath)
+            doFirst { Files.createDirectories(workingDirectory.toPath()) }
+            commandLine(buildList {
+                add(compiler.absolutePath)
+                addAll(listOf("/nologo", "/LD", "/MT", "/std:c++20", "/EHsc", "/O2", "/DNOMINMAX", "/DWIN32_LEAN_AND_MEAN"))
+                cppWinRtHeaders?.let { add("/I${it.absolutePath}") }
+                add(source.asFile.absolutePath)
+                addAll(listOf("/link", "/MACHINE:X64", "/OUT:${output.get().asFile.absolutePath}",
+                    "user32.lib", "dwmapi.lib", "d2d1.lib", "windowsapp.lib", "CoreMessaging.lib"))
+            })
+        }
+        tasks.processResources {
+            from(compileWindowsShortcutBackdrop) { into(shortcutBackdropResource.substringBeforeLast('/')) }
+        }
+    }
+}
+
 // Hot Reload copies runtime JARs into build/run without their adjacent native libraries.
 // Apply to JavaExec so IDE-injected hotRun/MainKt tasks get the same location
 // as ordinary Gradle run tasks. Explicit local overrides retain precedence.
@@ -143,6 +187,9 @@ nucleus {
             allCharsets = true
             buildArgs.add("--enable-url-protocols=http,https")
             buildArgs.add("-H:-IncludeMethodData")
+            if (desktopNativeProfile == "windows-x64") {
+                buildArgs.add("-H:IncludeResources=${shortcutBackdropResource.replace(".", "[.]")}")
+            }
             providers.gradleProperty("nativeImageHeap").orNull?.let { buildArgs.add("-J-Xmx$it") }
             providers.gradleProperty("nativeImageThreads").orNull?.let { buildArgs.add("--parallelism=$it") }
         }

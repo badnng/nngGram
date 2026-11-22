@@ -41,7 +41,6 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ListPopupDefaults
 import top.yukonga.miuix.kmp.basic.PopupLayoutPosition
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 /** Offline pixel probes only; production never exports menu geometry or account content. */
@@ -63,13 +62,16 @@ internal fun Modifier.chatShortcutAnimatedSurface(
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val observer = LocalChatShortcutPreviewBounds.current
     val desktopCapture = LocalShortcutDesktopCapture.current?.takeIf { LocalChatBackdrop.current != null }
+    val liveBackdrop = if (desktopCapture != null) LocalShortcutLiveBackdrop.current?.invoke() else null
+    var liveDesktop by remember(liveBackdrop) { mutableStateOf(false) }
+    val bodyBounds = remember { arrayOfNulls<IntRect>(1) }
+    DisposableEffect(liveBackdrop) { onDispose { liveBackdrop?.close() } }
     val desktopBackdrop = if (desktopCapture != null) {
         val scope = rememberCoroutineScope()
         val backdrop = remember(desktopCapture, scope) { ShortcutDesktopBackdrop(desktopCapture, scope) }
         DisposableEffect(backdrop) { onDispose { backdrop.close() } }
         backdrop
     } else null
-    val desktopFallback = MiuixTheme.colorScheme.surfaceContainer
     DisposableEffect(observer) { onDispose { observer?.invoke(null) } }
     val origin = remember(popupLayoutPosition) {
         TransformOrigin(if (popupLayoutPosition.isRightAligned) 1f else 0f,
@@ -77,7 +79,12 @@ internal fun Modifier.chatShortcutAnimatedSurface(
     }
     return drawWithContent {
         // Refresh the parent display list as the outset layer's alpha paint changes.
-        if (fractionProgress() > 0f && alphaProgress() > 0f) drawContent() else observer?.invoke(null)
+        if (fractionProgress() > 0f && alphaProgress() > 0f) {
+            drawContent()
+        } else {
+            liveBackdrop?.hide()
+            observer?.invoke(null)
+        }
     }.graphicsLayer {
         val scale = 0.15f + 0.85f * fractionProgress()
         scaleX = scale
@@ -87,16 +94,17 @@ internal fun Modifier.chatShortcutAnimatedSurface(
         chatShortcutShadowOutsets(shadowPadding)
     }.onGloballyPositioned {
         coordinates[0] = it
-        if (desktopBackdrop != null) {
+        if (desktopBackdrop != null && desktopCapture != null) {
             // Scale leaves the pivot fixed. Recover the unanimated bounds before the first paint.
             val pivot = Offset(it.size.width * origin.pivotFractionX, it.size.height * origin.pivotFractionY)
             val topLeft = it.localToWindow(pivot) - pivot
             if (topLeft.x.isFinite() && topLeft.y.isFinite()) {
-                desktopBackdrop.prepare(IntRect(IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()), it.size))
+                val body = IntRect(IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()), it.size)
+                bodyBounds[0] = body
+                if (!desktopCapture.extendsOutside(body) || liveBackdrop?.isAvailable() != true) desktopBackdrop.prepare(body)
             }
         }
     }.drawWithCache {
-        val ownerPath = Path()
         onDrawWithContent {
             val progress = fractionProgress().coerceIn(0f, 1f)
             val visibleHeight = size.height * progress
@@ -113,16 +121,20 @@ internal fun Modifier.chatShortcutAnimatedSurface(
                 is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
                 is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
             }
+            if (liveBackdrop != null && desktopCapture != null) {
+                val local = coordinates[0]?.takeIf { it.isAttached }
+                val body = bodyBounds[0]
+                if (local != null && body != null && desktopCapture.extendsOutside(body)) {
+                    // This menu and the native brush use the same transformed reveal contour.
+                    liveDesktop = liveBackdrop.reveal(path, local, clipTop, alphaProgress())
+                } else if (liveDesktop) {
+                    liveBackdrop.hide()
+                    liveDesktop = false
+                }
+            }
             translate(top = clipTop) {
                 with(painter) { draw(visibleSize) }
-                clipPath(path) {
-                    translate(top = -clipTop) {
-                        coordinates[0]?.takeIf { it.isAttached }?.let { local ->
-                            desktopBackdrop?.draw(this, local, ownerPath, desktopFallback)
-                        }
-                        this@onDrawWithContent.drawContent()
-                    }
-                }
+                clipPath(path) { translate(top = -clipTop) { this@onDrawWithContent.drawContent() } }
             }
             coordinates[0]?.takeIf { it.isAttached }?.let { local ->
                 val topLeft = local.localToWindow(Offset(0f, clipTop))
@@ -131,7 +143,8 @@ internal fun Modifier.chatShortcutAnimatedSurface(
             }
         }
     // The revealed outline above already masks both the glass and its contents.
-    }.chatGlassSurface(15.dp, shadow = false, tintAlpha = surfaceOpacity, clipContent = false)
+    }.chatGlassSurface(15.dp, shadow = false, tintAlpha = surfaceOpacity, clipContent = false,
+        desktopBackdrop = desktopBackdrop, liveDesktop = liveDesktop)
 }
 
 /** A button-anchored Miuix reveal with a single glass body and room for its bottom shadow. */

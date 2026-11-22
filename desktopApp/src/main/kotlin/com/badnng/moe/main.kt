@@ -778,6 +778,8 @@ private fun NucleusApplicationScope.DesktopWindow(
                         }
                     }
                 }
+                val liveShortcut: (@Composable () -> ShortcutLiveBackdrop?)? =
+                    if (windowsHost) ({ rememberWindowsLiveShortcutBackdrop() }) else null
                 val clipboard: DesktopClipboardHost = remember(nativeOwner) {
                     if (windowsHost) WindowsClipboard(checkNotNull(nativeOwner))
                     else DesktopSystemClipboard()
@@ -790,6 +792,7 @@ private fun NucleusApplicationScope.DesktopWindow(
                     LocalNativeDialogOwner provides nativeOwner,
                     LocalShortcutWorkArea provides shortcutWorkArea,
                     LocalShortcutDesktopCapture provides shortcutCapture,
+                    LocalShortcutLiveBackdrop provides liveShortcut,
                     LocalWindowActivity provides activity.active,
                     LocalWindowActivityState provides active,
                     LocalAppThemeObserver provides onAppTheme,

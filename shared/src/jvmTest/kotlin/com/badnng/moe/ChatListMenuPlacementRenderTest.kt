@@ -285,9 +285,19 @@ class ChatListMenuPlacementRenderTest {
 
     @Test
     fun theMenuDrawsAndAcceptsActionsOutsideTheResizedOwnerWithinItsMonitor() {
+        for (density in listOf(1f, 1.25f)) verifyOutsideOwner(density)
+    }
+
+    private fun verifyOutsideOwner(density: Float) {
+        val fixtureDensity = Density(density)
+        fun px(dp: Int) = (dp * density).roundToInt()
+        val renderSuffix = if (density == 1f) "" else "-$density"
         // The larger raster represents the desktop surrounding the synthetic owner client.
-        val viewport = mutableStateOf(IntSize(470, 650))
-        val workArea = IntRect(-140, -160, 680, 690)
+        val viewport = mutableStateOf(DpSize(470.dp, 650.dp))
+        fun viewportPixels() = with(fixtureDensity) {
+            IntSize(viewport.value.width.roundToPx(), viewport.value.height.roundToPx())
+        }
+        val workArea = IntRect(px(-140), px(-160), px(680), px(690))
         val chat = ChatItem(1, "窗外快捷菜单")
         val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 0, null), items = persistentListOf(chat))
         val backdrop = ContextMenuBackdropState()
@@ -296,7 +306,7 @@ class ChatListMenuPlacementRenderTest {
         val captures = mutableListOf<IntRect>()
         val workerStarted = CountDownLatch(1)
         val releaseWorker = CountDownLatch(1)
-        val desktopCapture = ShortcutDesktopCapture(ownerSize = { viewport.value }) { region ->
+        val desktopCapture = ShortcutDesktopCapture(ownerSize = ::viewportPixels) { region ->
             captures += region
             val captureThread = Thread.currentThread()
             ShortcutDesktopSample {
@@ -310,23 +320,23 @@ class ChatListMenuPlacementRenderTest {
             }
         }
         var dispatched: Pair<Long, ChatListAction>? = null
-        ComposePixelScene(680, 690) {
+        ComposePixelScene(px(680), px(690)) {
             val host = LocalWindowInfo.current
             val resizedWindow = remember(host) { object : WindowInfo by host {
-                override val containerSize get() = viewport.value
-                override val containerDpSize get() = DpSize(viewport.value.width.dp, viewport.value.height.dp)
+                override val containerSize get() = viewportPixels()
+                override val containerDpSize get() = viewport.value
             } }
             val controller = remember { ThemeController(ColorSchemeMode.Light) }
-            CompositionLocalProvider(LocalDensity provides Density(1f), LocalWindowInfo provides resizedWindow,
+            CompositionLocalProvider(LocalDensity provides fixtureDensity, LocalWindowInfo provides resizedWindow,
                 LocalShortcutWorkArea provides { workArea }, LocalContextMenuBackdrop provides backdrop,
                 LocalShortcutDesktopCapture provides desktopCapture) {
                 MiuixTheme(controller = controller) {
                     val workspace = assertNotNull(rememberWorkspaceMenuBackdrop(backdrop))
                     CompositionLocalProvider(LocalWorkspaceMenuBackdrop provides workspace) {
                         Box(Modifier.fillMaxSize().background(desktopColor)) {
-                            Box(Modifier.requiredSize(viewport.value.width.dp, viewport.value.height.dp)
+                            Box(Modifier.requiredSize(viewport.value.width, viewport.value.height)
                                 .clipToBounds().background(ownerColor).graphicsLayer {
-                                    renderEffect = if (backdrop.hasMountedMenus) BlurEffect(6f, 6f) else null
+                                    renderEffect = if (backdrop.hasMountedMenus) BlurEffect(6f * density, 6f * density) else null
                                 }.chatBackdropSource(workspace)) {
                                 Box(Modifier.offset(165.dp, 300.dp).width(160.dp)) {
                                     ChatListActionsAnchor(chat, snapshot, ChatFeatureActions(chatListAction = { _, id, _, action, completed ->
@@ -349,7 +359,8 @@ class ChatListMenuPlacementRenderTest {
             scene.settledFrame()
             assertTrue(captures.isEmpty(), "An entirely in-window menu samples only its workspace.")
 
-            viewport.value = IntSize(360, 405)
+            viewport.value = DpSize(360.dp, 405.dp)
+            val owner = viewportPixels()
             val resized = scene.settledFrame()
             val raised = assertNotNull(scene.descriptionBounds("会话卡片").singleOrNull())
             assertEquals(source.width, raised.width)
@@ -358,15 +369,15 @@ class ChatListMenuPlacementRenderTest {
                 "The raised chat row stays at its original desktop coordinates.")
 
             // Source bottom + anchor gap + menu padding + one 44 dp row + half of the pin row.
-            val pinY = source.bottom.roundToInt() + 8 + 8 + 44 + 22
-            val pinX = viewport.value.width + 16
-            assertTrue(pinY > viewport.value.height)
+            val pinY = source.bottom.roundToInt() + px(8 + 8 + 44 + 22)
+            val pinX = owner.width + px(16)
+            assertTrue(pinY > owner.height)
             assertTrue(colorDistance(desktopColor.toArgb(), resized[pinX, pinY]) > 32,
                 "The menu body must draw past both owner edges at the pin row.")
-            saveFrame(resized, "monitor-outside-owner-opened")
+            saveFrame(resized, "monitor-outside-owner-opened$renderSuffix")
 
-            scene.pressAt(610f, 180f)
-            scene.releaseAt(610f, 180f)
+            scene.pressAt(610f * density, 180f * density)
+            scene.releaseAt(610f * density, 180f * density)
             val dismissed = scene.settledFrame()
             assertTrue(!backdrop.hasMountedMenus)
             assertEquals(desktopColor.toArgb(), dismissed[pinX, pinY], "Outside click removes the menu and shadow.")
@@ -391,14 +402,23 @@ class ChatListMenuPlacementRenderTest {
                 opened = scene.settledFrame(1)
             }
             assertEquals(2, captures.size, "The right and bottom bands are sampled once each.")
-            assertTrue(captures.all { it.left >= viewport.value.width || it.top >= viewport.value.height },
+            assertTrue(captures.all { it.left >= owner.width || it.top >= owner.height },
                 "The native capture is confined to the exterior bands of the menu body: $captures")
-            assertTrue(captures.sumOf { it.width * it.height } < 238 * 236,
+            assertTrue(captures.sumOf { it.width * it.height } < px(238) * px(236),
                 "The samples must cover less than one menu body.")
             assertTrue(hasSample(opened[pinX, pinY]),
                 "The exterior menu should show its synthetic blurred backdrop through the Miuix tint.")
             assertEquals(Color.Magenta.toArgb(), opened[source.center.x.roundToInt(), source.center.y.roundToInt()])
-            saveFrame(opened, "monitor-outside-owner-backdrop")
+            saveFrame(opened, "monitor-outside-owner-backdrop$renderSuffix")
+
+            // Sample beneath the glass away from labels, icons, the menu outline and the owner's corner.
+            assertBackdropBoundaryAligned(owner.height, "bottom", density) { y ->
+                (owner.width - px(74)..owner.width - px(34)).map { x -> opened[x, y] }
+            }
+            assertBackdropBoundaryAligned(owner.width, "right", density) { x ->
+                (owner.height - px(20)..owner.height - px(16)).map { y -> opened[x, y] }
+            }
+
             scene.pressAt(pinX.toFloat(), pinY.toFloat())
             scene.releaseAt(pinX.toFloat(), pinY.toFloat())
             val closed = scene.settledFrame()
@@ -406,6 +426,21 @@ class ChatListMenuPlacementRenderTest {
             assertTrue(!backdrop.hasMountedMenus)
             assertEquals(desktopColor.toArgb(), closed[pinX, pinY])
         }
+    }
+
+    private fun assertBackdropBoundaryAligned(edge: Int, side: String, density: Float, section: (Int) -> List<Int>) {
+        val span = (24 * density).roundToInt()
+        val band = (4 * density).roundToInt()
+        val pixels = edge - span..edge + span
+        val profile = pixels.map { position ->
+            section(position).map { (it ushr 8 and 255) - (it ushr 16 and 255) }.average()
+        }
+        val workspace = profile.take(band).average()
+        val desktop = profile.takeLast(band).average()
+        assertTrue(desktop - workspace >= 12.0, "The $side edge at ${density}× must separate its two backdrop colors.")
+        val midpoint = pixels.first + profile.indexOfFirst { it >= (workspace + desktop) / 2.0 }
+        assertTrue(abs(midpoint - edge) <= 3,
+            "The $side glass transition at ${density}× must follow the owner's screen edge at $edge, but crossed at $midpoint.")
     }
 
     private fun assertCardStillOriginal(scene: ComposePixelScene, source: Rect, before: ComposePixelFrame,
