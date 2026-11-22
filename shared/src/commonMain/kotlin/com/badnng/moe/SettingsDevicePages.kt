@@ -46,6 +46,9 @@ internal fun SettingsChatPage(preferences: SettingsPreferences, onPreferences: (
     val active = LocalSettingsPageActive.current
     val localWallpaper = settingsLocalWallpaperRows(themeOwner)
     val fontRows = settingsFontRows(preferences, onSaveFont, active, fontEditor)
+    val translationForm = settingsChatTranslationForm(preferences.translation) {
+        if (active) onPreferences(preferences.copy(translation = it))
+    }
     SettingsPageRows {
         group("theme", "主题", settingsSystemThemeRows(themeCoordinator, themeOwner, onSaveTheme, active))
         item("chat-mode") { SettingsChatModeControls(preferences.chatMode) {
@@ -72,6 +75,7 @@ internal fun SettingsChatPage(preferences: SettingsPreferences, onPreferences: (
                 enabled = active, onClick = ctrlEnter),
             settingsListRow("newline", "换行", summary = "Enter 发送时使用 Shift+Enter 换行；Ctrl+Enter 发送时可直接按 Enter 换行。"),
         ))
+        item("chat-translation") { SettingsGroup("群组翻译", translationForm) }
     }
 }
 

@@ -74,11 +74,13 @@ kotlin {
         jvmMain.dependencies {
             implementation(libs.filekit.dialogs)
             implementation(libs.jna)
+            implementation(libs.okhttp.jvm)
             implementation(libs.bouncycastle.bcprov)
             implementation(files(rootProject.file(hostTdlibBundle)))
             implementation(libs.kotlinx.coroutinesCore)
             implementation(libs.skiko.skottie)
             runtimeOnly("org.jetbrains.skiko:skiko-skottie-awt-runtime-$desktopNativeProfile:${libs.versions.skiko.get()}")
+            implementation(libs.kotlinx.serializationJson)
         }
         jvmTest.dependencies {
             implementation(libs.kotlinx.coroutinesTest)
