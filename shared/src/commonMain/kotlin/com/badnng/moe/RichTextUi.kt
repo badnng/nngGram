@@ -69,12 +69,21 @@ internal fun TextFieldValue.applyFormat(kind: MessageEntityKind?, link: String =
     if (selection.collapsed || source.slice(start, end) == null) return this
     val quoteKinds = setOf(MessageEntityKind.BLOCK_QUOTE, MessageEntityKind.EXPANDABLE_BLOCK_QUOTE)
     if (kind in quoteKinds) {
-        start = text.lastIndexOf('\n', (start - 1).coerceAtLeast(0)).let { if (start == 0) 0 else it + 1 }
-        end = text.indexOf('\n', end).takeIf { it >= 0 } ?: text.length
+        start = text.lastIndexOf('\n', start - 1) + 1
+        end = text.indexOf('\n', end - 1).takeIf { it >= 0 } ?: text.length
     }
-    val remove = source.entities.any { it.kind == kind && it.offset <= start && it.end >= end }
+    if (start >= end) return this
+    val original = source.validEntities()
+    // Normalization can split one style at another style's boundaries. Adjacent runs
+    // still cover the whole selection and should toggle off together.
+    var coveredTo = start
+    if (kind != null && kind != MessageEntityKind.TEXT_URL) {
+        original.asSequence().filter { it.kind == kind }.sortedBy { it.offset }.forEach {
+            if (it.offset <= coveredTo) coveredTo = maxOf(coveredTo, it.end)
+        }
+    }
     val exclusive = setOf(MessageEntityKind.CODE, MessageEntityKind.PRE)
-    val entities = source.validEntities().flatMap { entity ->
+    val entities = original.flatMap { entity ->
         val overlap = entity.offset < end && entity.end > start
         val replace = kind == null || entity.kind == kind || kind in exclusive || entity.kind in exclusive ||
             (kind in quoteKinds && entity.kind in quoteKinds)
@@ -83,8 +92,31 @@ internal fun TextFieldValue.applyFormat(kind: MessageEntityKind?, link: String =
             if (entity.end > end) add(entity.copy(offset = end, length = entity.end - end))
         }
     }.toMutableList()
-    if (kind != null && !remove) entities.add(MessageEntity(start, end - start, kind, link))
+    if (kind != null && coveredTo < end) entities.add(MessageEntity(start, end - start, kind, link))
     return RichMessageText(text, entities).normalized().editorValue(selection)
+}
+
+internal fun TextFieldValue.applyComposerFormat(action: ComposerShortcutAction): TextFieldValue {
+    if (composition != null || selection.collapsed) return this
+    val start = selection.min + if (text[selection.min] == '\n') 1 else 0
+    val end = selection.max - if (text[selection.max - 1] == '\n') 1 else 0
+    if (start >= end) return this
+    val kind = when (action) {
+        ComposerShortcutAction.CLEAR_FORMAT -> null
+        ComposerShortcutAction.MONOSPACE -> {
+            val startsLine = start == 0 || text[start - 1] == '\n' || text[start] == '\n'
+            val endsLine = end == text.length || text[end] == '\n' || text[end - 1] == '\n'
+            if (startsLine && endsLine && text.indexOf('\n', start) in start until end) MessageEntityKind.PRE
+            else MessageEntityKind.CODE
+        }
+        else -> action.format ?: return this
+    }
+    return copy(selection = TextRange(start, end)).applyFormat(kind).copy(selection = selection)
+}
+
+private fun TextFieldValue.selectedTextLink(): MessageEntity? = richText().validEntities().firstOrNull {
+    it.kind == MessageEntityKind.TEXT_URL && it.offset <= selection.min && it.end >= selection.max &&
+        (!selection.collapsed || selection.start < it.end)
 }
 
 internal fun displayRichText(
@@ -333,6 +365,14 @@ internal fun RichTextEditor(value: TextFieldValue, onValueChange: (TextFieldValu
     val compactPlaceholder = compactControls && (compactLayout || inlineControls)
     var inlineFocused by remember { mutableStateOf(false) }
     val parsed = remember(value) { value.richText().withMarkdownFormatting() }
+    val currentLink = remember(value) { value.selectedTextLink() }
+    val canFormat = enabled && !readOnly && value.composition == null && !value.selection.collapsed
+    val canEditLink = enabled && !readOnly && value.composition == null && (canFormat || currentLink != null)
+    fun openLinkEditor() {
+        if (!canEditLink) return
+        linkSelection = value
+        url = TextFieldValue(currentLink?.value ?: "https://")
+    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compactControls && compactLayout) 4.dp else 6.dp)) {
         Column(Modifier.fillMaxWidth().then(if (inlineControls) Modifier
             .chatGlassSurface(16.dp, shadow = false)
@@ -363,20 +403,22 @@ internal fun RichTextEditor(value: TextFieldValue, onValueChange: (TextFieldValu
                                 if (paste == AttachmentPasteAction.PASTE) requestAttachmentPaste?.invoke()
                                 return@onPreviewKeyEvent true
                             }
-                            when (shortcuts.handle(event.key, event.type, shift = event.isShiftPressed, ctrl = event.isCtrlPressed,
+                            when (val action = shortcuts.handle(event.key, event.type, shift = event.isShiftPressed, ctrl = event.isCtrlPressed,
                                 alt = event.isAltPressed, meta = event.isMetaPressed, composing = value.composition != null,
                                 enabled = enabled && linkSelection == null && codeSelection == null,
                                 hasText = value.text.isNotBlank(), allowEmptySubmit = allowEmptySubmit,
                                 isEmpty = value.text.isEmpty(), canSubmit = canSubmit,
                                 submitAvailable = onSubmit != null, cancelAvailable = onEscape != null,
                                 editLastAvailable = onEditLast != null, attachAvailable = onAttach != null,
-                                sendKey = sendKey)) {
+                                sendKey = sendKey, formattingAvailable = canFormat, editLinkAvailable = canEditLink)) {
                                 ComposerShortcutAction.PASS_THROUGH -> false
                                 ComposerShortcutAction.CONSUME -> true
                                 ComposerShortcutAction.SUBMIT -> { onSubmit?.invoke(); true }
                                 ComposerShortcutAction.CANCEL -> { onEscape?.invoke(); true }
                                 ComposerShortcutAction.EDIT_LAST -> { onEditLast?.invoke(); true }
                                 ComposerShortcutAction.ATTACH -> { onAttach?.invoke(); true }
+                                ComposerShortcutAction.EDIT_LINK -> { openLinkEditor(); true }
+                                else -> { onValueChange(value.applyComposerFormat(action)); true }
                             }
                         },
                         minLines = 1, maxLines = maxLines, enabled = enabled, readOnly = readOnly,
@@ -434,11 +476,11 @@ internal fun RichTextEditor(value: TextFieldValue, onValueChange: (TextFieldValu
                     "下划线" to MessageEntityKind.UNDERLINE, "删除线" to MessageEntityKind.STRIKETHROUGH,
                     "代码" to MessageEntityKind.CODE, "引用块" to MessageEntityKind.BLOCK_QUOTE,
                     "隐藏文字" to MessageEntityKind.SPOILER).forEach { (title, kind) ->
-                    ChatButton(title, enabled = enabled && !value.selection.collapsed, onClick = { onValueChange(value.applyFormat(kind)) })
+                    ChatButton(title, enabled = canFormat, onClick = { onValueChange(value.applyFormat(kind)) })
                 }
-                ChatButton("链接", enabled = enabled && !value.selection.collapsed, onClick = { linkSelection = value; url = TextFieldValue("https://") })
-                ChatButton("代码块", enabled = enabled && !value.selection.collapsed, onClick = { codeSelection = value; language = TextFieldValue() })
-                ChatButton("清除格式", enabled = enabled && !value.selection.collapsed, onClick = { onValueChange(value.applyFormat(null)) })
+                ChatButton("链接", enabled = canEditLink, onClick = ::openLinkEditor)
+                ChatButton("代码块", enabled = canFormat, onClick = { codeSelection = value; language = TextFieldValue() })
+                ChatButton("清除格式", enabled = canFormat, onClick = { onValueChange(value.applyFormat(null)) })
             }
             if (parsed.text.isNotBlank()) {
                 Text("发送效果预览", fontSize = 11.sp, color = colors.onSurfaceVariantSummary)
@@ -447,14 +489,24 @@ internal fun RichTextEditor(value: TextFieldValue, onValueChange: (TextFieldValu
         }
     }
     linkSelection?.let { captured ->
-        WindowDialog(show = true, title = "添加链接", maxWidth = 480.dp, onDismissRequest = { linkSelection = null }) {
+        val existing = captured.selectedTextLink()
+        val range = existing?.let { TextRange(it.offset, it.end) } ?: captured.selection
+        WindowDialog(show = true, title = if (existing == null) "添加链接" else "编辑链接",
+            maxWidth = 480.dp, onDismissRequest = { linkSelection = null }) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(captured.text.substring(captured.selection.min, captured.selection.max), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(captured.text.substring(range.min, range.max), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 TextField(value = url, onValueChange = { url = it }, label = "链接地址", modifier = Modifier.fillMaxWidth(), singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChatButton("取消", onClick = { linkSelection = null })
-                    ChatButton("应用", enabled = enabled && value == captured && safeExternalLink(url.text) != null, primary = true,
-                        onClick = { onValueChange(captured.applyFormat(MessageEntityKind.TEXT_URL, checkNotNull(safeExternalLink(url.text)))); linkSelection = null })
+                    ChatButton("应用", enabled = canEditLink && value == captured && safeExternalLink(url.text) != null, primary = true,
+                        onClick = {
+                            val target = safeExternalLink(url.text)
+                            if (canEditLink && value == captured && target != null) {
+                                onValueChange(captured.copy(selection = range).applyFormat(MessageEntityKind.TEXT_URL, target)
+                                    .copy(selection = captured.selection))
+                                linkSelection = null
+                            }
+                        })
                 }
             }
         }

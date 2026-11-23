@@ -146,7 +146,6 @@ internal fun MessageActionsMenu(
     val copyScope = rememberCoroutineScope()
     val attachmentClipboard = LocalAttachmentClipboard.current
     val latestSnapshot by rememberUpdatedState(snapshot)
-    val currentToken by rememberUpdatedState(snapshot.token)
     val menuExpanded by rememberUpdatedState(acceptsInput)
     // Freeze a request even in hosts that do not supply a text-selection container.
     val fallbackCopyRequest = remember(snapshot.token, message.id, expanded, translation, showTranslationOriginal) {
@@ -154,8 +153,10 @@ internal fun MessageActionsMenu(
             copyTranslation = translation != null)
     }
     val frozenCopyRequest = copyRequest ?: fallbackCopyRequest
-    var copyingLink by remember(message.id) { mutableStateOf(false) }
-    var linkError by remember(message.id) { mutableStateOf<ChatError?>(null) }
+    var linkRequest by remember(snapshot.token, message.id) { mutableStateOf<Any?>(null) }
+    var linkError by remember(snapshot.token, message.id) { mutableStateOf<ChatError?>(null) }
+    fun canCopyCurrentLink(): Boolean = menuExpanded && latestSnapshot.token == snapshot.token &&
+        latestSnapshot.actionsMessageId == message.id && latestSnapshot.messageActions?.canGetLink == true
     var copyingMedia by remember(message.id) { mutableStateOf(false) }
     var mediaCopyFailed by remember(message.id) { mutableStateOf(false) }
     var readersExpanded by remember(snapshot.token, message.id) { mutableStateOf(false) }
@@ -171,7 +172,7 @@ internal fun MessageActionsMenu(
             features.loadReactions(snapshot.token, message.id)
             if (message.outgoing) features.loadReadDetails(snapshot.token, message.id)
         }
-        if (!acceptsInput) { copyingLink = false; linkError = null; readersExpanded = false }
+        if (!acceptsInput) { linkRequest = null; linkError = null; readersExpanded = false }
     }
     val current = snapshot.actionsMessageId == message.id
     val requestable = message.id > 0
@@ -345,22 +346,23 @@ internal fun MessageActionsMenu(
                                             if (mediaCopyFailed) Text("无法复制媒体，请重试。", fontSize = 11.sp,
                                                 color = MiuixTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
                                         }
-                                        if (features != null && requestable && message.delivery == MessageDelivery.SENT) {
-                                            MessageMenuRow(if (copyingLink) "正在获取链接……" else "拷贝消息链接", MiuixIcons.Regular.Link,
-                                                enabled = !copyingLink, onClick = {
-                                                    copyingLink = true
+                                        if (features != null && requestable && message.delivery == MessageDelivery.SENT && actions?.canGetLink == true) {
+                                            MessageMenuRow(if (linkRequest != null) "正在获取链接……" else "拷贝消息链接", MiuixIcons.Regular.Link,
+                                                enabled = linkRequest == null, onClick = {
+                                                    if (!canCopyCurrentLink() || linkRequest != null) return@MessageMenuRow
+                                                    val request = Any()
+                                                    linkRequest = request
                                                     linkError = null
-                                                    val requestedToken = snapshot.token
-                                                    features.requestMessageLink(requestedToken, message.id) { result ->
+                                                    features.requestMessageLink(snapshot.token, message.id) { result ->
                                                         copyScope.launch {
-                                                            if (menuExpanded && currentToken == requestedToken) {
-                                                                copyingLink = false
-                                                                val link = result.value
-                                                                if (result.error == null && !link.isNullOrBlank()) {
-                                                                    clipboard.setText(AnnotatedString(link))
-                                                                    onDismiss()
-                                                                } else linkError = result.error ?: ChatError.REQUEST_FAILED
-                                                            }
+                                                            if (linkRequest !== request) return@launch
+                                                            linkRequest = null
+                                                            if (!canCopyCurrentLink()) return@launch
+                                                            val link = result.value
+                                                            if (result.error == null && !link.isNullOrBlank()) {
+                                                                clipboard.setText(AnnotatedString(link))
+                                                                onDismiss()
+                                                            } else linkError = result.error ?: ChatError.REQUEST_FAILED
                                                         }
                                                     }
                                                 })
@@ -386,7 +388,7 @@ internal fun MessageActionsMenu(
                                                     enabled = !presentation.mutationPending, onClick = onDelete)
                                             }
                                         }
-                                        linkError?.let {
+                                        linkError?.takeIf { actions?.canGetLink == true }?.let {
                                             Text(if (it == ChatError.FORBIDDEN || it == ChatError.UNSUPPORTED) "此消息没有可复制的消息链接。" else "消息链接获取失败，请重试。",
                                                 fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(10.dp))
                                         }

@@ -348,6 +348,7 @@ internal fun ConversationPane(
     val translations = rememberConversationTranslation(translationSettings, translating,
         reading && !outgoingWindow && snapshot.enabled, translationMessages)
     val currentVisibleAction by rememberUpdatedState(features.visibleMessages)
+    val currentReportMessageVisibility by rememberUpdatedState(features.reportMessageVisibility)
     LaunchedEffect(token, pageInteractive, outgoingWindow) {
         val position = pendingEntryPosition
         if (position != null && pageInteractive && !outgoingWindow && !entryPositionRequested) {
@@ -565,12 +566,17 @@ internal fun ConversationPane(
     }
     LaunchedEffect(token, reading) {
         if (reading) snapshotFlow {
-            currentHistory.inHistoryOrder(visibleIds).mapNotNull { message ->
-                message.id.takeIf { !message.outgoing && message.delivery == MessageDelivery.SENT }
+            val visible = currentHistory.inHistoryOrder(visibleIds).filter { message ->
+                !message.outgoing && message.delivery == MessageDelivery.SENT
             }
-        }.distinctUntilChanged().collectLatest { ids ->
-            if (ids.isNotEmpty()) delay(300)
-            currentVisibleAction(token, ids, true)
+            val readable = visible.mapNotNull { message ->
+                val bounds = messageBounds[message.id] ?: return@mapNotNull null
+                message.id.takeIf { isConversationMessageBottomVisible(bounds, videoViewport, headerBounds, composerBounds) }
+            }
+            visible.map(ChatMessage::id) to readable
+        }.distinctUntilChanged().collectLatest { (visible, readable) ->
+            if (visible.isNotEmpty()) delay(300)
+            currentReportMessageVisibility(token, visible, readable, true)
         }
     }
     val latestProximity = with(density) { 72.dp.roundToPx() }

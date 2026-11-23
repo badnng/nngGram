@@ -344,6 +344,7 @@ internal class OfficialTdChatExtras(
             canDeleteForSelf = properties.canBeDeletedOnlyForSelf,
             canDeleteForAll = properties.canBeDeletedForAllUsers,
             canForward = properties.canBeForwarded && sent,
+            canGetLink = properties.canGetLink && sent,
         )
     }
 

@@ -12,6 +12,7 @@ data class MessageActions(
     val canDeleteForSelf: Boolean = false,
     val canDeleteForAll: Boolean = false,
     val canForward: Boolean = false,
+    val canGetLink: Boolean = false,
 )
 
 enum class AttachmentKind { VIDEO, FILE }

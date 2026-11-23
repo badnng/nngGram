@@ -239,6 +239,21 @@ class PeerAppearanceControllerTest {
         assertEquals(600, f.state.messages.size)
     }
 
+    @Test
+    fun partiallyVisibleIncomingMessagesResolveMetadataBeforeTheyCanBeRead() {
+        val f = Fixture()
+        f.message(1, sender = 101, outgoing = false)
+        f.message(2, sender = 202, outgoing = false)
+
+        f.controller.visibleMessages(f.state.token, listOf(1), active = true, readableIds = listOf(2))
+        assertEquals(listOf(101L), f.metadata.map { assertIs<TdApi.GetUser>(it.command).userId })
+        assertTrue(f.requests.none { it.command is TdApi.ViewMessages })
+
+        f.controller.visibleMessages(f.state.token, listOf(1), active = true, readableIds = listOf(1))
+        val read = f.requests.mapNotNull { it.command as? TdApi.ViewMessages }.single()
+        assertEquals(listOf(1L), read.messageIds.toList())
+    }
+
     private class Fixture(group: Boolean = true) {
         data class Request(val command: TdApi.Function<*>, val done: (TdApi.Object) -> Unit)
         val requests = mutableListOf<Request>()

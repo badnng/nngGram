@@ -169,6 +169,7 @@ internal class ChatController(
     private var folderEditorLease = AtomicBoolean(false)
     private var foldersVersion = 0L
     private var visibleIds = emptySet<Long>()
+    private var readableIds = emptySet<Long>()
     private var visibleActive = false
     private var autoReadSuppressed = false
     private val viewedMessages = mutableSetOf<MessageKey>()
@@ -906,6 +907,7 @@ internal class ChatController(
                     window.forEach { acceptMessage(it, request, fromHistory = true) }
                     historyCursor = cursor
                     visibleIds = emptySet()
+                    readableIds = emptySet()
                     sendLatestRequest = null
                     sendLatestExpectedMessage = null
                     historyRequest = null
@@ -1002,6 +1004,7 @@ internal class ChatController(
         forwardSourceRequests.clear()
         attemptedForwardSources.clear()
         visibleIds = emptySet()
+        readableIds = emptySet()
         visibleActive = false
         autoReadSuppressed = false
         stickerSectionRequests.clear()
@@ -2820,12 +2823,14 @@ internal class ChatController(
         submitRead(token, ids, forceRead = true)
     }
 
-    /** The UI reports only visible message keys while the conversation and window are active. */
-    fun visibleMessages(token: ChatToken, ids: List<Long>, active: Boolean) {
+    /** Partial visibility owns metadata. Only messages whose lower edge is exposed can advance reading. */
+    fun visibleMessages(token: ChatToken, ids: List<Long>, active: Boolean, readableIds: List<Long> = ids) {
         if (!valid(token)) return
         val filtered = if (active) ids.filter { it in messages }.toSet() else emptySet()
-        val changed = filtered != visibleIds || active != visibleActive
+        val readable = readableIds.filter { it in filtered }.toSet()
+        val changed = filtered != visibleIds || readable != this.readableIds || active != visibleActive
         visibleIds = filtered
+        this.readableIds = readable
         visibleActive = active
         // Metadata is presentation work owned by the actual active visible references.
         if (active) resolveVisiblePeerMetadata()
@@ -2841,7 +2846,7 @@ internal class ChatController(
         val chatId = token.chatId ?: return
         if (!visibleActive || autoReadSuppressed || readRequest != null || snapshot.readError != null) return
         val chat = chats[chatId] ?: return
-        val ids = visibleIds.mapNotNull(messages::get).filter {
+        val ids = readableIds.mapNotNull(messages::get).filter {
             !it.outgoing && it.delivery == MessageDelivery.SENT &&
                 ((it.id > chat.lastReadInboxId && MessageKey(chatId, it.id) !in viewedMessages) ||
                     (chat.markedUnread && chatId !in clearedManualMarkers))

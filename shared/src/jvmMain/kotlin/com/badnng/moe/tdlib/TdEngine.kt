@@ -2179,8 +2179,8 @@ class TdEngine(
     fun retryMessage(token: ChatToken, messageId: Long) = chatInput(token) { it.retry(token, messageId) }
     fun markChatRead(token: ChatToken) = chatInput(token) { it.markRead(token) }
     fun selectChatList(token: ChatToken, list: ChatListRef) = chatInput(token) { it.selectList(token, list) }
-    fun visibleMessages(token: ChatToken, ids: List<Long>, active: Boolean) =
-        chatInput(token, cleanup = !active && ids.isEmpty()) { it.visibleMessages(token, ids, active) }
+    fun visibleMessages(token: ChatToken, ids: List<Long>, active: Boolean, readableIds: List<Long> = ids) =
+        chatInput(token, cleanup = !active && ids.isEmpty()) { it.visibleMessages(token, ids, active, readableIds) }
     fun markChatUnread(token: ChatToken) = chatInput(token) { it.markUnread(token) }
     fun downloadChatFile(token: ChatToken, fileId: Int) = chatInput(token) { it.downloadFile(token, fileId) }
     fun automaticMedia(token: ChatToken, messageId: Long, active: Boolean) =

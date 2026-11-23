@@ -17,16 +17,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.badnng.moe.chat.ChatItem
 import com.badnng.moe.chat.ChatMessage
+import com.badnng.moe.chat.ChatResult
 import com.badnng.moe.chat.ChatSnapshot
 import com.badnng.moe.chat.ChatToken
 import com.badnng.moe.chat.MessageActions
@@ -59,6 +63,62 @@ class MessageActionsReactionRenderTest {
         verifyReactionExpansion(1.25f, nearRightEdge = false, shortNearBottom = true)
     }
 
+    @Test
+    fun messageLinkRequiresTheCurrentNativeCapabilityThroughClipboardCompletion() {
+        val message = ChatMessage(100, 10, text = "合成消息")
+        val token = ChatToken(1, 1, message.chatId)
+        val permitted = MessageActions(canGetLink = true)
+        val label = "拷贝消息链接"
+        var snapshot by mutableStateOf(ChatSnapshot(enabled = true, token = token, messages = persistentListOf(message),
+            actionsMessageId = 101, messageActions = permitted))
+        var completed: ((ChatResult<String>) -> Unit)? = null
+        var copied: AnnotatedString? = null
+        var dismissals = 0
+        val features = ChatFeatureActions(requestMessageLink = { requested, messageId, callback ->
+            assertEquals(token, requested)
+            assertEquals(message.id, messageId)
+            completed = callback
+        })
+        val clipboard = object : ClipboardManager {
+            override fun setText(annotatedString: AnnotatedString) { copied = annotatedString }
+            override fun getText(): AnnotatedString? = copied
+        }
+        ComposePixelScene(720, 480) {
+            CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+                MiuixTheme(controller = remember { ThemeController(ColorSchemeMode.Light) }) {
+                    Box(Modifier.offset(150.dp, 80.dp).size(180.dp, 80.dp)) {
+                        MessageActionsMenu(message, snapshot, canReply = true, canQuote = false,
+                            onReply = {}, onQuote = {}, onReact = {}, onReadDetails = {}, onReload = {}, onEdit = {},
+                            onForward = {}, onDelete = {}, onDismiss = { dismissals++ }, expanded = true, features = features)
+                    }
+                }
+            }
+        }.use { scene ->
+            scene.settledFrame()
+            assertTrue(scene.buttonTextBounds(label).isEmpty())
+            snapshot = snapshot.copy(actionsMessageId = message.id, messageActions = MessageActions())
+            scene.settledFrame()
+            assertTrue(scene.buttonTextBounds(label).isEmpty())
+            snapshot = snapshot.copy(messageActions = permitted)
+            scene.settledFrame()
+            scene.click(scene.buttonTextBounds(label).single())
+            val response = ChatResult("https://t.me/example/100")
+            snapshot = snapshot.copy(messageActions = MessageActions())
+            scene.settledFrame()
+            assertNotNull(completed).invoke(response)
+            scene.settledFrame()
+            assertEquals(null, copied)
+            assertEquals(0, dismissals)
+            snapshot = snapshot.copy(messageActions = permitted)
+            scene.settledFrame()
+            scene.click(scene.buttonTextBounds(label).single())
+            assertNotNull(completed).invoke(response)
+            scene.settledFrame()
+            assertEquals(response.value, copied?.text)
+            assertEquals(1, dismissals)
+        }
+    }
+
     private fun verifyReactionExpansion(density: Float, nearRightEdge: Boolean, shortNearBottom: Boolean = false) {
         val width = (900 * density).roundToInt()
         val height = (650 * density).roundToInt()
@@ -67,7 +127,7 @@ class MessageActionsReactionRenderTest {
         val token = ChatToken(1, 1, message.chatId)
         var snapshot by mutableStateOf(ChatSnapshot(enabled = true, token = token,
             selected = ChatItem(message.chatId, "合成聊天", hasProtectedContent = shortNearBottom), messages = persistentListOf(message),
-            actionsMessageId = message.id, messageActions = MessageActions(canForward = !shortNearBottom),
+            actionsMessageId = message.id, messageActions = MessageActions(canForward = !shortNearBottom, canGetLink = true),
             reactionMessageId = message.id,
             reactionOptions = MessageReactionOptions(
                 persistentListOf("👍", "❤️", "😂", "🔥", "🎉", "🤔", "😍", "👏", "🙏", "👀", "💯", "🤝"), canAdd = true)))

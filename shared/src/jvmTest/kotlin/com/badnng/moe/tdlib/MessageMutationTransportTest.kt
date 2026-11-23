@@ -30,6 +30,7 @@ class MessageMutationTransportTest {
             assertTrue(actions.canDeleteForSelf)
             assertTrue(actions.canDeleteForAll)
             assertTrue(actions.canForward)
+            assertTrue(actions.canGetLink)
         }
         val fixture = Fixture()
         val results = mutableListOf<ChatResult<MessageActions>>()
@@ -48,6 +49,7 @@ class MessageMutationTransportTest {
         assertFalse(actions.canEditText)
         assertFalse(actions.canEditCaption)
         assertFalse(actions.canForward)
+        assertFalse(actions.canGetLink)
         assertTrue(actions.canDeleteForSelf)
     }
 
@@ -280,6 +282,7 @@ class MessageMutationTransportTest {
     }
     private fun permissions() = TdApi.MessageProperties().apply {
         canBeEdited = true; canBeDeletedOnlyForSelf = true; canBeDeletedForAllUsers = true; canBeForwarded = true
+        canGetLink = true
     }
 
     private inner class Fixture {

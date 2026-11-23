@@ -5,6 +5,44 @@ import androidx.compose.ui.input.key.KeyEventType
 import kotlin.test.*
 
 class ComposerShortcutsTest {
+    @Test fun richFormattingChordsUseTheOfficialModifiers() {
+        val chords = listOf(
+            Triple(Key.B, false, ComposerShortcutAction.BOLD),
+            Triple(Key.I, false, ComposerShortcutAction.ITALIC),
+            Triple(Key.U, false, ComposerShortcutAction.UNDERLINE),
+            Triple(Key.K, false, ComposerShortcutAction.EDIT_LINK),
+            Triple(Key.X, true, ComposerShortcutAction.STRIKETHROUGH),
+            Triple(Key.M, true, ComposerShortcutAction.MONOSPACE),
+            Triple(Key.Period, true, ComposerShortcutAction.QUOTE),
+            Triple(Key.P, true, ComposerShortcutAction.SPOILER),
+            Triple(Key.N, true, ComposerShortcutAction.CLEAR_FORMAT),
+        )
+        for ((key, shift, expected) in chords) {
+            assertEquals(expected, ComposerShortcutHandler().handle(key, KeyEventType.KeyDown,
+                ctrl = true, shift = shift, formattingAvailable = true))
+            assertEquals(ComposerShortcutAction.PASS_THROUGH, ComposerShortcutHandler().handle(key, KeyEventType.KeyDown,
+                ctrl = true, shift = !shift, formattingAvailable = true))
+            assertEquals(ComposerShortcutAction.PASS_THROUGH, ComposerShortcutHandler().handle(key, KeyEventType.KeyDown,
+                ctrl = true, shift = shift, alt = true, formattingAvailable = true))
+            assertEquals(ComposerShortcutAction.PASS_THROUGH, ComposerShortcutHandler().handle(key, KeyEventType.KeyDown,
+                ctrl = true, shift = shift))
+        }
+    }
+
+    @Test fun heldFormattingChordsCannotRetoggleOrInterceptAnImeComposition() {
+        val handler = ComposerShortcutHandler()
+        handler.handle(Key.CtrlLeft, KeyEventType.KeyDown)
+        assertEquals(ComposerShortcutAction.PASS_THROUGH, handler.handle(Key.B, KeyEventType.KeyDown,
+            composing = true, formattingAvailable = true))
+        assertEquals(ComposerShortcutAction.PASS_THROUGH, handler.handle(Key.B, KeyEventType.KeyDown,
+            formattingAvailable = true))
+        assertEquals(ComposerShortcutAction.PASS_THROUGH, handler.handle(Key.B, KeyEventType.KeyUp))
+        assertEquals(ComposerShortcutAction.BOLD, handler.handle(Key.B, KeyEventType.KeyDown, formattingAvailable = true))
+        assertEquals(ComposerShortcutAction.CONSUME, handler.handle(Key.B, KeyEventType.KeyDown, formattingAvailable = true))
+        assertEquals(ComposerShortcutAction.CONSUME, handler.handle(Key.B, KeyEventType.KeyUp))
+        assertEquals(ComposerShortcutAction.EDIT_LINK, handler.handle(Key.K, KeyEventType.KeyDown, editLinkAvailable = true))
+    }
+
     @Test fun configuredControlEnterModeKeepsPlainEnterAndShiftEnterAsNewlines() {
         for (key in listOf(Key.Enter, Key.NumPadEnter)) {
             fun action(ctrl: Boolean = false, shift: Boolean = false, meta: Boolean = false, alt: Boolean = false) =

@@ -128,7 +128,7 @@ class MessageActionGlassRenderTest {
         private val message = ChatMessage(101, 10, senderId = 20, text = SOURCE_TEXT, canBeSaved = true)
         private val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10),
             selected = ChatItem(10, "Synthetic glass group", basicGroupId = 7), messages = persistentListOf(message),
-            actionsMessageId = message.id, messageActions = MessageActions(canForward = true),
+            actionsMessageId = message.id, messageActions = MessageActions(canForward = true, canGetLink = true),
             reactionMessageId = message.id, reactionOptions = MessageReactionOptions(persistentListOf("👍", "❤️"), canAdd = true))
         var phase by mutableStateOf(0)
         var expanded by mutableStateOf(false)

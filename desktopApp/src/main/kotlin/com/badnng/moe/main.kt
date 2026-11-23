@@ -666,6 +666,13 @@ private fun NucleusApplicationScope.ConnectedDesktop(toastActivationLaunch: Bool
                             engine.visibleMessages(token, if (reading) ids else emptyList(), reading)
                         }
                     },
+                    reportMessageVisibility = { token, visibleIds, readableIds, active ->
+                        if (!exitRequested) {
+                            val reading = active && windowActivity.value
+                            engine.visibleMessages(token, if (reading) visibleIds else emptyList(), reading,
+                                readableIds = if (reading) readableIds else emptyList())
+                        }
+                    },
                     markUnread = { token -> if (!exitRequested) engine.markChatUnread(token) },
                     reportSpamAndLeave = { token -> if (!exitRequested) engine.reportSpamAndLeave(token) },
                     dismissSpamBar = { token -> if (!exitRequested) engine.dismissSpamBar(token) },

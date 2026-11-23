@@ -1,9 +1,12 @@
 package com.badnng.moe
 
 import androidx.compose.ui.geometry.Rect
+import com.badnng.moe.chat.isConversationMessageBottomVisible
 import com.badnng.moe.chat.visibleConversationArea
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ConversationVisibilityTest {
     private val viewport = Rect(0f, 0f, 400f, 400f)
@@ -74,5 +77,25 @@ class ConversationVisibilityTest {
     @Test fun invalidComposerMeasurementsCannotMarkCoveredContentVisible() {
         assertEquals(0f, visibleConversationArea(Rect(30f, 310f, 200f, 370f), viewport, header,
             Rect(0f, Float.NaN, 400f, 380f)))
+    }
+
+    @Test fun partiallyExposedMessagesOnlyBecomeReadableAtTheirBottomEdge() {
+        val composer = Rect(0f, 300f, 400f, 400f)
+        val partlyVisible = Rect(40f, 180f, 360f, 350f)
+        assertTrue(visibleConversationArea(partlyVisible, viewport, header, composer) > 0f)
+        assertFalse(isConversationMessageBottomVisible(partlyVisible, viewport, header, composer))
+        assertTrue(isConversationMessageBottomVisible(partlyVisible.translate(0f, -50f), viewport, header, composer))
+        assertTrue(isConversationMessageBottomVisible(Rect(110f, -125f, 290f, 240f), viewport, header, composer))
+        assertFalse(isConversationMessageBottomVisible(Rect(110f, 0f, 290f, 60f), viewport, header, composer))
+    }
+
+    @Test fun theViewportClipsTheBottomEdgeAndOccludersOnlyCoverTheirOwnWidth() {
+        val content = Rect(110f, 140f, 320f, 400f)
+        assertTrue(isConversationMessageBottomVisible(content, viewport, Rect.Zero, Rect.Zero))
+        assertFalse(isConversationMessageBottomVisible(content.translate(0f, 0.25f), viewport, Rect.Zero, Rect.Zero))
+        assertTrue(isConversationMessageBottomVisible(content, viewport, Rect.Zero, Rect(120f, 250f, 340f, 400f)))
+        assertFalse(isConversationMessageBottomVisible(content, viewport,
+            Rect(0f, 200f, 220f, 400f), Rect(180f, 250f, 400f, 400f)))
+        assertFalse(isConversationMessageBottomVisible(content, viewport, Rect.Zero, Rect(0f, Float.NaN, 400f, 400f)))
     }
 }

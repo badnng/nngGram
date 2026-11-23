@@ -30,6 +30,7 @@ import com.badnng.moe.chat.MessageMedia
 import com.badnng.moe.chat.MediaFile
 import java.awt.image.BufferedImage
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 import javax.imageio.ImageIO
 import kotlin.math.abs
 import kotlin.math.max
@@ -273,6 +274,58 @@ class FloatingComposerRenderTest {
             assertTrue(latest.bottom <= blurTop - 2f, "The real return must finish at the lowered 2dp clearance above the blur.")
             assertTrue(scene.latestButtonBounds().isEmpty(), "The actual button must finish its exit at the latest item.")
             assertEquals(0, nativeLatestRequests, "An already loaded latest window uses real list scrolling, not a native history reset.")
+        }
+    }
+
+    @Test
+    fun aTallIncomingMessageRemainsVisibleWithoutBeingReadUntilItsBottomReturns() {
+        val base = fixture()
+        val tall = base.messages.last().copy(text = (1..90).joinToString("\n") { "长消息第${it}行" })
+        val snapshot = base.copy(messages = (base.messages.dropLast(1) + tall).toPersistentList())
+        val latestReport = AtomicReference<Pair<List<Long>, List<Long>>?>()
+        val measured = AtomicReference<Rect?>()
+        ComposePixelScene(900, 700) {
+            val controller = remember { ThemeController(ColorSchemeMode.Light) }
+            MiuixTheme(controller = controller) {
+                CompositionLocalProvider(LocalConversationPreviewMessageBounds provides { id, bounds ->
+                    if (id == tall.id) measured.set(bounds)
+                }) {
+                    ConversationPane(snapshot, snapshot.selected!!, TextFieldValue(), {}, null,
+                        {}, {}, {}, {}, ChatFeatureActions(reportMessageVisibility = { _, visible, readable, reading ->
+                            if (reading) latestReport.set(visible to readable)
+                        }), true, {}, {}, {}, {}, false)
+                }
+            }
+        }.use { scene ->
+            scene.settledFrame()
+            fun showingMiddle() = measured.get()?.let { it.top < 0f && it.bottom > 700f } == true
+            older@ for (delta in listOf(-3f, 3f)) for (step in 0 until 3) {
+                scene.scrollAt(420f, 350f, deltaY = delta)
+                scene.settledFrame(8)
+                if (showingMiddle()) break@older
+            }
+            assertTrue(showingMiddle(), "Wheel input must leave the bottom of the long message outside the viewport.")
+
+            fun awaitReadEligibility(expected: Boolean) {
+                val deadline = System.nanoTime() + 2_000_000_000L
+                while (System.nanoTime() < deadline) {
+                    scene.settledFrame(1)
+                    val report = latestReport.get()
+                    if (report != null && tall.id in report.first && (tall.id in report.second) == expected) return
+                    Thread.sleep(10)
+                }
+                val (visible, readable) = assertNotNull(latestReport.get())
+                assertTrue(tall.id in visible, "The long message must remain available for presentation work.")
+                assertEquals(expected, tall.id in readable)
+            }
+
+            awaitReadEligibility(false)
+            val button = scene.latestButtonBounds().single()
+            scene.moveTo(button.center.x, button.center.y)
+            scene.pressAt(button.center.x, button.center.y)
+            scene.releaseAt(button.center.x, button.center.y)
+            scene.settledFrame()
+            awaitReadEligibility(true)
         }
     }
 

@@ -85,6 +85,8 @@ data class ChatFeatureActions(
     val loadNewer: (ChatToken) -> Unit = {},
     val completeHistoryJump: (ChatToken, Long) -> Unit = { _, _ -> },
     val cancelSendLatestNavigation: (ChatToken) -> Unit = {},
+    val reportMessageVisibility: (ChatToken, List<Long>, List<Long>, Boolean) -> Unit =
+        { token, _, readableIds, active -> visibleMessages(token, readableIds, active) },
     val reportSpamAndLeave: (ChatToken) -> Unit = {},
     val dismissSpamBar: (ChatToken) -> Unit = {},
     val startBot: (ChatToken) -> Unit = {},

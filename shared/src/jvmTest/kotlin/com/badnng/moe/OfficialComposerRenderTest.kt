@@ -25,6 +25,53 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 
 class OfficialComposerRenderTest {
     @Test
+    fun theInlineComposerChangesFormattingAndEditsLinksOnTheSelectedText() {
+        val snapshot = fixture()
+        val input = "引用🙂\n第二行"
+        var draft by mutableStateOf(TextFieldValue(input))
+        scene(580, 1f, false) {
+            ConversationPane(snapshot, snapshot.selected!!, draft, { draft = it }, null,
+                {}, {}, {}, {}, ChatFeatureActions(), false, {}, {}, {}, {}, false)
+        }.use { scene ->
+            scene.settledFrame(12)
+            val editor = scene.unmergedSemanticsBounds { it.getOrNull(SemanticsProperties.EditableText) != null }.single()
+            scene.pressAt(editor.center.x, editor.center.y)
+            scene.releaseAt(editor.center.x, editor.center.y)
+            scene.settledFrame(2)
+            assertTrue(scene.unmergedSemanticsBounds {
+                it.getOrNull(SemanticsProperties.EditableText) != null && it.getOrNull(SemanticsProperties.Focused) == true
+            }.isNotEmpty())
+            scene.keyStroke(KeyEvent.VK_A, control = true)
+            scene.settledFrame(2)
+            assertEquals(TextRange(0, input.length), draft.selection)
+            scene.keyStroke(KeyEvent.VK_B, control = true)
+            scene.settledFrame(2)
+            scene.keyStroke(KeyEvent.VK_I, control = true)
+            scene.settledFrame(2)
+            assertEquals(setOf(MessageEntityKind.BOLD, MessageEntityKind.ITALIC), draft.richText().entities.map { it.kind }.toSet())
+            assertTrue(draft.richText().entities.all { it.offset == 0 && it.length == input.length })
+            scene.keyStroke(KeyEvent.VK_N, control = true, shift = true)
+            scene.settledFrame(2)
+            assertTrue(draft.richText().entities.isEmpty())
+            scene.keyStroke(KeyEvent.VK_PERIOD, control = true, shift = true)
+            scene.settledFrame(2)
+            assertEquals(listOf(MessageEntity(0, input.length, MessageEntityKind.BLOCK_QUOTE)), draft.richText().entities)
+            assertEquals(input, draft.text)
+
+            draft = RichMessageText(input, listOf(MessageEntity(0, 4, MessageEntityKind.TEXT_URL, "https://example.org/original")))
+                .editorValue(TextRange(2))
+            scene.settledFrame(4)
+            scene.keyStroke(KeyEvent.VK_K, control = true)
+            scene.settledFrame(12)
+            assertTrue("https://example.org/original" in scene.fields())
+            scene.clickText("应用")
+            scene.settledFrame(12)
+            assertEquals(listOf(MessageEntity(0, 4, MessageEntityKind.TEXT_URL, "https://example.org/original")), draft.richText().entities)
+            assertEquals(TextRange(2), draft.selection)
+        }
+    }
+
+    @Test
     fun replyAndMultilineGrowthAnimateWhileTheAttachmentButtonAndPopupStayAtTheBottom() {
         for (dark in listOf(false, true)) for (density in listOf(1f, 1.25f)) for (width in listOf(366, 900)) {
             var mode by mutableStateOf(0)

@@ -5,6 +5,32 @@ import com.badnng.moe.chat.*
 import kotlin.test.*
 
 class RichMessageTextTest {
+    @Test fun composerFormattingTogglesSplitRunsAndKeepsReversedUtf16Selection() {
+        val source = RichMessageText("前🙂hello后")
+        val range = TextRange(8, 1)
+        val bold = source.editorValue(range).applyComposerFormat(ComposerShortcutAction.BOLD)
+        val overlap = bold.copy(selection = TextRange(3, 5)).applyComposerFormat(ComposerShortcutAction.ITALIC)
+            .copy(selection = range)
+        val result = overlap.applyComposerFormat(ComposerShortcutAction.BOLD)
+        assertEquals(source.text, result.text)
+        assertEquals(range, result.selection)
+        assertEquals(listOf(MessageEntity(3, 2, MessageEntityKind.ITALIC)), result.richText().entities)
+        assertEquals(source, result.applyComposerFormat(ComposerShortcutAction.CLEAR_FORMAT).richText())
+        val composing = bold.copy(composition = TextRange(3, 5))
+        assertEquals(composing, composing.applyComposerFormat(ComposerShortcutAction.SPOILER))
+    }
+
+    @Test fun composerUsesPreOnlyForCompleteMultilineSelections() {
+        val source = RichMessageText("前\none\ntwo\n后")
+        val block = source.editorValue(TextRange(1, 10)).applyComposerFormat(ComposerShortcutAction.MONOSPACE)
+        assertEquals(listOf(MessageEntity(2, 7, MessageEntityKind.PRE)), block.richText().entities)
+        assertEquals(TextRange(1, 10), block.selection)
+        val partial = source.editorValue(TextRange(3, 8)).applyComposerFormat(ComposerShortcutAction.MONOSPACE)
+        assertEquals(listOf(MessageEntity(3, 5, MessageEntityKind.CODE)), partial.richText().entities)
+        val quote = source.editorValue(TextRange(2, 10)).applyComposerFormat(ComposerShortcutAction.QUOTE)
+        assertEquals(listOf(MessageEntity(2, 7, MessageEntityKind.BLOCK_QUOTE)), quote.richText().entities)
+    }
+
     @Test fun quotesKeepUtf16PositionsAndClippedFormatting() {
         val original = RichMessageText("🙂前文 引用片段 后文", listOf(MessageEntity(5, 4, MessageEntityKind.BOLD)))
         val selected = assertNotNull(original.slice(5, 9))
