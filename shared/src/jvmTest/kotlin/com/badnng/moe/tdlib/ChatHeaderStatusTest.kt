@@ -64,6 +64,47 @@ class ChatHeaderStatusTest {
     }
 
     @Test
+    fun nativeMentionCountsAreAbsoluteAndIndependentOfInboxAndSelectedHistory() {
+        val fixture = Fixture()
+        fixture.chat(10, unreadCount = 5, unreadMentionCount = 3)
+        fixture.chat(11, unreadMentionCount = -1)
+        fixture.select(10)
+        val token = fixture.state.token
+        val requests = fixture.requests.size
+        fun item(id: Long) = fixture.state.items.single { it.id == id }
+
+        assertEquals(3, item(10).unreadMentionCount)
+        assertEquals(3, fixture.state.selected?.unreadMentionCount)
+        assertEquals(0, item(11).unreadMentionCount)
+
+        fixture.mapper.accept(TdApi.UpdateChatUnreadMentionCount(11, 4))
+        assertEquals(4, item(11).unreadMentionCount)
+        assertEquals(0, item(11).unreadCount)
+        assertEquals(3, fixture.state.selected?.unreadMentionCount)
+
+        fixture.mapper.accept(TdApi.UpdateChatReadInbox(10, 21, 0))
+        assertEquals(0, item(10).unreadCount)
+        assertEquals(3, item(10).unreadMentionCount)
+
+        repeat(2) {
+            fixture.mapper.accept(TdApi.UpdateMessageMentionRead(10, 22, 2))
+        }
+        assertEquals(2, item(10).unreadMentionCount)
+        assertEquals(2, fixture.state.selected?.unreadMentionCount)
+        assertEquals(4, item(11).unreadMentionCount)
+
+        fixture.mapper.accept(TdApi.UpdateChatUnreadMentionCount(10, -1))
+        fixture.mapper.accept(TdApi.UpdateMessageMentionRead(11, 30, -1))
+        fixture.mapper.accept(TdApi.UpdateChatUnreadMentionCount(99, 7))
+        assertEquals(0, item(10).unreadMentionCount)
+        assertEquals(0, item(11).unreadMentionCount)
+        assertTrue(fixture.state.knownChats.none { it.id == 99L })
+        assertEquals(token, fixture.state.token)
+        assertTrue(fixture.state.messages.isEmpty())
+        assertEquals(requests, fixture.requests.size, "Mention updates must not fetch messages or send read receipts.")
+    }
+
+    @Test
     fun typingUploadsAndStickerChoicesUseActualNativeActionsAndValidatedProgress() {
         val fixture = selectedFixture()
         val cases = listOf(
@@ -179,11 +220,14 @@ class ChatHeaderStatusTest {
 
         init { controller.start() }
 
-        fun chat(id: Long, nativeType: TdApi.ChatType = TdApi.ChatTypeBasicGroup(id + 20)) {
+        fun chat(id: Long, nativeType: TdApi.ChatType = TdApi.ChatTypeBasicGroup(id + 20),
+            unreadCount: Int = 0, unreadMentionCount: Int = 0) {
             mapper.accept(TdApi.UpdateNewChat(TdApi.Chat().apply {
                 this.id = id
                 title = "synthetic group"
                 type = nativeType
+                this.unreadCount = unreadCount
+                this.unreadMentionCount = unreadMentionCount
                 positions = arrayOf(TdApi.ChatPosition(TdApi.ChatListMain(), 100, false, null))
             }))
         }

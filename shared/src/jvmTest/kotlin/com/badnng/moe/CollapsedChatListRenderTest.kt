@@ -1,6 +1,7 @@
 package com.badnng.moe
 
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
@@ -12,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -151,6 +153,79 @@ class CollapsedChatListRenderTest {
             assertEquals(chat.id, selectedChat, "The badge must not block selection of its chat row.")
         }
     }
+
+    @Test
+    fun expandedAndCollapsedRowsKeepNativeMentionAndUnreadBadgesDistinct() {
+        val folder = ChatListRef(1)
+        val original = ChatItem(10, "Synthetic mentioned chat", unreadCount = 1_000, isMuted = true,
+            pinnedLists = persistentSetOf(folder), unreadMentionCount = 7)
+        for (collapsed in listOf(true, false)) {
+            val width = if (collapsed) 72 else 320
+            var chat by mutableStateOf(original)
+            var primary = 0
+            var archiveColor = 0
+            var selected: Long? = null
+            ComposePixelScene(width, 400) {
+                val mode = if (collapsed) ColorSchemeMode.Dark else ColorSchemeMode.Light
+                val theme = remember { ThemeController(mode) }
+                CompositionLocalProvider(LocalDesktopChatLayout provides DesktopChatLayout(compact = true)) {
+                    MiuixTheme(controller = theme) {
+                        val colors = MiuixTheme.colorScheme
+                        SideEffect {
+                            primary = colors.primary.toArgb()
+                            archiveColor = if (collapsed) WorkspaceUnreadBadgeContainer.toArgb()
+                                else colors.onSurfaceVariantActions.compositeOver(colors.surfaceContainer).toArgb()
+                        }
+                        ChatListPane(ChatSnapshot(enabled = true, activeList = folder, items = persistentListOf(chat), listEnd = true),
+                            onSelect = { selected = it }, onRetryLoad = {}, onSelectList = {}, onManageFolders = {},
+                            features = ChatFeatureActions(), collapsed = collapsed, modifier = Modifier.width(width.dp).fillMaxHeight(),
+                            chrome = ChatListCardChrome(onStartChat = {}, onOpenSettings = {}))
+                    }
+                }
+            }.use { scene ->
+                fun boundsOf(description: String): List<Rect> = scene.unmergedSemanticsBounds {
+                    description in it.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+                }
+                val normal = scene.settledFrame()
+                val mention = boundsOf("7 条未读提及").single()
+                val unread = boundsOf("1000 条未读").single()
+                assertTrue(mention.left >= 0f && mention.right <= unread.left && unread.right <= width)
+                assertTrue(normal.hasColor(mention, primary), "A regular muted chat still highlights its mention.")
+                assertTrue(normal.hasColor(unread, WorkspaceUnreadBadgeContainer.toArgb()))
+
+                scene.click(mention)
+                scene.settledFrame()
+                assertEquals(chat.id, selected)
+                scene.moveTo(width - 1f, 399f)
+                chat = chat.copy(chatLists = persistentSetOf(folder, ChatListRef(-1)))
+                val archived = scene.settledFrame()
+                assertEquals(mention, boundsOf("7 条未读提及").single())
+                // The expanded glyph uses a translucent Miuix foreground on the idle list surface.
+                assertTrue(archived.hasColor(mention, archiveColor, tolerance = 3) && !archived.hasColor(mention, primary),
+                    "An archived chat has a neutral mention even in a custom folder (collapsed=$collapsed).")
+
+                chat = chat.copy(unreadCount = 0)
+                scene.settledFrame()
+                assertTrue(boundsOf("1000 条未读").isEmpty())
+                assertTrue(boundsOf("7 条未读提及").isNotEmpty())
+                assertTrue(boundsOf("已置顶").isEmpty(), "Mention-only state takes precedence over a pin.")
+                chat = chat.copy(unreadMentionCount = 0)
+                scene.settledFrame()
+                assertTrue(boundsOf("7 条未读提及").isEmpty())
+                if (!collapsed) assertTrue(boundsOf("已置顶").isNotEmpty())
+            }
+        }
+    }
+
+    private fun ComposePixelFrame.hasColor(bounds: Rect, color: Int, tolerance: Int = 0): Boolean =
+        (bounds.top.toInt() until bounds.bottom.toInt()).any { y ->
+            (bounds.left.toInt() until bounds.right.toInt()).any { x ->
+                val pixel = this[x, y]
+                (0..24 step 8).all { channel ->
+                    abs((pixel ushr channel and 255) - (color ushr channel and 255)) <= tolerance
+                }
+            }
+        }
 
     private fun ComposePixelScene.descriptionBounds(description: String, role: Role? = null): List<Rect> = semanticsBounds { config ->
         description in config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() &&

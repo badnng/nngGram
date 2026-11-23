@@ -115,6 +115,7 @@ data class ChatItem(
     val appearance: com.badnng.moe.settings.SettingsProfileColorsValues? = null,
     val isBlocked: Boolean = false,
     val isSecret: Boolean = false,
+    val unreadMentionCount: Int = 0,
 ) {
     override fun toString() = "ChatItem(redacted)"
 }
@@ -144,6 +145,7 @@ sealed class ChatEvent {
     data class LastMessage(val chatId: Long, val message: ChatMessage?, val order: Long, val positions: Map<ChatListRef, Long>? = null,
         val pinnedLists: Set<ChatListRef>? = null) : ChatEvent()
     data class Inbox(val chatId: Long, val unreadCount: Int, val lastReadId: Long = 0) : ChatEvent()
+    data class UnreadMentions(val chatId: Long, val count: Int) : ChatEvent()
     data class Outbox(val chatId: Long, val lastReadId: Long) : ChatEvent()
     data class Permissions(
         val chatId: Long,

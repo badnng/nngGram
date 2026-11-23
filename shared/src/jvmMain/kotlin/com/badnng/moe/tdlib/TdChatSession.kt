@@ -530,7 +530,8 @@ internal class TdChatUpdateMapper(private val emit: (ChatEvent) -> Unit) {
                     }, actionBar = mapChatActionBar(chat.actionBar), canBeReported = chat.canBeReported,
                     canLeave = joined(chats.getValue(chat.id)), chatLists = chat.chatLists?.mapNotNull(::mapChatList)?.toSet()?.toPersistentSet(),
                     appearance = mapPeerAppearance(chat), isBlocked = chat.blockList is TdApi.BlockListMain,
-                    isSecret = chat.type is TdApi.ChatTypeSecret)))
+                    isSecret = chat.type is TdApi.ChatTypeSecret,
+                    unreadMentionCount = chat.unreadMentionCount.coerceAtLeast(0))))
             }
             is TdApi.UpdateChatAccentColors -> emit(ChatEvent.ChatAppearance(update.chatId, mapPeerAppearance(update)))
             is TdApi.UpdateChatPosition -> mapChatList(update.position?.list)?.let {
@@ -547,6 +548,8 @@ internal class TdChatUpdateMapper(private val emit: (ChatEvent) -> Unit) {
             is TdApi.UpdateChatLastMessage -> emit(ChatEvent.LastMessage(update.chatId, update.lastMessage?.let(::mapChatMessage),
                 mainOrder(update.positions), positions(update.positions), pinnedLists(update.positions)))
             is TdApi.UpdateChatReadInbox -> emit(ChatEvent.Inbox(update.chatId, update.unreadCount.coerceAtLeast(0), update.lastReadInboxMessageId))
+            is TdApi.UpdateChatUnreadMentionCount -> emit(ChatEvent.UnreadMentions(update.chatId, update.unreadMentionCount.coerceAtLeast(0)))
+            is TdApi.UpdateMessageMentionRead -> emit(ChatEvent.UnreadMentions(update.chatId, update.unreadMentionCount.coerceAtLeast(0)))
             is TdApi.UpdateChatReadOutbox -> emit(ChatEvent.Outbox(update.chatId, update.lastReadOutboxMessageId))
             is TdApi.UpdateChatIsMarkedAsUnread -> emit(ChatEvent.MarkedUnread(update.chatId, update.isMarkedAsUnread))
             is TdApi.UpdateChatNotificationSettings -> {

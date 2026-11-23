@@ -405,6 +405,7 @@ internal class ChatController(
             is ChatEvent.Inbox -> updateChat(event.chatId) {
                 copy(unreadCount = event.unreadCount, lastReadInboxId = event.lastReadId)
             }
+            is ChatEvent.UnreadMentions -> updateChat(event.chatId) { copy(unreadMentionCount = event.count.coerceAtLeast(0)) }
             is ChatEvent.Outbox -> updateChat(event.chatId) { copy(lastReadOutboxId = event.lastReadId) }
             is ChatEvent.Permissions -> updateChat(event.chatId) {
                 copy(canSend = event.canSend, canSendPhotos = event.canSendPhotos, canSendStickers = event.canSendStickers,

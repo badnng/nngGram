@@ -447,9 +447,9 @@ private fun ChatListRow(
                 contentAlignment = Alignment.Center) {
                 ChatIdentityAvatar(chat, snapshot, features, size = 44.dp, visible = visible)
             }
-            if (chat.unreadCount > 0 || chat.markedUnread) {
-                // The badge is a sibling of the clipped selection surface and stays inside the row.
-                ChatRowUnreadBadge(chat,
+            if (chat.hasChatListBadges) {
+                // These badges are siblings of the clipped selection surface and stay inside the row.
+                ChatRowAttentionBadges(chat, snapshot.activeList, collapsed = true,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 5.dp))
             }
         }
@@ -517,8 +517,8 @@ private fun ChatListCardRow(
                 style = rowText.copy(lineHeight = 17.sp), color = colors.onSurfaceVariantSummary,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             val badge = Modifier.align(Alignment.Bottom)
-            if (chat.unreadCount > 0 || chat.markedUnread) {
-                ChatRowUnreadBadge(chat, modifier = badge)
+            if (chat.hasChatListBadges) {
+                ChatRowAttentionBadges(chat, snapshot.activeList, collapsed = false, modifier = badge)
             } else if (snapshot.activeList in chat.pinnedLists) {
                 Icon(MiuixIcons.Regular.Pin, "已置顶", badge.size(15.dp), tint = colors.onSurfaceVariantActions)
             }
@@ -528,12 +528,37 @@ private fun ChatListCardRow(
     }
 }
 
+private val ChatItem.hasChatListBadges: Boolean
+    get() = unreadMentionCount > 0 || unreadCount > 0 || markedUnread
+
 @Composable
-private fun ChatRowUnreadBadge(chat: ChatItem, modifier: Modifier) {
+private fun ChatRowAttentionBadges(chat: ChatItem, list: ChatListRef, collapsed: Boolean, modifier: Modifier) {
     val colors = MiuixTheme.colorScheme
-    UnreadBadge(chat.unreadCount.takeIf { it > 0 }, modifier, compact = true,
-        containerColor = if (chat.isMuted) WorkspaceUnreadBadgeContainer else colors.primary,
-        contentColor = if (chat.isMuted) WorkspaceUnreadBadgeForeground else colors.onPrimary)
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
+        if (chat.unreadMentionCount > 0) {
+            val archive = ChatListRef(-1)
+            val archived = list == archive || (chat.chatLists?.contains(archive) ?: ((chat.positions[archive] ?: 0) > 0))
+            val mentionFill = if (archived) WorkspaceUnreadBadgeContainer else colors.primary
+            val fill = if (collapsed) Modifier.chatSquircleBackground(mentionFill, 9.dp) else Modifier
+            Box(Modifier.size(18.dp).then(fill).clearAndSetSemantics {
+                contentDescription = "${chat.unreadMentionCount} 条未读提及"
+            }, contentAlignment = Alignment.Center) {
+                Text("@", fontSize = if (collapsed) 12.sp else 15.sp, fontWeight = FontWeight.SemiBold,
+                    lineHeight = 16.sp, maxLines = 1,
+                    color = when {
+                        collapsed && archived -> WorkspaceUnreadBadgeForeground
+                        collapsed -> colors.onPrimary
+                        archived -> colors.onSurfaceVariantActions
+                        else -> colors.primary
+                    })
+            }
+        }
+        if (chat.unreadCount > 0 || chat.markedUnread) {
+            UnreadBadge(chat.unreadCount.takeIf { it > 0 }, compact = true,
+                containerColor = if (chat.isMuted) WorkspaceUnreadBadgeContainer else colors.primary,
+                contentColor = if (chat.isMuted) WorkspaceUnreadBadgeForeground else colors.onPrimary)
+        }
+    }
 }
 
 @Composable
