@@ -42,7 +42,7 @@ internal fun StickerMessageMedia(
     animate: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val loop = LocalSettingsPreferences.current.stickerLoop
+    val preferences = LocalSettingsPreferences.current
     val file = snapshot.mediaFiles[media.file.id] ?: media.file
     val thumbnail = media.thumbnail?.let { snapshot.mediaFiles[it.id] ?: it }
     val outline = snapshot.stickerOutlines[file.id]
@@ -66,9 +66,9 @@ internal fun StickerMessageMedia(
         }
         when {
             path != null -> MediaPreview(path, media.format, Modifier.fillMaxSize(),
-                contentDescription = "贴纸 ${media.emoji}", animate = animate && visible,
+                contentDescription = "贴纸 ${media.emoji}", animate = animate && visible && preferences.playChatStickerAnimations,
                 placeholder = loading, contentScale = ContentScale.Fit,
-                onLoadResult = { decodeFailed = !it }, playOnce = !loop)
+                onLoadResult = { decodeFailed = !it }, playOnce = !preferences.stickerLoop)
             thumbnailPath != null -> MediaPreview(thumbnailPath, media.thumbnailFormat ?: MediaFormat.PHOTO,
                 Modifier.fillMaxSize(), contentDescription = "贴纸缩略图", animate = false,
                 placeholder = loading, contentScale = ContentScale.Fit,

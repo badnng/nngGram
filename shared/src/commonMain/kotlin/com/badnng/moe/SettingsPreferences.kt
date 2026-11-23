@@ -45,6 +45,8 @@ internal data class SettingsPreferences(
     val customDeviceModel: String = "",
     val chatMode: SettingsChatMode = SettingsChatMode.COLORFUL,
     val translation: ChatTranslationPreferences = ChatTranslationPreferences(),
+    val playStickerPickerAnimations: Boolean = true,
+    val playChatStickerAnimations: Boolean = true,
 )
 
 internal val LocalSettingsPreferences = compositionLocalOf { SettingsPreferences() }

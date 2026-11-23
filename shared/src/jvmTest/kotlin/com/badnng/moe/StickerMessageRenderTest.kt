@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -31,12 +32,51 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 
 /** Real decoded transparent sticker pixels, rather than a synthetic Box posing as media. */
 class StickerMessageRenderTest {
+    @Test
+    fun chatStickerPlaybackFreezesItsArtworkAndResumesAfterEnabling() {
+        val path = Files.createTempFile("synthetic-chat-sticker-animation-", ".tgs")
+        try {
+            writeMovingStickerTestAnimation(path)
+            val media = MessageMedia(MediaFile(31, localPath = path.toString(), downloaded = true),
+                width = 32, height = 32, format = MediaFormat.TGS, emoji = "🙂")
+            val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, 10), selected = ChatItem(10, "Synthetic"))
+            val playChatStickers = mutableStateOf(true)
+            ComposePixelScene(96, 96) {
+                val theme = remember { ThemeController(ColorSchemeMode.Light) }
+                val preferences = SettingsPreferences(playStickerPickerAnimations = false,
+                    playChatStickerAnimations = playChatStickers.value)
+                CompositionLocalProvider(LocalSettingsPreferences provides preferences) {
+                    MiuixTheme(controller = theme) {
+                        StickerMessageMedia(media, snapshot, ChatFeatureActions(), visible = true, animate = true,
+                            modifier = Modifier.fillMaxSize().background(Color(BACKDROP)))
+                    }
+                }
+            }.use { scene ->
+                val first = scene.awaitMovingStickerFrame()
+                scene.awaitMovingStickerFrame(differentFrom = first)
+                playChatStickers.value = false
+                scene.settledFrame(3, 16)
+                val frozen = assertNotNull(scene.movingStickerCenterRow(), "The prepared sticker remains visible.")
+                repeat(6) {
+                    Thread.sleep(40)
+                    assertEquals(frozen, scene.movingStickerCenterRow(), "The prepared sticker stops advancing when disabled.")
+                }
+
+                playChatStickers.value = true
+                scene.awaitMovingStickerFrame(differentFrom = frozen)
+            }
+        } finally {
+            Files.deleteIfExists(path)
+        }
+    }
+
     @Test
     fun stickerArtworkUsesOfficialNativeBoundsAndLeavesItsTransparentCornersUnfilled() {
         withDiamond { path ->
@@ -200,6 +240,25 @@ class StickerMessageRenderTest {
             Thread.sleep(5)
         } while (System.nanoTime() < deadline)
         throw AssertionError("The isolated synthetic message media did not finish decoding.")
+    }
+
+    private fun ComposePixelScene.awaitMovingStickerFrame(differentFrom: IntRange? = null): IntRange {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        do {
+            val extent = movingStickerCenterRow()
+            if (extent != null && extent != differentFrom) return extent
+            Thread.sleep(20)
+        } while (System.nanoTime() < deadline)
+        fail("The synthetic chat sticker did not render an advancing animation frame.")
+    }
+
+    private fun ComposePixelScene.movingStickerCenterRow(): IntRange? {
+        val frame = settledFrame(1, 16)
+        val inkColumns = (0 until frame.width).filter { x ->
+            val pixel = frame[x, frame.height / 2]
+            (pixel ushr 16 and 255) > 170 && (pixel ushr 8 and 255) < 100 && (pixel and 255) < 100
+        }
+        return inkColumns.firstOrNull()?.let { it..inkColumns.last() }
     }
 
     private fun assertTransparentCorners(pixels: ComposePixelFrame, bounds: Rect, reason: String) {

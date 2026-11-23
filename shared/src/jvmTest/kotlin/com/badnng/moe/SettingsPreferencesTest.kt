@@ -30,6 +30,7 @@ class SettingsPreferencesTest {
                 setOf(
                     "theme", "theme-follow-system", "theme-manual-brightness", "theme-family",
                     "send-key", "wallpaper", "chat-mode", "sticker-loop", "interface-scale", "accent-color", "font-mode",
+                    "play-sticker-picker-animations", "play-chat-sticker-animations",
                     "translation-source", "translation-target", "translation-show-original",
                     "translation-provider", "translation-automatic", "translation-offline-source",
                 ),
@@ -55,6 +56,49 @@ class SettingsPreferencesTest {
             assertEquals(SettingsPreferences(theme = ColorSchemeMode.Dark), readSettingsPreferences(path))
             Files.writeString(path, "theme=Light\nsticker-loop=FALSE\n")
             assertEquals(SettingsPreferences(theme = ColorSchemeMode.Light), readSettingsPreferences(path))
+        } finally { directory.toFile().deleteRecursively() }
+    }
+
+    @Test
+    fun stickerAnimationPreferencesRoundTripIndependently() {
+        val directory = Files.createTempDirectory("nnggram-settings-animation-test-")
+        try {
+            val path = directory.resolve("ui-settings.properties")
+            val defaults = readSettingsPreferences(path)
+            assertTrue(defaults.playStickerPickerAnimations)
+            assertTrue(defaults.playChatStickerAnimations)
+            assertFalse(Files.exists(path))
+
+            for ((picker, chat) in listOf(false to true, true to false, false to false)) {
+                val expected = defaults.copy(stickerLoop = false,
+                    playStickerPickerAnimations = picker, playChatStickerAnimations = chat)
+                assertTrue(writeSettingsPreferences(path, expected))
+                val stored = Properties().apply { Files.newBufferedReader(path).use(::load) }
+                assertEquals(picker.toString(), stored.getProperty("play-sticker-picker-animations"))
+                assertEquals(chat.toString(), stored.getProperty("play-chat-sticker-animations"))
+                assertEquals(expected, readSettingsPreferences(path))
+            }
+        } finally { directory.toFile().deleteRecursively() }
+    }
+
+    @Test
+    fun missingOrInvalidStickerAnimationValuesKeepOtherSettings() {
+        val directory = Files.createTempDirectory("nnggram-settings-animation-test-")
+        try {
+            val path = directory.resolve("ui-settings.properties")
+            val oldValues = "send-key=CTRL_ENTER\nsticker-loop=false\n"
+            val expected = SettingsPreferences(sendKey = SettingsSendKey.CTRL_ENTER, stickerLoop = false)
+            Files.writeString(path, oldValues)
+            assertEquals(expected.copy(playStickerPickerAnimations = true, playChatStickerAnimations = true),
+                readSettingsPreferences(path))
+
+            Files.writeString(path, oldValues + "play-sticker-picker-animations=maybe\nplay-chat-sticker-animations=false\n")
+            assertEquals(expected.copy(playStickerPickerAnimations = true, playChatStickerAnimations = false),
+                readSettingsPreferences(path))
+
+            Files.writeString(path, oldValues + "play-sticker-picker-animations=false\nplay-chat-sticker-animations=FALSE\n")
+            assertEquals(expected.copy(playStickerPickerAnimations = false, playChatStickerAnimations = true),
+                readSettingsPreferences(path))
         } finally { directory.toFile().deleteRecursively() }
     }
 

@@ -49,7 +49,8 @@ internal data class SettingsSearchEntry(
 
 private val SearchableCategories = listOf(
     SettingsDestination.PROFILE, SettingsDestination.NOTIFICATIONS, SettingsDestination.PRIVACY,
-    SettingsDestination.CHAT, SettingsDestination.FOLDERS, SettingsDestination.ADVANCED, SettingsDestination.HELP,
+    SettingsDestination.CHAT, SettingsDestination.FOLDERS, SettingsDestination.ADVANCED, SettingsDestination.POWER,
+    SettingsDestination.HELP,
 )
 
 private val SettingsSearchIndex = SearchableCategories.map { SettingsSearchEntry(it, it.title) } + listOf(
@@ -73,6 +74,9 @@ private val SettingsSearchIndex = SearchableCategories.map { SettingsSearchEntry
     SettingsSearchEntry(SettingsDestination.ADVANCED, "下载", "download:heading", "下载路径 保存"),
     SettingsSearchEntry(SettingsDestination.ADVANCED, "自动媒体", "auto-media:heading", "自动下载 自动播放"),
     SettingsSearchEntry(SettingsDestination.ADVANCED, "连接类型", "advanced:proxies:heading", "代理 网络 连接"),
+    SettingsSearchEntry(SettingsDestination.POWER, "贴纸动画", "sticker-power:heading", "动画 节能"),
+    SettingsSearchEntry(SettingsDestination.POWER, "贴纸面板动画", "sticker-power:picker", "面板贴纸 动态贴纸"),
+    SettingsSearchEntry(SettingsDestination.POWER, "聊天贴纸动画", "sticker-power:chat", "消息贴纸 动态贴纸"),
     SettingsSearchEntry(SettingsDestination.HELP, "Telegram 常见问题", "help:faq", "faq 常见问题"),
     SettingsSearchEntry(SettingsDestination.HELP, "键盘快捷键", "shortcuts:heading", "快捷键 键盘"),
 )

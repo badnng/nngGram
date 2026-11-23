@@ -235,7 +235,8 @@ internal fun StickerPickerPanel(snapshot: ChatSnapshot, features: ChatFeatureAct
     LaunchedEffect(footerIndex) {
         if (footer.layoutInfo.visibleItemsInfo.none { it.index == footerIndex }) footer.scrollToItem(footerIndex.coerceAtLeast(0))
     }
-    val focused = animateArtwork && windowActivityAllowsAnimation() && LocalWindowInfo.current.isWindowFocused
+    val playPreviews = animateArtwork && LocalSettingsPreferences.current.playStickerPickerAnimations &&
+        windowActivityAllowsAnimation() && LocalWindowInfo.current.isWindowFocused
     val colors = MiuixTheme.colorScheme
     BoxWithConstraints(modifier.fillMaxSize().chatGlassSurface(20.dp, shadow = false).semantics { contentDescription = "贴纸选择面板" }) {
         val available = constraints.maxDpSize(LocalDensity.current)
@@ -312,7 +313,7 @@ internal fun StickerPickerPanel(snapshot: ChatSnapshot, features: ChatFeatureAct
                                 val sticker = section.stickers.getOrNull(index)
                                 if (sticker != null) key(sticker.id, sticker.media.file.id) {
                                     StickerPickerCell(sticker, snapshot, features,
-                                        StickerGridKey(section.setId, index, 1) in visibleKeys, focused, interactive,
+                                        StickerGridKey(section.setId, index, 1) in visibleKeys, playPreviews, interactive,
                                         onSend = {
                                             features.sendSticker(snapshot.token, sticker)
                                             onDismiss()
@@ -437,13 +438,15 @@ private fun StickerPickerCell(sticker: StickerItem, snapshot: ChatSnapshot, feat
     val thumbnail = media.thumbnail?.let { snapshot.mediaFiles[it.id] ?: it }?.takeIf {
         media.thumbnailFormat != null && (it.downloaded || it.canDownload || it.downloading) && it.id !in snapshot.fileErrors
     }
-    val still = thumbnail ?: file
-    val stillFormat = if (thumbnail == null) media.format else media.thumbnailFormat
+    val stillRequest = thumbnail ?: file
+    val readyThumbnail = thumbnail?.takeIf { it.downloaded && !it.localPath.isNullOrBlank() }
+    val still = readyThumbnail ?: file
+    val stillFormat = if (readyThumbnail == null) media.format else media.thumbnailFormat
     val animate = visible && active && interactive && hovered
     var composedVisible by remember(snapshot.token, sticker.id) { mutableStateOf(false) }
     SideEffect { if (visible) composedVisible = true }
-    MediaArtworkVisibility(snapshot, features, still, visible && interactive)
-    if (file.id != still.id) MediaArtworkVisibility(snapshot, features, file, animate)
+    MediaArtworkVisibility(snapshot, features, stillRequest, visible && interactive)
+    if (file.id != stillRequest.id) MediaArtworkVisibility(snapshot, features, file, animate)
     val colors = MiuixTheme.colorScheme
     Box(Modifier.fillMaxWidth().aspectRatio(1f).chatSquircleSurface(if (hovered) colors.surfaceContainer else Color.Transparent, 15.dp)
         .semantics { contentDescription = "发送贴纸 ${sticker.emoji}" }.hoverable(interaction)
@@ -454,7 +457,7 @@ private fun StickerPickerCell(sticker: StickerItem, snapshot: ChatSnapshot, feat
         StickerCellMediaPreview(still.localPath?.takeIf { composedVisible && still.downloaded }, stillFormat,
             file.localPath?.takeIf { composedVisible && file.downloaded }, media.format, animate,
             modifier = Modifier.fillMaxSize().clearAndSetSemantics {}, placeholder = {
-                Text(if (file.id in snapshot.fileErrors || still.id in snapshot.fileErrors) "加载失败" else sticker.emoji.ifBlank { "…" },
+                Text(if (file.id in snapshot.fileErrors || stillRequest.id in snapshot.fileErrors) "加载失败" else sticker.emoji.ifBlank { "…" },
                     fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariantSummary)
             })
     }

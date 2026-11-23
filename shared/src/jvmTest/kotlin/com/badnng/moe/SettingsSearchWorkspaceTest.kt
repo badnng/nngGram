@@ -23,6 +23,7 @@ class SettingsSearchWorkspaceTest {
             Triple("键盘快捷键", SettingsDestination.HELP, "shortcuts:heading"),
             Triple("按 Enter 键发送消息", SettingsDestination.CHAT, "messages:enter"),
             Triple("数据与存储", SettingsDestination.ADVANCED, "advanced:storage:heading"),
+            Triple("贴纸面板动画", SettingsDestination.POWER, "sticker-power:picker"),
         )
 
         for ((title, destination, rowKey) in targets) {

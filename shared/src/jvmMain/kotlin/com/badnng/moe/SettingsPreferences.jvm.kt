@@ -35,6 +35,8 @@ internal fun readSettingsPreferences(path: Path): SettingsPreferences = try {
             wallpaper = SettingsWallpaper.entries.firstOrNull { it.name == values.getProperty("wallpaper") }
                 ?: SettingsWallpaper.AUTOMATIC,
             stickerLoop = values.getProperty("sticker-loop")?.toBooleanStrictOrNull() ?: true,
+            playStickerPickerAnimations = values.getProperty("play-sticker-picker-animations")?.toBooleanStrictOrNull() ?: true,
+            playChatStickerAnimations = values.getProperty("play-chat-sticker-animations")?.toBooleanStrictOrNull() ?: true,
             interfaceScalePercent = values.getProperty("interface-scale")?.toIntOrNull()
                 ?.takeIf(::isValidSettingsInterfaceScale) ?: SETTINGS_INTERFACE_SCALE_AUTOMATIC,
             accentColor = SettingsAccentColor.entries.firstOrNull { it.name == values.getProperty("accent-color") }
@@ -88,6 +90,8 @@ internal fun writeSettingsPreferencesIfCurrent(path: Path, preferences: Settings
             setProperty("wallpaper", preferences.wallpaper.name)
             setProperty("chat-mode", preferences.chatMode.name)
             setProperty("sticker-loop", preferences.stickerLoop.toString())
+            setProperty("play-sticker-picker-animations", preferences.playStickerPickerAnimations.toString())
+            setProperty("play-chat-sticker-animations", preferences.playChatStickerAnimations.toString())
             setProperty("interface-scale", preferences.interfaceScalePercent.toString())
             setProperty("accent-color", preferences.accentColor.name)
             setProperty("font-mode", preferences.chatFont.mode.name)

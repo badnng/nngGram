@@ -442,7 +442,8 @@ internal fun SettingsWorkspace(
                                         SettingsDestination.HELP -> SettingsHelpPage(preferences,
                                             chatToken = runtime.chats.token, support = actions.support,
                                             onSupportOpened = onSupportOpened)
-                                        SettingsDestination.ENHANCED, SettingsDestination.POWER, SettingsDestination.LANGUAGE ->
+                                        SettingsDestination.POWER -> SettingsPowerPage(preferences, onPreferences)
+                                        SettingsDestination.ENHANCED, SettingsDestination.LANGUAGE ->
                                             SettingsPlaceholder(destination.title, "此分类暂未启用。")
                                         SettingsDestination.FOLDERS -> Unit
                                     }

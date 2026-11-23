@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.badnng.moe.chat.*
 import java.awt.image.BufferedImage
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.zip.GZIPOutputStream
 import javax.imageio.ImageIO
 import kotlin.math.roundToInt
@@ -137,7 +138,7 @@ class StickerPickerPopupRenderTest {
         val thumbnail = Files.createTempFile("synthetic-sticker-thumb-", ".png")
         val animation = Files.createTempFile("synthetic-sticker-hover-", ".tgs")
         greenPng(thumbnail)
-        GZIPOutputStream(Files.newOutputStream(animation)).use { it.write(MOVING_CIRCLE.toByteArray()) }
+        writeMovingStickerTestAnimation(animation)
         val focused = mutableStateOf(true)
         val item = StickerItem(1, 300, "🙂", MessageMedia(MediaFile(101, localPath = animation.toString(), downloaded = true),
             thumbnail = MediaFile(102, localPath = thumbnail.toString(), downloaded = true), thumbnailFormat = MediaFormat.PHOTO,
@@ -166,16 +167,21 @@ class StickerPickerPopupRenderTest {
         } finally { Files.deleteIfExists(thumbnail); Files.deleteIfExists(animation) }
     }
 
-    @Test fun aLargeCatalogDownloadsOnlyVisibleThumbnailsUntilItsCellIsHovered() {
+    @Test fun aLargeCatalogDownloadsAnimationOnlyWhenItsCellIsHoveredAndPlaybackIsEnabled() {
+        val playPreviews = mutableStateOf(false)
         val downloads = mutableSetOf<Int>()
+        val sent = mutableListOf<Long>()
         val items = (1..200).map { index -> StickerItem(index.toLong(), 300, "🙂", MessageMedia(
             MediaFile(2000 + index, canDownload = true), thumbnail = MediaFile(1000 + index, canDownload = true),
             format = MediaFormat.WEBM, thumbnailFormat = MediaFormat.WEBP)) }
         focusedScene(392, 460) {
-            StickerPickerPanel(snapshot(emptyList()).copy(
-                stickerSets = persistentListOf(StickerPack(300, "200-entry native installed pack", size = 200)),
-                stickerSections = persistentListOf(StickerSection(300, "200-entry native installed pack", items.toPersistentList(), loaded = true))),
-                ChatFeatureActions(downloadFile = { _, id -> downloads += id }), true, {})
+            CompositionLocalProvider(LocalSettingsPreferences provides SettingsPreferences(playStickerPickerAnimations = playPreviews.value)) {
+                StickerPickerPanel(snapshot(emptyList()).copy(
+                    stickerSets = persistentListOf(StickerPack(300, "200-entry native installed pack", size = 200)),
+                    stickerSections = persistentListOf(StickerSection(300, "200-entry native installed pack", items.toPersistentList(), loaded = true))),
+                    ChatFeatureActions(downloadFile = { _, id -> downloads += id }, sendSticker = { _, sticker -> sent += sticker.id }),
+                    true, {})
+            }
         }.use { scene ->
             scene.settledFrame()
             assertTrue(downloads.size in 1..32, "A composed page must not download the complete 200-entry native catalog.")
@@ -183,7 +189,52 @@ class StickerPickerPopupRenderTest {
             val cell = scene.description("发送贴纸 🙂", first = true)
             scene.moveTo(cell.center.x, cell.center.y)
             scene.settledFrame()
+            assertTrue(downloads.all { it in 1001..1200 }, "A hovered cell still uses its thumbnail when playback is disabled.")
+            scene.click(cell)
+            scene.settledFrame()
+            assertEquals(1, sent.size, "A hovered sticker stays sendable with playback disabled.")
+
+            playPreviews.value = true
+            scene.settledFrame()
             assertEquals(1, downloads.count { it in 2001..2200 }, "Only the hovered native video is requested.")
+        }
+    }
+
+    @Test fun disabledPlaybackShowsReadyOriginalArtworkWhileItsThumbnailDownloads() {
+        val thumbnail = Files.createTempFile("synthetic-ready-sticker-thumb-", ".png")
+        val animation = Files.createTempFile("synthetic-ready-sticker-", ".tgs")
+        try {
+            greenPng(thumbnail)
+            writeMovingStickerTestAnimation(animation)
+            val item = StickerItem(1, 300, "🙂", MessageMedia(
+                MediaFile(101, localPath = animation.toString(), downloaded = true),
+                thumbnail = MediaFile(102, canDownload = true), thumbnailFormat = MediaFormat.PHOTO,
+                format = MediaFormat.TGS))
+            val state = mutableStateOf(snapshot(listOf(item)))
+            val downloads = mutableSetOf<Int>()
+            val features = ChatFeatureActions(downloadFile = { _, id -> downloads += id })
+            focusedScene(392, 460) {
+                CompositionLocalProvider(LocalSettingsPreferences provides SettingsPreferences(playStickerPickerAnimations = false)) {
+                    StickerPickerPanel(state.value, features, true, {})
+                }
+            }.use { scene ->
+                scene.settledFrame()
+                val cell = scene.description("发送贴纸 🙂")
+                scene.moveTo(cell.center.x, cell.center.y)
+                scene.awaitPixels(cell, ::red)
+                val still = scene.settledFrame()
+                Thread.sleep(140)
+                assertEquals(0, changes(still, scene.settledFrame(3), cell))
+                assertEquals(setOf(102), downloads)
+
+                state.value = state.value.copy(mediaFiles = persistentMapOf(
+                    102 to MediaFile(102, localPath = thumbnail.toString(), downloaded = true)))
+                scene.awaitPixels(cell, ::green)
+                assertEquals(setOf(102), downloads)
+            }
+        } finally {
+            Files.deleteIfExists(thumbnail)
+            Files.deleteIfExists(animation)
         }
     }
 
@@ -336,7 +387,9 @@ class StickerPickerPopupRenderTest {
         return green > 120 && green > red + 35 && green > blue + 20
     }
     private fun red(pixel: Int) = (pixel ushr 16 and 255) > 170 && (pixel ushr 8 and 255) < 100 && (pixel and 255) < 100
-    private companion object {
-        const val MOVING_CIRCLE = """{"v":"5.5.2","fr":30,"ip":0,"op":30,"w":32,"h":32,"nm":"synthetic-sticker","ddd":0,"assets":[],"layers":[{"ddd":0,"ind":1,"ty":4,"nm":"circle","sr":1,"ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":1,"k":[{"t":0,"s":[7,16,0],"e":[25,16,0],"i":{"x":[0.67],"y":[1]},"o":{"x":[0.33],"y":[0]}},{"t":30,"s":[25,16,0]}]},"a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]}},"shapes":[{"ty":"el","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[10,10]},"d":1},{"ty":"fl","c":{"a":0,"k":[0.9,0.1,0.1,1]},"o":{"a":0,"k":100},"r":1}],"ip":0,"op":30,"st":0,"bm":0}]}"""
-    }
+}
+
+internal fun writeMovingStickerTestAnimation(path: Path) {
+    val movingCircle = """{"v":"5.5.2","fr":30,"ip":0,"op":30,"w":32,"h":32,"nm":"synthetic-sticker","ddd":0,"assets":[],"layers":[{"ddd":0,"ind":1,"ty":4,"nm":"circle","sr":1,"ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":1,"k":[{"t":0,"s":[7,16,0],"e":[25,16,0],"i":{"x":[0.67],"y":[1]},"o":{"x":[0.33],"y":[0]}},{"t":30,"s":[25,16,0]}]},"a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]}},"shapes":[{"ty":"el","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[10,10]},"d":1},{"ty":"fl","c":{"a":0,"k":[0.9,0.1,0.1,1]},"o":{"a":0,"k":100},"r":1}],"ip":0,"op":30,"st":0,"bm":0}]}"""
+    GZIPOutputStream(Files.newOutputStream(path)).use { it.write(movingCircle.toByteArray()) }
 }
