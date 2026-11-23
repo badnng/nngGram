@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
@@ -34,15 +35,17 @@ internal fun UnreadBadge(
     count: Int?,
     modifier: Modifier = Modifier,
     compact: Boolean = LocalDesktopChatLayout.current.compact,
+    containerColor: Color = WorkspaceUnreadBadgeContainer,
+    contentColor: Color = WorkspaceUnreadBadgeForeground,
 ) {
     val semantics = Modifier.clearAndSetSemantics {
         contentDescription = count?.let { "$it 条未读" } ?: "未读"
     }
     if (count == null) {
-        Box(modifier.size(8.dp).chatSquircleBackground(WorkspaceUnreadBadgeContainer, 4.dp).then(semantics))
+        Box(modifier.size(8.dp).chatSquircleBackground(containerColor, 4.dp).then(semantics))
     } else {
         val height = if (compact) 18.dp else 22.dp
-        Box(modifier.height(height).widthIn(min = height).chatSquircleBackground(WorkspaceUnreadBadgeContainer, height / 2)
+        Box(modifier.height(height).widthIn(min = height).chatSquircleBackground(containerColor, height / 2)
             .then(semantics).padding(horizontal = if (compact) 5.dp else 6.dp), contentAlignment = Alignment.Center) {
             // Animate actual labels, never invented intermediate unread counts. Keeping the capped
             // label as the target also makes native updates above 999 completely stationary.
@@ -64,7 +67,7 @@ internal fun UnreadBadge(
                         style = MiuixTheme.textStyles.main.copy(fontSize = 9.sp, lineHeight = 9.sp, fontFamily = FontFamily.Monospace,
                             lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
                             fontFeatureSettings = "tnum", textAlign = TextAlign.Center),
-                        fontWeight = FontWeight.Bold, color = WorkspaceUnreadBadgeForeground, maxLines = 1, softWrap = false)
+                        fontWeight = FontWeight.Bold, color = contentColor, maxLines = 1, softWrap = false)
                 }
             }
         }

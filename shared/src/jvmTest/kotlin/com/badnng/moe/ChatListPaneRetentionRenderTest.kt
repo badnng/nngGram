@@ -90,6 +90,10 @@ class ChatListPaneRetentionRenderTest {
                     assertEquals(resultPosition, scene.verticalPosition(), 0.001f)
                     assertEquals(resultRows, scene.visibleTitles())
                     scene.keyStroke(KeyEvent.VK_ESCAPE)
+                    scene.settledFrame()
+                    assertTrue(scene.editableQuery(""), "Escape clears the retained search keyword first.")
+                    assertTrue(scene.descriptions("搜索当前聊天列表").isEmpty(), "Clearing the query must keep search open.")
+                    scene.keyStroke(KeyEvent.VK_ESCAPE)
                 }
                 scene.settledFrame()
 
@@ -128,7 +132,7 @@ class ChatListPaneRetentionRenderTest {
     }
 
     @Test
-    fun changingSearchActualFolderOrAccountStillStartsTheCorrectListAtItsTop() {
+    fun folderSwitchesRestoreSeparatePositionsWhileSearchAndAccountChangesResetTheirOwnViewports() {
         val fixture = Fixture(1f, ColorSchemeMode.Light)
         fixture.scene().use { scene ->
             scene.settledFrame()
@@ -160,6 +164,16 @@ class ChatListPaneRetentionRenderTest {
             assertEquals(0f, scene.verticalPosition(), 0.001f)
             assertTrue(scene.tabSelected("Synthetic folder 1"))
             assertTrue(scene.visibleTitles().any { it.startsWith("Read") })
+            scene.scrollList(1f)
+            val folderPosition = scene.verticalPosition()
+            assertTrue(folderPosition >= 3f)
+
+            scene.click(scene.tab("全部"))
+            scene.settledFrame()
+            assertEquals(ordinaryPosition, scene.verticalPosition(), 0.001f)
+            scene.click(scene.tab("Synthetic folder 1"))
+            scene.settledFrame()
+            assertEquals(folderPosition, scene.verticalPosition(), 0.001f)
 
             scene.click(scene.tab("归档"))
             scene.settledFrame()
@@ -167,8 +181,7 @@ class ChatListPaneRetentionRenderTest {
             scene.click(scene.tab("聊天"))
             scene.settledFrame()
             assertEquals(ChatListRef(), fixture.snapshot.value.activeList)
-            assertEquals(0f, scene.verticalPosition(), 0.001f,
-                "A real folder change must not restore a discarded old folder offset.")
+            assertEquals(ordinaryPosition, scene.verticalPosition(), 0.001f)
             assertTrue(scene.tabSelected("全部"))
 
             scene.scrollList(1f)
@@ -188,6 +201,26 @@ class ChatListPaneRetentionRenderTest {
         }
     }
 
+    @Test
+    fun clickingTheActiveHorizontalFolderReturnsItsListToTheTop() {
+        for (topTabs in listOf(false, true)) {
+            val fixture = Fixture(1f, ColorSchemeMode.Light)
+            fixture.scene(topTabs).use { scene ->
+                scene.settledFrame()
+                scene.click(scene.tab("Synthetic folder 1"))
+                scene.settledFrame()
+                scene.scrollList(1f)
+                assertTrue(scene.verticalPosition() >= 3f)
+
+                scene.click(scene.tab("Synthetic folder 1"))
+                scene.settledFrame()
+
+                assertEquals(0f, scene.verticalPosition(), 0.001f)
+                assertEquals(listOf(ChatListRef(1)), fixture.listSelections)
+            }
+        }
+    }
+
     private class Fixture(val density: Float, val mode: ColorSchemeMode) {
         val mounted = mutableStateOf(true)
         val rows = (0 until 80).map { index ->
@@ -200,6 +233,7 @@ class ChatListPaneRetentionRenderTest {
             folders = (1..6).map { ChatFolderInfo(it, "Synthetic folder $it") }.toPersistentList()))
 
         val searches = CopyOnWriteArrayList<ChatSearchQuery>()
+        val listSelections = CopyOnWriteArrayList<ChatListRef>()
         private val features = ChatFeatureActions(
             search = { token, query, _ ->
                 if (token == snapshot.value.token) {
@@ -213,7 +247,10 @@ class ChatListPaneRetentionRenderTest {
                 if (token == snapshot.value.token) snapshot.value = snapshot.value.copy(search = ChatSearchState())
             },
             selectList = { token, list ->
-                if (token == snapshot.value.token) snapshot.value = snapshot.value.copy(activeList = list)
+                if (token == snapshot.value.token) {
+                    listSelections += list
+                    snapshot.value = snapshot.value.copy(activeList = list)
+                }
             },
         )
 

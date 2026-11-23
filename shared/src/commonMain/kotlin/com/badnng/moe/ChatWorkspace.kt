@@ -18,6 +18,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.animation.core.animateFloatAsState
@@ -286,6 +287,7 @@ internal fun ChatWorkspace(
         LaunchedEffect(infoOpen, snapshot.token, conversationInteractive) {
             if (infoOpen && conversationInteractive) features.loadChatDetails(snapshot.token)
         }
+        val searchFocusReturn = LocalComposerModalFocusReturn.current
         val shortcutFocus = remember { FocusRequester() }
         var workspaceHasFocus by remember { mutableStateOf(false) }
         val shortcutAvailable = backgroundInteractive && windowFocused &&
@@ -303,7 +305,13 @@ internal fun ChatWorkspace(
                         it.key == Key.Escape && it.type == KeyEventType.KeyUp) {
                         showConversation = false
                         true
-                    } else if (shortcutAvailable && isWorkspaceSearchShortcut(it)) {
+                    } else if (shortcutAvailable && conversationInput && snapshot.selected != null &&
+                        isConversationSearchShortcut(it)) {
+                        if (it.type == KeyEventType.KeyDown && !searchOpen) openSearch(snapshot.selected.id)
+                        true
+                    } else false
+                }.onKeyEvent {
+                    if (shortcutAvailable && isWorkspaceSearchShortcut(it)) {
                         if (it.type == KeyEventType.KeyDown && !searchOpen) openSearch(null)
                         true
                     } else false
@@ -343,12 +351,16 @@ internal fun ChatWorkspace(
                                         features.openSearchMessage(snapshot.token, message.chatId, message.id)
                                     } },
                                     onClose = {
+                                        val restoreComposer = wide && initialSearchQuery.chatId != null &&
+                                            initialSearchQuery.chatId == snapshot.token.chatId
+                                        val focusIntent = if (restoreComposer) searchFocusReturn?.begin(snapshot.token) else null
                                         searchOpen = false
                                         features.closeSearch(snapshot.token)
                                         if (!wide && searchReturnToConversation) snapshot.selected?.let {
                                             requestedConversationChatId = it.id
                                             showConversation = true
                                         }
+                                        searchFocusReturn?.accepted(focusIntent) { !searchOpen }
                                     }, modifier = Modifier.fillMaxSize(), initialQuery = initialSearchQuery,
                                     interactive = interactive && listInput,
                                     session = checkNotNull(session.searchPaneSession),
@@ -365,7 +377,11 @@ internal fun ChatWorkspace(
                                     features = features, onSearch = { openSearch(null) }, onLockNow = onLockNow,
                                     folderTabs = if (folderPreferences.placement == FolderTabPlacement.TOP) ({
                                         ChatFolderTopTabs(listSnapshot, selectList, folderPreferences,
-                                            state = chatListPaneState.topTabsState)
+                                            state = chatListPaneState.topTabsState,
+                                            onReselect = {
+                                                if (interactive && listInput) chatListPaneState.forList(listSnapshot.activeList)
+                                                    .listState.requestScrollToItem(0)
+                                            })
                                     }) else null,
                                     chrome = ChatListCardChrome(
                                         onStartChat = { openSearch(null) },
@@ -431,7 +447,7 @@ internal fun ChatWorkspace(
                                             }
                                         }
                                     },
-                                    adminsPopup = { adminsPopup(false) })
+                                    adminsPopup = { adminsPopup(false) }, connection = connection)
                             }
                         }
                     }

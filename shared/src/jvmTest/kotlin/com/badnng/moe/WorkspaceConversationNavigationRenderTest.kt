@@ -166,12 +166,42 @@ class WorkspaceConversationNavigationRenderTest {
             assertEquals(listOf("t"), scene.fields(), "Only the real focused search editor receives the key.")
             scene.keyStroke(KeyEvent.VK_ESCAPE)
             scene.settledFrame()
+            assertEquals(listOf(""), scene.fields(), "The first Escape clears the keyword with search still focused.")
+            assertNotNull(scene.description("搜索消息"))
+            scene.keyStroke(KeyEvent.VK_ESCAPE)
+            scene.settledFrame()
             assertTrue(scene.descriptions("搜索消息").isEmpty())
             assertTrue(scene.hasText(MESSAGE_A))
             assertEquals(listOf(DRAFT_A), scene.fields())
             assertEquals(token, fixture.snapshot.token)
             assertTrue(fixture.selections.isEmpty())
             assertTrue(fixture.sent.isEmpty())
+        }
+    }
+
+    @Test
+    fun platformFindShortcutUsesCurrentChatAndReturnsToItsDraft() {
+        val fixture = Fixture()
+        fixture.scene().use { scene ->
+            scene.settledFrame()
+            scene.click(scene.field())
+            scene.settledFrame(2)
+            scene.keyStroke(KeyEvent.VK_F, control = !desktopUsesCommandShortcuts, meta = desktopUsesCommandShortcuts)
+            scene.settledFrame()
+            assertEquals(ChatSearchQuery(chatId = CHAT_A.id), fixture.searches.first())
+            assertTrue(scene.hasText("输入关键词搜索此会话的消息"))
+            scene.keyStroke(KeyEvent.VK_X, 'x')
+            scene.settledFrame(2)
+            assertEquals(listOf("x"), scene.fields())
+            scene.keyStroke(KeyEvent.VK_ESCAPE)
+            scene.settledFrame()
+            assertEquals(listOf(""), scene.fields())
+            assertTrue(scene.hasText("输入关键词搜索此会话的消息"))
+            scene.keyStroke(KeyEvent.VK_ESCAPE)
+            scene.settledFrame()
+            assertTrue(scene.hasText(MESSAGE_A))
+            assertEquals(listOf(DRAFT_A), scene.fields())
+            assertTrue(fixture.selections.isEmpty())
         }
     }
 

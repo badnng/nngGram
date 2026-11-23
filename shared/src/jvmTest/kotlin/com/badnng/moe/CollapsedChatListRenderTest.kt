@@ -5,11 +5,16 @@ import kotlinx.collections.immutable.persistentListOf
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
@@ -18,6 +23,7 @@ import com.badnng.moe.chat.ChatItem
 import com.badnng.moe.chat.ChatListRef
 import com.badnng.moe.chat.ChatSnapshot
 import com.badnng.moe.chat.ChatToken
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -80,13 +86,17 @@ class CollapsedChatListRenderTest {
         val chat = ChatItem(10, "Synthetic chat", order = 1, unreadCount = 1_000)
         val snapshot = ChatSnapshot(enabled = true, token = ChatToken(1, 1, chat.id),
             items = persistentListOf(chat), selected = chat, listEnd = true)
-        val badgeFill = WorkspaceUnreadBadgeContainer.toArgb()
+        var primary = 0
+        var muted by mutableStateOf(false)
         var selectedChat: Long? = null
         ComposePixelScene(120, 400) {
             val controller = remember { ThemeController(ColorSchemeMode.Dark) }
             CompositionLocalProvider(LocalDesktopChatLayout provides DesktopChatLayout(compact = true)) {
                 MiuixTheme(controller = controller) {
-                    ChatListPane(snapshot, onSelect = { selectedChat = it }, onRetryLoad = {}, onSelectList = {},
+                    val primaryColor = MiuixTheme.colorScheme.primary.toArgb()
+                    SideEffect { primary = primaryColor }
+                    ChatListPane(snapshot.copy(items = persistentListOf(chat.copy(isMuted = muted))),
+                        onSelect = { selectedChat = it }, onRetryLoad = {}, onSelectList = {},
                         onManageFolders = {}, features = ChatFeatureActions(), collapsed = true,
                         modifier = Modifier.width(72.dp).fillMaxHeight(),
                         chrome = ChatListCardChrome(onStartChat = {}, onOpenSettings = {}))
@@ -105,8 +115,37 @@ class CollapsedChatListRenderTest {
                 badge.center.x.toInt() to (badge.bottom - 3).toInt(),
             )
             fillSamples.forEach { (x, y) ->
-                assertEquals(badgeFill, frame[x, y], "The selection surface must not clip the badge at ($x, $y).")
+                assertEquals(primary, frame[x, y], "The ordinary unread badge keeps its complete accent fill at ($x, $y).")
             }
+            muted = true
+            val mutedFrame = scene.settledFrame()
+            assertEquals(badge, scene.descriptionBounds("1000 条未读").single())
+            fillSamples.forEach { (x, y) ->
+                assertEquals(WorkspaceUnreadBadgeContainer.toArgb(), mutedFrame[x, y],
+                    "The muted badge retains its full count and neutral fill at ($x, $y).")
+            }
+            assertEquals(row, scene.semanticsBounds {
+                it.getOrNull(SemanticsProperties.StateDescription) == "已静音"
+            }.single())
+
+            var focused = false
+            scene.semanticsBounds { config ->
+                if (chat.title in config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()) {
+                    focused = config.getOrNull(SemanticsActions.RequestFocus)?.action?.invoke() == true
+                }
+                false
+            }
+            assertTrue(focused)
+            val focusedFrame = scene.settledFrame()
+            val left = row.left.toInt()
+            val centerY = row.center.y.toInt()
+            fun nearAccent(pixel: Int): Boolean = listOf(16, 8, 0).all { shift ->
+                abs((pixel shr shift and 255) - (primary shr shift and 255)) <= 28
+            }
+            assertTrue((left..left + 2).any { x ->
+                nearAccent(focusedFrame[x, centerY]) && !nearAccent(mutedFrame[x, centerY])
+            }, "Keyboard focus paints a visible accent outline on the collapsed row.")
+
             scene.click(badge)
             scene.settledFrame()
             assertEquals(chat.id, selectedChat, "The badge must not block selection of its chat row.")

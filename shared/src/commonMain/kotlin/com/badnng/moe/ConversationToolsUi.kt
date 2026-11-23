@@ -33,6 +33,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -91,11 +92,17 @@ internal fun ConversationSearchPane(
     var initialSynchronized by session.initialSynchronized
     var chooseAuthor by remember(token.generation) { mutableStateOf(false) }
     var chooseDate by remember(token.generation) { mutableStateOf(false) }
+    var searchOwnsEscape by remember { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }
     val resultsScroll = session.resultsScroll
     val categoryScroll = session.categoryScroll
     val conditionScroll = session.conditionScroll
     val colors = MiuixTheme.colorScheme
+    fun clearSearchText() {
+        text = TextFieldValue()
+        query = query.copy(text = "")
+        searchFocus.requestFocus()
+    }
     LaunchedEffect(state.query) {
         if (!initialSynchronized) {
             if (state.query != initialQuery) return@LaunchedEffect
@@ -130,14 +137,26 @@ internal fun ConversationSearchPane(
             resultsScroll.scrollToItem(0)
         }
     }
-    LaunchedEffect(interactive) { if (!interactive) { chooseAuthor = false; chooseDate = false } }
+    LaunchedEffect(interactive) {
+        if (!interactive) {
+            chooseAuthor = false
+            chooseDate = false
+            searchOwnsEscape = false
+        }
+    }
     val scope = query.chatId?.let { id -> snapshot.knownChats.firstOrNull { it.id == id } ?: snapshot.selected?.takeIf { it.id == id } }
     Column(modifier.background(colors.surfaceContainer).onPreviewKeyEvent {
-        if (it.key == Key.Escape && !chooseAuthor && !chooseDate) {
-            // The workspace also handles Escape release for pending chat selections.
-            if (it.type == KeyEventType.KeyUp) onClose()
-            true
-        } else false
+        if (!interactive || it.key != Key.Escape || chooseAuthor || chooseDate) return@onPreviewKeyEvent false
+        when (it.type) {
+            KeyEventType.KeyDown -> (text.composition == null).also { searchOwnsEscape = it }
+            KeyEventType.KeyUp -> {
+                if (!searchOwnsEscape) return@onPreviewKeyEvent false
+                searchOwnsEscape = false
+                if (query.text.isNotEmpty()) clearSearchText() else onClose()
+                true
+            }
+            else -> false
+        }
     }) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val available = constraints.maxDpSize(LocalDensity.current)
@@ -156,11 +175,7 @@ internal fun ConversationSearchPane(
                         insideMargin = DpSize(12.dp, 9.dp), cornerRadius = 21.dp,
                         colors = TextFieldDefaults.textFieldColors(backgroundColor = colors.onSurface.copy(alpha = 0.06f)),
                         trailingIcon = if (text.text.isNotEmpty()) ({
-                            SearchFieldClearButton("清除关键词") {
-                                text = TextFieldValue()
-                                query = query.copy(text = "")
-                                searchFocus.requestFocus()
-                            }
+                            SearchFieldClearButton("清除关键词", ::clearSearchText)
                         }) else null)
                     if (!stackedFilters) {
                         ToolsIcon(MiuixIcons.Regular.Contacts, "按发送者筛选", { chooseAuthor = true })
@@ -254,7 +269,9 @@ internal fun ConversationSearchPane(
                 LazyColumn(Modifier.fillMaxSize(), state = resultsScroll, contentPadding = PaddingValues(vertical = 12.dp)) {
                     if (emptyScope) item { ToolsHint("输入关键词搜索此会话的消息") }
                     if (current && !emptyScope) {
+                        if (state.chats.isNotEmpty()) item(key = "search-chats-heading") { SearchResultHeading("聊天") }
                         items(state.chats, key = { "chat:${it.id}" }) { chat -> SearchChatRow(chat, snapshot, features) { onSelectChat(chat.id) } }
+                        if (state.messages.isNotEmpty()) item(key = "search-messages-heading") { SearchResultHeading("消息") }
                         items(state.messages, key = { "message:${it.chatId}:${it.id}" }) { message ->
                             SearchMessageRow(message, snapshot, features) { onJump(message) }
                         }
@@ -283,6 +300,12 @@ internal fun ConversationSearchPane(
     if (chooseDate && interactive) SearchDateDialog(query,
         onPick = { from, to -> query = query.copy(minDate = from, maxDate = to); chooseDate = false },
         onDismiss = { chooseDate = false })
+}
+
+@Composable
+private fun SearchResultHeading(title: String) {
+    Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp).semantics { heading() })
 }
 
 /** A real workspace column. Its width and visibility are owned by the responsive parent. */

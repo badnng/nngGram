@@ -168,6 +168,7 @@ internal fun ChatFolderTopTabs(
     snapshot: ChatSnapshot, onSelect: (ChatListRef) -> Unit,
     preferences: ChatFolderPreferences = ChatFolderPreferences(), modifier: Modifier = Modifier,
     state: ChatFolderTopTabsState = remember { ChatFolderTopTabsState() },
+    onReselect: () -> Unit = {},
 ) {
     val entries = folderNavigationEntries(snapshot)
     val colors = MiuixTheme.colorScheme
@@ -197,7 +198,9 @@ internal fun ChatFolderTopTabs(
             itemsIndexed(entries, key = { _, entry -> entry.list.folderId }) { _, entry ->
                 val selected = entry.list == snapshot.activeList
                 Row(Modifier.height(36.dp).widthIn(min = 44.dp, max = 180.dp)
-                    .chatListHeaderControlSurface(16.dp).clickable(role = Role.Tab) { onSelect(entry.list) }
+                    .chatListHeaderControlSurface(16.dp).clickable(role = Role.Tab) {
+                        if (selected) onReselect() else onSelect(entry.list)
+                    }
                     .pointerHoverIcon(PointerIcon.Hand)
                     .semantics { this.selected = selected; contentDescription = entry.name }
                     .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,

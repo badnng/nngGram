@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +60,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.*
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
@@ -108,6 +110,10 @@ internal fun ChatListPane(
     val headerInset = with(density) { headerHeight.toDp() }
     val headerFeather = 24.dp
     val bodyContent = ChatListBodyContent(snapshot, paneState, filteredChats, filter.active)
+    fun activateInlineFolder(list: ChatListRef) {
+        if (!pageInteractive) return
+        if (list == snapshot.activeList) listState.requestScrollToItem(0) else onSelectList(list)
+    }
     val headerContent: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth()) {
             if (collapsed) {
@@ -139,14 +145,14 @@ internal fun ChatListPane(
                         revealSelectedOnMount = revealSelectedTabOnMount,
                         revealSelectedOnChange = false,
                         unreadCount = if (slim) deviceFolderUnread(snapshot, ChatListRef())?.takeIf { it > 0 } else null) {
-                        if (snapshot.activeList.folderId != 0) onSelectList(ChatListRef())
+                        activateInlineFolder(ChatListRef())
                     }
                     (if (slim) snapshot.folders else snapshot.folders.take(2)).forEach { folder ->
                         ChatListTab(folder.name, snapshot.activeList.folderId == folder.id,
                             revealSelectedOnMount = revealSelectedTabOnMount,
                             revealSelectedOnChange = false,
                             unreadCount = if (slim) deviceFolderUnread(snapshot, ChatListRef(folder.id))?.takeIf { it > 0 } else null) {
-                            if (snapshot.activeList.folderId != folder.id) onSelectList(ChatListRef(folder.id))
+                            activateInlineFolder(ChatListRef(folder.id))
                         }
                     }
                 }
@@ -424,16 +430,26 @@ private fun ChatListRow(
 ) {
     val colors = MiuixTheme.colorScheme
     if (collapsed) {
+        val interactions = remember { MutableInteractionSource() }
+        val focused by interactions.collectIsFocusedAsState()
         Box(Modifier.fillMaxWidth().height(64.dp)) {
             Box(Modifier.matchParentSize()
                 .chatSquircleSurface(if (isSelected) colors.tertiaryContainer else Color.Transparent, 16.dp)
-                .clickable(onClick = onClick).semantics { selected = isSelected; contentDescription = chat.title },
+                .then(if (visible && focused) Modifier.squircleBorder(1.5.dp, colors.primary, 16.dp) else Modifier)
+                .chatHandCursor(visible)
+                .clickable(interactionSource = interactions, indication = LocalIndication.current,
+                    enabled = visible, onClick = onClick)
+                .semantics {
+                    selected = isSelected
+                    contentDescription = chat.title
+                    if (chat.isMuted) stateDescription = "已静音"
+                },
                 contentAlignment = Alignment.Center) {
                 ChatIdentityAvatar(chat, snapshot, features, size = 44.dp, visible = visible)
             }
             if (chat.unreadCount > 0 || chat.markedUnread) {
                 // The badge is a sibling of the clipped selection surface and stays inside the row.
-                UnreadBadge(chat.unreadCount.takeIf { it > 0 }, compact = true,
+                ChatRowUnreadBadge(chat,
                     modifier = Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 5.dp))
             }
         }
@@ -468,6 +484,7 @@ private fun ChatListCardRow(
     }
     Box(Modifier.fillMaxWidth().height(if (tags.isEmpty()) 68.dp else 85.dp)
         .chatSquircleSurface(fill, 14.dp)
+        .then(if (visible && focused) Modifier.squircleBorder(1.5.dp, colors.primary, 14.dp) else Modifier)
         .chatHandCursor(visible)
         .clickable(interactionSource = interactions, indication = LocalIndication.current,
             enabled = visible, onClick = onClick)
@@ -501,7 +518,7 @@ private fun ChatListCardRow(
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             val badge = Modifier.align(Alignment.Bottom)
             if (chat.unreadCount > 0 || chat.markedUnread) {
-                UnreadBadge(chat.unreadCount.takeIf { it > 0 }, modifier = badge, compact = true)
+                ChatRowUnreadBadge(chat, modifier = badge)
             } else if (snapshot.activeList in chat.pinnedLists) {
                 Icon(MiuixIcons.Regular.Pin, "已置顶", badge.size(15.dp), tint = colors.onSurfaceVariantActions)
             }
@@ -509,6 +526,14 @@ private fun ChatListCardRow(
         if (tags.isNotEmpty()) ChatFolderTagStrip(tags,
             Modifier.fillMaxWidth().padding(start = 64.dp, end = 6.dp).offset(y = 64.dp), selected = isSelected)
     }
+}
+
+@Composable
+private fun ChatRowUnreadBadge(chat: ChatItem, modifier: Modifier) {
+    val colors = MiuixTheme.colorScheme
+    UnreadBadge(chat.unreadCount.takeIf { it > 0 }, modifier, compact = true,
+        containerColor = if (chat.isMuted) WorkspaceUnreadBadgeContainer else colors.primary,
+        contentColor = if (chat.isMuted) WorkspaceUnreadBadgeForeground else colors.onPrimary)
 }
 
 @Composable

@@ -1,7 +1,8 @@
 package com.badnng.moe
 
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -19,6 +20,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.badnng.moe.chat.*
+import com.badnng.moe.status.ConnectionPhase
+import com.badnng.moe.status.presentation
 import top.yukonga.miuix.kmp.basic.FloatingToolbar
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -61,7 +64,15 @@ internal fun ConversationHeader(
     onMenuDismissFinished: () -> Unit = {},
     modifier: Modifier = Modifier,
     adminsPopup: @Composable () -> Unit = {},
+    connection: ConnectionPhase = ConnectionPhase.UNKNOWN,
 ) {
+    val savedMessages = chat.privateUserId != null && chat.privateUserId == snapshot.account?.userId
+    val group = chat.privateUserId == null && !chat.isChannel
+    val informationLabel = when {
+        group -> "查看群组信息"
+        chat.isChannel -> "查看频道信息"
+        else -> "查看会话信息"
+    }
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         val available = constraints.maxDpSize(LocalDensity.current)
         val height = 64.dp
@@ -82,23 +93,32 @@ internal fun ConversationHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 onBack?.let { HeaderAction(MiuixIcons.Regular.Back, "返回聊天列表", it) }
-                ChatIdentityAvatar(chat, snapshot, features, size = if (narrow) 32.dp else 36.dp, visible = active)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(chat.title.ifBlank { "未命名聊天" }, fontSize = 18.sp, lineHeight = 22.sp,
-                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    ConversationHeaderStatus(chat, snapshot)
+                Row(Modifier.weight(1f).heightIn(min = 44.dp).chatSquircleSurface(Color.Transparent, 15.dp)
+                    .chatHandCursor().clickable(role = Role.Button, onClickLabel = informationLabel, onClick = onMedia),
+                    horizontalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    ChatIdentityAvatar(chat, snapshot, features, size = if (narrow) 32.dp else 36.dp, visible = active)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(if (savedMessages) "我的收藏" else chat.title.ifBlank { "未命名聊天" },
+                            fontSize = 18.sp, lineHeight = 22.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!savedMessages) ConversationHeaderStatus(chat, snapshot, connection)
+                    }
                 }
-                HeaderAction(MiuixIcons.Regular.Search, "在此群搜索内容", onSearch)
-                if (chat.privateUserId == null) Box {
+                HeaderAction(MiuixIcons.Regular.Search,
+                    if (group) "在此群搜索内容" else "在此会话搜索消息", onSearch)
+                if (group) Box {
                     HeaderAction(MiuixIcons.Regular.Contacts, "管理员", onDetails)
                     adminsPopup()
                 }
-                if (showInfoButton) HeaderAction(MiuixIcons.Regular.Sidebar, "展开群信息", onMedia)
+                if (showInfoButton) HeaderAction(MiuixIcons.Regular.Sidebar,
+                    if (group) "展开群信息" else "展开会话信息", onMedia)
                 Box {
-                    HeaderAction(MiuixIcons.Regular.More, "群操作", { onMenuOpen(!menuOpen) }, holdDown = menuOpen)
+                    HeaderAction(MiuixIcons.Regular.More, if (group) "群操作" else "会话操作",
+                        { onMenuOpen(!menuOpen) }, holdDown = menuOpen)
                     ChatShortcutPopup(show = menuOpen, onDismissRequest = { onMenuOpen(false) },
                         onDismissFinished = onMenuDismissFinished) {
-                        ConversationOperationRow("查看群组信息", MiuixIcons.ContactsCircle) { onMenuOpen(false); onMedia() }
+                        ConversationOperationRow(informationLabel, MiuixIcons.ContactsCircle) { onMenuOpen(false); onMedia() }
                         if (snapshot.pinned.totalCount > 0 || snapshot.pinned.error != null) {
                             ConversationOperationRow("查看置顶消息", MiuixIcons.Regular.Pin) { onMenuOpen(false); onPinned() }
                             ConversationOperationRow(if (pinnedHidden) "显示置顶消息" else "隐藏置顶消息",
@@ -138,8 +158,8 @@ private fun HeaderAction(icon: ImageVector, label: String, onClick: () -> Unit, 
 }
 
 @Composable
-private fun ConversationHeaderStatus(chat: ChatItem, snapshot: ChatSnapshot) {
-    val activity = snapshot.headerStatus.activity
+private fun ConversationHeaderStatus(chat: ChatItem, snapshot: ChatSnapshot, connection: ConnectionPhase) {
+    val activity = snapshot.headerStatus.activity.takeIf { connection.conversationNotice() == null }
     val colors = MiuixTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (activity != null) {
@@ -151,13 +171,18 @@ private fun ConversationHeaderStatus(chat: ChatItem, snapshot: ChatSnapshot) {
             }
             Icon(icon, null, Modifier.size(13.dp), tint = colors.primary)
         }
-        Text(conversationHeaderSummary(chat, snapshot), fontSize = 12.sp, lineHeight = 16.sp,
+        Text(conversationHeaderSummary(chat, snapshot, connection), fontSize = 12.sp, lineHeight = 16.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (activity == null) colors.onSurfaceVariantSummary else colors.primary)
     }
 }
 
-internal fun conversationHeaderSummary(chat: ChatItem, snapshot: ChatSnapshot): String {
+internal fun conversationHeaderSummary(
+    chat: ChatItem,
+    snapshot: ChatSnapshot,
+    connection: ConnectionPhase = ConnectionPhase.UNKNOWN,
+): String {
+    connection.conversationNotice()?.let { return it }
     val status = snapshot.headerStatus
     status.activity?.let { activity ->
         val sender = if (activity.senderIsChat) snapshot.knownChats.firstOrNull { it.id == activity.senderId }?.title
@@ -172,6 +197,8 @@ internal fun conversationHeaderSummary(chat: ChatItem, snapshot: ChatSnapshot): 
         return listOfNotNull(sender?.takeIf { it.isNotBlank() }, action).joinToString(" ")
     }
     return when {
+        chat.isChannel -> status.memberCount?.let { "${it.groupedCount()} 位订阅者" } ?: "频道"
+        status.isBot -> status.botActiveUserCount?.let { "${it.groupedCount()} 位月活跃用户" } ?: "机器人"
         status.memberCount != null -> "${status.memberCount} 位成员" + (status.onlineCount?.let { "，$it 位在线" } ?: "")
         status.onlineCount != null -> "${status.onlineCount} 位在线"
         !chat.canSend -> "文字只读"
@@ -179,3 +206,10 @@ internal fun conversationHeaderSummary(chat: ChatItem, snapshot: ChatSnapshot): 
         else -> "聊天"
     }
 }
+
+private fun ConnectionPhase.conversationNotice(): String? = when (this) {
+    ConnectionPhase.UNKNOWN, ConnectionPhase.READY -> null
+    else -> presentation().label
+}
+
+private fun Int.groupedCount(): String = toString().reversed().chunked(3).joinToString(",").reversed()

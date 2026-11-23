@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.badnng.moe.chat.*
 import com.badnng.moe.media.*
+import com.badnng.moe.status.ConnectionPhase
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -88,6 +89,7 @@ internal fun ConversationPane(
     onOpenReply: ((ChatMessage, ConversationReadPosition?) -> Unit)? = null,
     onReplyReturn: (() -> Unit)? = null,
     onTranslationSettings: () -> Unit = {},
+    connection: ConnectionPhase = ConnectionPhase.UNKNOWN,
 ) {
     // Navigation ownership is independent of activity: a popup pauses the timeline
     // while remaining interactive, whereas a departing page must close every popup.
@@ -963,7 +965,7 @@ internal fun ConversationPane(
                         showInfoButton = showInfoButton, onPinned = { if (currentPageInteractive) pinnedListOpen = true },
                         onTogglePinned = { if (currentPageInteractive) pinnedHidden = !pinnedHidden }, pinnedHidden = pinnedHidden,
                         onMenuDismissFinished = { if (!conversationMenuOpen) conversationMenuMounted = false },
-                        adminsPopup = adminsPopup)
+                        adminsPopup = adminsPopup, connection = connection)
                     if (translationSupported) ConversationTranslationBar(translating, pageInteractive, translationSettings, translations,
                         unavailable = translating && translationMessages().any { translations.result(it) == ChatTranslationResult.Unsupported },
                         onToggle = {

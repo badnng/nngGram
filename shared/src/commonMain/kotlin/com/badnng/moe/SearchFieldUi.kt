@@ -44,10 +44,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal expect val desktopUsesCommandShortcuts: Boolean
 
-internal fun isWorkspaceSearchShortcut(event: KeyEvent): Boolean =
-    event.key == Key.K && !event.isAltPressed && !event.isShiftPressed &&
-        if (desktopUsesCommandShortcuts) event.isMetaPressed && !event.isCtrlPressed
-        else event.isCtrlPressed && !event.isMetaPressed
+internal fun isWorkspaceSearchShortcut(event: KeyEvent): Boolean = event.key == Key.K && event.hasSearchShortcutModifiers()
+
+internal fun isConversationSearchShortcut(event: KeyEvent): Boolean = event.key == Key.F && event.hasSearchShortcutModifiers()
+
+private fun KeyEvent.hasSearchShortcutModifiers(): Boolean = !isAltPressed && !isShiftPressed &&
+    if (desktopUsesCommandShortcuts) isMetaPressed && !isCtrlPressed else isCtrlPressed && !isMetaPressed
 
 /** The actual editor and native results belong to the search page mounted by this control. */
 @Composable

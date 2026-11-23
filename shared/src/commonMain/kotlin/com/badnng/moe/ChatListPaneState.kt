@@ -23,9 +23,12 @@ internal class ChatListPaneState(initialList: ChatListRef) {
     internal fun selectList(list: ChatListRef) {
         if (activeList == list) return
         activeList = list
-        // A genuine folder switch starts that list at its top. Keep separate entries
-        // while AnimatedContent is still drawing the outgoing folder.
-        lists[list] = ChatListPaneListState()
+        val previous = lists[list]
+        // An archive opening and a previously filtered list start with a fresh viewport.
+        // Ordinary folder switches keep the list's position for the workspace session.
+        if (list.folderId == -1 || (previous != null && previous.filter != ChatListFilterSelection())) {
+            lists.remove(list)
+        }
     }
 
     internal fun forList(list: ChatListRef): ChatListPaneListState =
