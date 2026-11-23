@@ -789,6 +789,7 @@ private fun NucleusApplicationScope.DesktopWindow(
                 onCloseRequest = onClose, title = title, state = state,
                 minimumSize = DpSize(geometry.minimumWidth.dp, geometry.minimumHeight.dp),
                 nativePopupLayers = windowsHost,
+                onPreviewKeyEvent = { event -> windowsHost && handleWindowsMinimizeShortcut(event, state) },
             ) {
                 val activity = remember(nucleusWindow) {
                     WindowActivityGate(nucleusWindow.focusFlow, nucleusWindow.minimizedFlow)

@@ -70,15 +70,16 @@ internal fun SettingsHelpPage(
             failure?.let { error -> add(SettingsListRow("error", false) { SettingsNote(settingsErrorText(error), error = true) }) }
         })
         if (failed) item("help:browser-error") { SettingsNote("未能打开浏览器，请重试。", error = true) }
-        group("shortcuts", "键盘快捷键", listOf(
-            settingsListRow("send", "发送消息", if (preferences.sendKey == SettingsSendKey.ENTER) "Enter" else "Ctrl+Enter"),
-            settingsListRow("newline", "换行", if (preferences.sendKey == SettingsSendKey.ENTER) "Shift+Enter" else "Enter 或 Shift+Enter"),
-            settingsListRow("send-other", "发送消息（两种模式均可）", "Ctrl+Shift+Enter"),
-            settingsListRow("attachment", "选择附件", "Ctrl+O", "在聊天输入框内使用。"),
-            settingsListRow("edit", "编辑上一条可编辑消息", "↑", "聊天输入框为空时使用。"),
-            settingsListRow("cancel", "取消当前回复或编辑", "Esc", "在聊天输入框内使用。"),
-            settingsListRow("back", "返回设置分类或聊天", "Esc", "设置页内使用。"),
-        ))
+        group("shortcuts", "键盘快捷键", buildList {
+            add(settingsListRow("send", "发送消息", if (preferences.sendKey == SettingsSendKey.ENTER) "Enter" else "Ctrl+Enter"))
+            add(settingsListRow("newline", "换行", if (preferences.sendKey == SettingsSendKey.ENTER) "Shift+Enter" else "Enter 或 Shift+Enter"))
+            add(settingsListRow("send-other", "发送消息（两种模式均可）", "Ctrl+Shift+Enter"))
+            add(settingsListRow("attachment", "选择附件", "Ctrl+O", "在聊天输入框内使用。"))
+            add(settingsListRow("edit", "编辑上一条可编辑消息", "↑", "聊天输入框为空时使用。"))
+            add(settingsListRow("cancel", "取消当前回复或编辑", "Esc", "在聊天输入框内使用。"))
+            add(settingsListRow("back", "返回设置分类或聊天", "Esc", "设置页内使用。"))
+            if (desktopSupportsMinimizeShortcut) add(settingsListRow("minimize", "最小化窗口", "Ctrl+M"))
+        })
     }
 
     val sourceToken = confirmationToken
