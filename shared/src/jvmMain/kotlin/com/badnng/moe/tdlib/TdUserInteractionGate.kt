@@ -219,7 +219,7 @@ class TdUserInteractionGate {
         val cleanup = request is TdApi.CloseChat || request is TdApi.CancelDownloadFile
         // These are already-submitted message mutations. Their real result must reconcile
         // the original request even if the local gate closes before the result arrives.
-        val messageTerminal = ordinary && (request is TdApi.SendMessage || request is TdApi.ResendMessages ||
+        val messageTerminal = ordinary && (request is TdApi.SendMessage || request is TdApi.SendMessageAlbum || request is TdApi.ResendMessages ||
             request is TdApi.EditMessageText || request is TdApi.EditMessageCaption ||
             request is TdApi.ForwardMessages || request is TdApi.DeleteMessages)
         // Their owners need the actual response to release an open chat or cancel an owned download.

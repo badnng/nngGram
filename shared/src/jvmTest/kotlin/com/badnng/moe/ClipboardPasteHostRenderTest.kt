@@ -80,6 +80,77 @@ class ClipboardPasteHostRenderTest {
         }
     }
 
+    @Test fun explicitAlbumGroupingSendsReorderedMediaWithOneRichCaptionAndSettlesTheDraftOnce() {
+        val items = listOf(
+            PreparedClipboardItem(LocalAttachment(AttachmentKind.FILE, "synthetic/photo.png", "photo.png", 20), true),
+            PreparedClipboardItem(LocalAttachment(AttachmentKind.VIDEO, "synthetic/clip.mp4", "clip.mp4", 30,
+                durationSeconds = 1, width = 64, height = 48), false),
+        )
+        val requests = mutableListOf<(ChatResult<AlbumSubmission>) -> Unit>()
+        val draft = RichMessageText("一份说明", listOf(MessageEntity(0, 4, MessageEntityKind.BOLD)))
+        val consumed = mutableListOf<ComposerDraftTransfer>()
+        hostScene(PreparedClipboardBatch(items), ChatFeatureActions(
+            submitClipboardPhoto = { _, _, _, _, _ -> fail("Grouping must use the album action") },
+            submitClipboardFile = { _, _, _, _ -> fail("Grouping must not send a separate document") },
+            submitClipboardAlbum = { target, attachments, caption, above, complete ->
+                assertEquals(token, target)
+                assertEquals(listOf("clip.mp4", "photo.png"), attachments.map { it.attachment.fileName })
+                assertEquals(listOf(false, true), attachments.map { it.asPhoto })
+                assertEquals(draft, caption)
+                assertTrue(above)
+                requests += complete
+            }), composerDraft = { draft.editorValue() }, onDraftAccepted = { consumed += it }).use { scene ->
+            scene.settledFrame()
+            scene.click(scene.button("粘贴测试"))
+            scene.settledFrame()
+            assertTrue(requests.isEmpty())
+            val move = scene.semanticsBounds { "上移 clip.mp4" in it.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }.single()
+            scene.click(move)
+            scene.settledFrame()
+            scene.click(scene.switch("合并项目"))
+            scene.settledFrame()
+            scene.click(scene.switch("说明显示在媒体上方"))
+            scene.settledFrame()
+            scene.click(scene.button("发送"))
+            scene.settledFrame()
+            assertEquals(1, requests.size)
+            assertTrue(consumed.isEmpty())
+            requests.single()(ChatResult(error = ChatError.REQUEST_FAILED))
+            scene.settledFrame()
+            assertTrue(consumed.isEmpty())
+            scene.click(scene.button("重试未发送部分"))
+            scene.settledFrame()
+            assertEquals(2, requests.size)
+            repeat(2) { requests.last()(ChatResult(AlbumSubmission.ACCEPTED)) }
+            scene.settledFrame()
+            assertEquals(1, consumed.size)
+        }
+    }
+
+    @Test fun anUnconfirmedAlbumCannotBeResubmittedFromTheOpenDialog() {
+        val items = listOf("one.png", "two.png").map { name ->
+            PreparedClipboardItem(LocalAttachment(AttachmentKind.FILE, "synthetic/$name", name, 20), true)
+        }
+        var requests = 0
+        hostScene(PreparedClipboardBatch(items), ChatFeatureActions(submitClipboardAlbum = { _, _, _, _, completed ->
+            requests++
+            completed(ChatResult(AlbumSubmission.UNCONFIRMED))
+        }), onDraftAccepted = { fail("An unconfirmed album cannot consume the draft") }).use { scene ->
+            scene.settledFrame()
+            scene.click(scene.button("粘贴测试"))
+            scene.settledFrame()
+            scene.click(scene.switch("合并项目"))
+            scene.settledFrame()
+            scene.click(scene.button("发送"))
+            scene.settledFrame()
+            val labels = scene.semanticsBounds { node -> node.getOrNull(SemanticsProperties.Text).orEmpty().any {
+                it.text == "发送" || it.text == "重试未发送部分"
+            } }
+            assertTrue(labels.isEmpty())
+            assertEquals(1, requests)
+        }
+    }
+
     @Test fun fileBatchesAdvanceOnlyFromTheirOwnCallbacksAndRetryOnlyTheUnacceptedItem() {
         val items = listOf("one.txt", "two.txt").map { name ->
             PreparedClipboardItem(LocalAttachment(AttachmentKind.FILE, "synthetic/$name", name, 20), false)
@@ -308,6 +379,10 @@ class ClipboardPasteHostRenderTest {
         it.getOrNull(SemanticsProperties.Role) == Role.Button &&
             it.getOrNull(SemanticsProperties.Text).orEmpty().any { label -> label.text == text }
     }.firstOrNull(), "Missing synthetic button $text")
+    private fun ComposePixelScene.switch(text: String) = assertNotNull(semanticsBounds {
+        it.getOrNull(SemanticsProperties.Role) == Role.Switch &&
+            it.getOrNull(SemanticsProperties.Text).orEmpty().any { label -> label.text == text }
+    }.firstOrNull(), "Missing synthetic switch $text")
     private fun ComposePixelScene.click(bounds: Rect) {
         moveTo(bounds.center.x, bounds.center.y)
         pressAt(bounds.center.x, bounds.center.y)

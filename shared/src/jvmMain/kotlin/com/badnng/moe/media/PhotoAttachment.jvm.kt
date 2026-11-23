@@ -29,19 +29,27 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 internal object PhotoAttachmentValidation {
-    fun validate(path: String): Boolean = try {
+    private const val MAX_BYTES = 10_000_000
+
+    fun validate(path: String): Boolean = dimensions(path) != null
+
+    fun dimensions(path: String): Pair<Int, Int>? = try {
         val file = Path.of(path)
-        if (!Files.isRegularFile(file) || Files.size(file) !in 1..10_000_000L) false
-        else Data.makeFromBytes(Files.readAllBytes(file)).use { data ->
-            Codec.makeFromData(data).use { codec ->
-                val width = codec.width.toLong()
-                val height = codec.height.toLong()
-                codec.encodedImageFormat in setOf(EncodedImageFormat.JPEG, EncodedImageFormat.PNG, EncodedImageFormat.WEBP) &&
-                    codec.frameCount <= 1 && width > 0 && height > 0 && width + height <= 10_000 &&
-                    maxOf(width, height) <= minOf(width, height) * 20 && width * height <= 24_000_000
-            }
+        if (!Files.isRegularFile(file) || Files.size(file) !in 1..MAX_BYTES.toLong()) null
+        else Files.newInputStream(file).use { it.readNBytes(MAX_BYTES + 1) }
+            .takeIf { it.size in 1..MAX_BYTES }?.let(::imageDimensions)
+    } catch (_: Exception) { null }
+
+    private fun imageDimensions(bytes: ByteArray): Pair<Int, Int>? = Data.makeFromBytes(bytes).use { data ->
+        Codec.makeFromData(data).use { codec ->
+            val width = codec.width.toLong()
+            val height = codec.height.toLong()
+            val valid = codec.encodedImageFormat in setOf(EncodedImageFormat.JPEG, EncodedImageFormat.PNG, EncodedImageFormat.WEBP) &&
+                codec.frameCount <= 1 && width > 0 && height > 0 && width + height <= 10_000 &&
+                maxOf(width, height) <= minOf(width, height) * 20 && width * height <= 24_000_000
+            if (valid) codec.width to codec.height else null
         }
-    } catch (_: Exception) { false }
+    }
 }
 
 @Composable

@@ -105,6 +105,7 @@ internal class ChatController(
     private val textBatches = linkedMapOf<Long, TextSendBatch>()
     private val ownedAttachmentSends = mutableMapOf<MessageKey, PendingAttachmentLease>()
     private val ownedAttachmentRetryTargets = mutableMapOf<MessageKey, List<ChatMessage>>()
+    private val unconfirmedOwnedAttachmentRetries = mutableSetOf<MessageKey>()
     private var readRequest: Long? = null
     private var replyRevision = 0L
     private val replyOwners = mutableMapOf<Long, Long>()
@@ -557,18 +558,23 @@ internal class ChatController(
                     else savedComposerContexts[event.chatId] = saved.copy(reply = reply, quote = saved.quote.takeIf { reply != null },
                         edit = edit, editOwner = saved.editOwner.takeIf { edit != null } ?: 0)
                 }
-                if (event.permanent) event.messageIds.forEach { ownedAttachmentSends.remove(MessageKey(event.chatId, it))?.release() }
                 event.messageIds.forEach { id ->
                     val key = MessageKey(event.chatId, id)
                     confirmedDraftMessages.remove(key)
                     rememberedHistoryAnchors.remove(key)
                     if (lastHistoryAnchors[event.chatId] == id) lastHistoryAnchors.remove(event.chatId)
-                    replyNavigation.removeAll { it.origin == MessageKey(event.chatId, id) }
-                    reactionUpdates.remove(MessageKey(event.chatId, id))
-                    inlineKeyboardUpdates.remove(MessageKey(event.chatId, id))
-                    contentVersions[MessageKey(event.chatId, id)] = ++sequence
-                    if (event.permanent) permanentlyDeleted += MessageKey(event.chatId, id)
-                    else inaccessibleSince[MessageKey(event.chatId, id)] = ++sequence
+                    replyNavigation.removeAll { it.origin == key }
+                    reactionUpdates.remove(key)
+                    inlineKeyboardUpdates.remove(key)
+                    contentVersions[key] = ++sequence
+                    if (event.permanent) {
+                        permanentlyDeleted += key
+                        // ResendMessages retires its failed old ID before reporting the replacement.
+                        if (key !in retryRequests) {
+                            val lease = ownedAttachmentSends.remove(key)
+                            if (key !in unconfirmedOwnedAttachmentRetries) lease?.release()
+                        }
+                    } else inaccessibleSince[key] = ++sequence
                     if (snapshot.token.chatId == event.chatId) {
                         messages[id]?.media?.takeIf { it.voice != null }?.let { releaseVoiceParts(event.chatId, id, it.file.id) }
                         openedVoiceMessages.remove(id)
@@ -2231,6 +2237,84 @@ internal class ChatController(
         send(token, null, owned, completed) { reply, callback -> session.sendAttachmentReply(chatId, attachment, caption, reply, callback) }
     }
 
+    fun submitClipboardAlbum(token: ChatToken, attachments: List<AlbumAttachment>, content: RichMessageText,
+        captionAbove: Boolean, owned: List<PendingAttachmentLease?>, completed: (ChatResult<AlbumSubmission>) -> Unit) {
+        fun reject(error: ChatError) {
+            owned.forEach { it?.release() }
+            completed(ChatResult(error = error))
+        }
+        val chatId = token.chatId ?: return reject(ChatError.NOT_READY)
+        if (!valid(token) || !isAccountAllowed() || snapshot.editTarget != null || sendRequest != null || activeTextBatch != null ||
+            botStartState(chats[chatId]) != BotStartState.HIDDEN) return reject(ChatError.NOT_READY)
+        val caption = content.withMarkdownFormatting()
+        val replyTarget = snapshot.replyTarget
+        val quote = snapshot.replyQuote
+        val replySource = replyTarget?.let { replyableMessage(it.id) }
+        val error = when {
+            attachments.size !in 2..MAX_ALBUM_ATTACHMENTS || attachments.size != owned.size || attachments.any {
+                if (it.asPhoto) it.attachment.kind != AttachmentKind.FILE else it.attachment.kind != AttachmentKind.VIDEO
+            } -> ChatError.REQUEST_FAILED
+            attachments.any { !canSendMessage(chatId, if (it.asPhoto) MessageKind.PHOTO else MessageKind.VIDEO) } -> ChatError.FORBIDDEN
+            caption.text.codePointCount(0, caption.text.length) > MAX_CAPTION_LENGTH -> ChatError.TEXT_TOO_LONG
+            replyTarget != null && replySource == null -> ChatError.UNSUPPORTED
+            quote != null && !quote.matches(replySource?.text.orEmpty()) -> ChatError.INVALID_QUOTE
+            else -> null
+        }
+        if (error != null) return reject(error)
+
+        val reply = replySource?.let { OutgoingReply(it.id, quote) }
+        val replyOwner = replyOwners[chatId] ?: 0L
+        val navigationRevision = sendLatestNavigationRevision
+        val request = ++sequence
+        sendRequest = request
+        snapshot = snapshot.copy(sendPending = true, sendError = null, sendErrorChatId = chatId,
+            sendAttemptRevision = snapshot.sendAttemptRevision + 1)
+        emit()
+        var callbackHandled = false
+        safely<List<ChatMessage>>({ session.sendAlbum(chatId, attachments, caption, captionAbove && caption.text.isNotBlank(), reply, it) }) { result ->
+            if (callbackHandled) return@safely
+            callbackHandled = true
+            val accepted = result.value?.takeIf { messages ->
+                result.error == null && messages.size == attachments.size && messages.map(ChatMessage::id).distinct().size == messages.size &&
+                    messages.withIndex().all { (index, message) ->
+                        val kind = if (attachments[index].asPhoto) MessageKind.PHOTO else MessageKind.VIDEO
+                        message.id != 0L && message.chatId == chatId && message.outgoing && message.kind == kind
+                    }
+            }
+            // A canceled transport or malformed receipt cannot prove that TDLib no longer reads the files.
+            // In that case the engine keeps its handles until native shutdown, and the dialog cannot retry.
+            if (result.error != null) owned.forEach { it?.release() }
+            if (accepted != null) accepted.forEachIndexed { index, message ->
+                owned[index]?.let { trackOwnedAttachment(message, it) }
+            }
+            if (sendRequest == request) {
+                sendRequest = null
+                if (accepted != null) {
+                    consumeAcceptedReply(chatId, reply, replyOwner)
+                    val current = accepted.mapNotNull(::acknowledgedMessage)
+                    if (valid(token) && isAccountAllowed() && navigationRevision == sendLatestNavigationRevision &&
+                        (snapshot.historyHasNewer || initialUnreadRequest != null)) current.lastOrNull()?.let {
+                        loadLatestAfterSend(token, MessageKey(chatId, it.id))
+                    }
+                    current.forEachIndexed { index, message ->
+                        acceptMessage(if (index == current.lastIndex) message.copy(sendAnimationId = request) else message, request)
+                    }
+                }
+                snapshot = snapshot.copy(sendPending = false, sendError = result.error, sendErrorChatId = chatId,
+                    acceptedSendId = snapshot.acceptedSendId + if (accepted != null) 1 else 0,
+                    acceptedSendChatId = if (accepted != null) chatId else snapshot.acceptedSendChatId,
+                    acceptedSendText = if (accepted != null) null else snapshot.acceptedSendText,
+                    acceptedSendEntities = if (accepted != null) persistentListOf() else snapshot.acceptedSendEntities)
+                emit()
+            }
+            completed(when {
+                result.error != null -> ChatResult(error = result.error, code = result.code)
+                accepted != null -> ChatResult(AlbumSubmission.ACCEPTED)
+                else -> ChatResult(AlbumSubmission.UNCONFIRMED)
+            })
+        }
+    }
+
     fun setReply(token: ChatToken, messageId: Long?) {
         if (!valid(token)) return
         if (messageId == null) clearReply()
@@ -2373,6 +2457,10 @@ internal class ChatController(
         }
         val current = terminalMessages[key] ?: message
         when {
+            key in permanentlyDeleted && key in retryRequests -> ownedAttachmentSends.put(key, lease)?.release()
+            // The late original acknowledgement supplies an input whose replacement is unknown.
+            // AttachmentSendLeases still retains it until confirmed native closure.
+            key in permanentlyDeleted && key in unconfirmedOwnedAttachmentRetries -> Unit
             key in permanentlyDeleted || current.delivery == MessageDelivery.SENT ||
                 current.delivery == MessageDelivery.FAILED && !current.canRetry -> lease.release()
             else -> ownedAttachmentSends.put(key, lease)?.release()
@@ -2990,6 +3078,7 @@ internal class ChatController(
                     } || replacements.map(ChatMessage::id).toSet().size != replacements.size)) ChatError.REQUEST_FAILED else it
             }
             if (failure == null) {
+                unconfirmedOwnedAttachmentRetries.remove(key)
                 ownedAttachmentRetryTargets[key] = replacements.toList()
                 ownedAttachmentSends.remove(key)?.let { trackOwnedAttachment(message, it) }
                 retired += key
@@ -2997,6 +3086,13 @@ internal class ChatController(
                 replacements.forEachIndexed { index, replacement ->
                     acceptMessage(replacement.copy(presentationId = if (index == 0) message.presentationId else replacement.presentationId,
                         sendAnimationId = request), request)
+                }
+            } else if (key in permanentlyDeleted || result.error == null || result.code == null) {
+                // A transport failure or an invalid receipt cannot identify the replacement.
+                // A tombstoned old ID no longer owns an index entry, but its engine handle stays live.
+                if (key in ownedAttachmentSends || message.kind in setOf(MessageKind.PHOTO, MessageKind.VIDEO, MessageKind.FILE, MessageKind.VOICE)) {
+                    unconfirmedOwnedAttachmentRetries += key
+                    if (key in permanentlyDeleted) ownedAttachmentSends.remove(key)
                 }
             }
             snapshot = snapshot.copy(sendError = failure, sendErrorChatId = chatId)

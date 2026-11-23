@@ -70,6 +70,10 @@ interface TdChatSession {
         if (caption.entities.isEmpty() && reply?.quote == null) sendAttachment(chatId, attachment, caption.text, reply?.messageId, result)
         else result(ChatResult(error = ChatError.UNSUPPORTED))
     }
+    fun sendAlbum(chatId: Long, attachments: List<AlbumAttachment>, caption: RichMessageText, captionAbove: Boolean,
+        reply: OutgoingReply?, result: (ChatResult<List<ChatMessage>>) -> Unit) {
+        result(ChatResult(error = ChatError.UNSUPPORTED))
+    }
     fun editRichMessage(chatId: Long, messageId: Long, text: RichMessageText, caption: Boolean, result: (ChatResult<ChatMessage>) -> Unit) {
         if (text.entities.isEmpty()) editMessage(chatId, messageId, text.text, caption, result)
         else result(ChatResult(error = ChatError.UNSUPPORTED))
@@ -367,6 +371,9 @@ internal class OfficialTdChatSession(
     override fun sendVoiceNoteReply(chatId: Long, draft: VoiceNoteDraft, reply: OutgoingReply?, result: (ChatResult<ChatMessage>) -> Unit) = extras.sendVoiceNote(chatId, draft, reply, result)
     override fun sendStickerReply(chatId: Long, sticker: StickerItem, reply: OutgoingReply?, result: (ChatResult<ChatMessage>) -> Unit) = extras.sendSticker(chatId, sticker, result, reply?.messageId, reply?.quote)
     override fun sendAttachmentReply(chatId: Long, attachment: LocalAttachment, caption: RichMessageText, reply: OutgoingReply?, result: (ChatResult<ChatMessage>) -> Unit) = extras.sendAttachment(chatId, attachment, caption.text, reply?.messageId, result, reply?.quote, caption.entities)
+    override fun sendAlbum(chatId: Long, attachments: List<AlbumAttachment>, caption: RichMessageText, captionAbove: Boolean,
+        reply: OutgoingReply?, result: (ChatResult<List<ChatMessage>>) -> Unit) =
+        extras.sendAlbum(chatId, attachments, caption, captionAbove, reply, result)
     override fun editRichMessage(chatId: Long, messageId: Long, text: RichMessageText, caption: Boolean, result: (ChatResult<ChatMessage>) -> Unit) = extras.editMessage(chatId, messageId, text.text, caption, result, text.entities)
     override fun readVideoPart(fileId: Int, offset: Long, count: Int, result: (ChatResult<ByteArray>) -> Unit) = extras.readVideoPart(fileId, offset, count, result)
     override fun readVideoPart(owner: MediaDownloadOwner, file: MediaFile, offset: Long, count: Int, result: (ChatResult<ByteArray>) -> Unit) =

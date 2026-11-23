@@ -54,6 +54,9 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
     var retainedBatch by remember { mutableStateOf<PreparedClipboardBatch?>(null) }
     var caption by remember { mutableStateOf(TextFieldValue()) }
     var sendAsFile by remember { mutableStateOf(false) }
+    var groupAlbum by remember { mutableStateOf(false) }
+    var captionAbove by remember { mutableStateOf(false) }
+    var itemOrder by remember { mutableStateOf(emptyList<Int>()) }
     var draftTransfer by remember { mutableStateOf<ComposerDraftTransfer?>(null) }
     var preparationFailed by remember { mutableStateOf(false) }
     var queue by remember { mutableStateOf<ClipboardSendQueue?>(null) }
@@ -91,6 +94,9 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
             val capturedRevision = ++revision
             preparing = true
             sendAsFile = source.selected?.let { !it.canSendPhotos && it.canSendDocuments } == true
+            groupAlbum = false
+            captionAbove = false
+            itemOrder = emptyList()
             draftTransfer = ComposerDraftTransfer(source.token, currentComposerDraft(source.token), currentComposerDraftRevision(source.token))
             caption = checkNotNull(draftTransfer).caption
             job = scope.launch {
@@ -104,6 +110,7 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
                     prepared = prepare(input)
                     if (isActive && revision == capturedRevision && latestSnapshot.token == source.token && latestSnapshot.editTarget == null) {
                         batch = prepared
+                        itemOrder = prepared.items.indices.toList()
                         retainedBatch?.close()
                         retainedBatch = prepared.retainForDisplay()
                         prepared = null
@@ -128,14 +135,15 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
         if (sending.phase == ClipboardQueuePhase.COMPLETE || sending.phase == ClipboardQueuePhase.STALE)
             close(returnFocus = sending.phase == ClipboardQueuePhase.COMPLETE)
         else if (next != null) {
-            val item = next.item
             val dispatchedDraft = draftTransfer
             var completionHandled = false
-            val complete: (ChatResult<Unit>) -> Unit = { result ->
+            val complete: (ChatResult<AlbumSubmission>) -> Unit = { result ->
                 scope.launch {
                     if (completionHandled) return@launch
                     completionHandled = true
-                    if (result.error == null && result.value != null && latestSnapshot.enabled &&
+                    val accepted = result.error == null && result.value == AlbumSubmission.ACCEPTED
+                    val unconfirmed = result.error == null && result.value == AlbumSubmission.UNCONFIRMED
+                    if (accepted && latestSnapshot.enabled &&
                         latestSnapshot.token == sending.token && latestSnapshot.editTarget == null) {
                         // Stopping the remaining queue cannot recall its already dispatched item.
                         // A matching accepted item still consumes only its borrowed source draft.
@@ -143,9 +151,13 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
                         if (draftTransfer === dispatchedDraft) draftTransfer = null
                     }
                     if (queue === sending) {
-                        val acceptedCaption = sending.index == 0 && result.error == null && result.value != null
-                        sending.complete(next.requestId, result, latestSnapshot)
-                        if (sending.phase == ClipboardQueuePhase.FAILED) modalFocusReturn.cancel(focusIntent)
+                        val acceptedCaption = sending.index == 0 && accepted
+                        if (unconfirmed) sending.markUnconfirmed(next.requestId, latestSnapshot)
+                        else sending.complete(next.requestId,
+                            if (accepted) ChatResult(Unit) else ChatResult(error = result.error ?: ChatError.REQUEST_FAILED, code = result.code),
+                            latestSnapshot)
+                        if (sending.phase == ClipboardQueuePhase.FAILED || sending.phase == ClipboardQueuePhase.UNCONFIRMED)
+                            modalFocusReturn.cancel(focusIntent)
                         // Once the file carrying the shared caption is accepted, a later
                         // file's retry must not reuse that caption. The user may explicitly
                         // write a new caption for the remaining files after a failure.
@@ -157,10 +169,29 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
                 }
             }
             try {
-                if (item.asPhoto) features.submitClipboardPhoto(sending.token, item.attachment.path, next.caption, item.lease, complete)
-                else features.submitClipboardFile(sending.token,
-                    item.attachment.copy(lease = item.lease ?: item.attachment.lease), next.caption, complete)
-            } catch (_: Exception) { complete(ChatResult(error = ChatError.REQUEST_FAILED)) }
+                if (next.isAlbum) {
+                    val attachments = next.items.map { item ->
+                        AlbumAttachment(item.attachment.copy(lease = item.lease ?: item.attachment.lease), item.asPhoto)
+                    }
+                    features.submitClipboardAlbum(sending.token, attachments, next.caption, sending.captionAbove, complete)
+                } else {
+                    val item = next.item
+                    val completeSingle: (ChatResult<Unit>) -> Unit = { result ->
+                        complete(if (result.error == null && result.value != null) ChatResult(AlbumSubmission.ACCEPTED)
+                            else ChatResult(error = result.error ?: ChatError.REQUEST_FAILED, code = result.code))
+                    }
+                    if (item.asPhoto) features.submitClipboardPhoto(sending.token, item.attachment.path, next.caption, item.lease, completeSingle)
+                    else {
+                        // Clipboard videos keep their existing file route when grouping is off.
+                        val attachment = if (item.attachment.kind == AttachmentKind.VIDEO) with(item.attachment) {
+                            LocalAttachment(AttachmentKind.FILE, path, fileName, size, source = source)
+                        } else item.attachment.copy(lease = item.lease ?: item.attachment.lease)
+                        features.submitClipboardFile(sending.token, attachment, next.caption, completeSingle)
+                    }
+                }
+            } catch (_: Exception) {
+                complete(if (next.isAlbum) ChatResult(AlbumSubmission.UNCONFIRMED) else ChatResult(error = ChatError.REQUEST_FAILED))
+            }
         }
     }
     val open = preparing || batch != null || preparationFailed
@@ -181,7 +212,15 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
             // This discrete tick publishes the pure queue's phase/index to the dialog.
             val phase = remember(queueTick, queue) { queue?.phase }
             val sending = phase == ClipboardQueuePhase.WAITING || phase == ClipboardQueuePhase.READY
-            val canChooseFileMode = (queue?.remainingItems ?: shown?.items).orEmpty().any { it.asPhoto }
+            val unconfirmed = phase == ClipboardQueuePhase.UNCONFIRMED
+            val orderedItems = shown?.let { current -> itemOrder.map(current.items::get) }.orEmpty()
+            val unsentItems = queue?.remainingItems ?: orderedItems
+            val canChooseFileMode = unsentItems.any { it.asPhoto }
+            val groupable = unsentItems.canSendAsClipboardAlbum()
+            val canChangeOptions = !sending && !unconfirmed && batch != null && snapshot.token == sourceToken
+            val groupPermission = snapshot.selected?.let { chat ->
+                unsentItems.all { if (it.asPhoto) chat.canSendPhotos else chat.canSendVideos }
+            } == true
             Column(Modifier.fillMaxWidth().heightIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
                     preparing -> Text("正在读取剪贴板附件……", fontSize = 13.sp)
@@ -190,49 +229,74 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
                     shown != null -> {
                         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            shown.items.firstOrNull { it.asPhoto }?.let { photo ->
-                                MediaPreview(photo.attachment.path, MediaFormat.PHOTO,
-                                    Modifier.fillMaxWidth().height(190.dp).chatSquircleClip(15.dp), animate = false,
-                                    contentDescription = "待发送图片")
-                            }
-                            shown.items.forEachIndexed { index, item ->
-                                Text("${index + 1}. ${item.attachment.fileName}" + if (item.asPhoto && !sendAsFile) " · 图片" else " · 文件",
-                                    fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (orderedItems.canSendAsClipboardAlbum()) {
+                                ClipboardAlbumOrder(orderedItems, enabled = canChangeOptions && queue == null, onMove = { from, to ->
+                                    if (batch != null && queue == null && sourceToken == latestSnapshot.token &&
+                                        from in itemOrder.indices && to in itemOrder.indices && from != to) {
+                                        itemOrder = itemOrder.toMutableList().apply { add(to, removeAt(from)) }
+                                    }
+                                })
+                            } else {
+                                orderedItems.firstOrNull { it.asPhoto }?.let { photo ->
+                                    MediaPreview(photo.attachment.path, MediaFormat.PHOTO,
+                                        Modifier.fillMaxWidth().height(190.dp).chatSquircleClip(15.dp), animate = false,
+                                        contentDescription = "待发送图片", sourceLease = photo.lease)
+                                }
+                                orderedItems.forEachIndexed { index, item ->
+                                    Text("${index + 1}. ${item.attachment.fileName}" + if (item.asPhoto && !sendAsFile) " · 图片" else " · 文件",
+                                        fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
-                        RichTextEditor(caption, { caption = it }, "说明（可选）", enabled = !sending,
+                        RichTextEditor(caption, { caption = it }, "说明（可选）", enabled = !sending && !unconfirmed,
                             maxLines = 3, compactControls = true)
                         if (canChooseFileMode) {
-                            val canChangeMode = !sending && batch != null && snapshot.token == sourceToken &&
+                            val canChangeMode = canChangeOptions &&
                                 (sendAsFile || snapshot.selected?.canSendDocuments == true)
-                            Row(
-                                Modifier.fillMaxWidth().chatSquircleSurface(MiuixTheme.colorScheme.secondaryContainer, 15.dp)
-                                    .toggleable(sendAsFile, enabled = canChangeMode, role = Role.Switch, onValueChange = { sendAsFile = it })
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Text("以文件形式发送", Modifier.weight(1f), fontSize = 13.sp)
-                                Switch(sendAsFile, null, enabled = canChangeMode, modifier = Modifier.clearAndSetSemantics {})
+                            ClipboardAttachmentSwitch("以文件形式发送", sendAsFile, canChangeMode) { checked ->
+                                sendAsFile = checked
+                                if (checked) groupAlbum = false
                             }
                         }
+                        if (!sendAsFile && groupable) ClipboardAttachmentSwitch("合并项目", groupAlbum,
+                            canChangeOptions && (groupAlbum || groupPermission)) { groupAlbum = it }
+                        if (!sendAsFile && groupable && groupAlbum && caption.text.isNotBlank())
+                            ClipboardAttachmentSwitch("说明显示在媒体上方", captionAbove, canChangeOptions) { captionAbove = it }
                         queue?.failure?.let { ChatErrorText(it) }
-                        if (sending) Text("正在发送 ${((queue?.index ?: 0) + 1).coerceAtMost(shown.items.size)} / ${shown.items.size}……", fontSize = 12.sp)
+                        if (unconfirmed) Text("暂时无法确认相册是否已提交，请返回聊天查看。", fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.error)
+                        if (sending) Text(if (queue?.groupAlbum == true) "正在提交相册……"
+                            else "正在发送 ${((queue?.index ?: 0) + 1).coerceAtMost(shown.items.size)} / ${shown.items.size}……", fontSize = 12.sp)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChatButton(if (sending) "停止后续发送" else "取消", onClick = ::cancel)
-                    if (batch != null) ChatButton(if (queue?.phase == ClipboardQueuePhase.FAILED) "重试未发送部分" else "发送",
+                    if (batch != null && !unconfirmed) ChatButton(if (queue?.phase == ClipboardQueuePhase.FAILED) "重试未发送部分" else "发送",
                         enabled = !sending && !snapshot.sendPending && snapshot.editTarget == null && snapshot.token == sourceToken,
                         primary = true, onClick = {
-                            val items = queue?.remainingItems ?: batch?.items.orEmpty()
+                            val items = queue?.remainingItems ?: batch?.let { current -> itemOrder.map(current.items::get) }.orEmpty()
                             if (items.isNotEmpty() && latestSnapshot.editTarget == null && sourceToken == latestSnapshot.token) {
                                 focusIntent = modalFocusReturn.begin(latestSnapshot.token)
-                                queue = ClipboardSendQueue(latestSnapshot.token, items, caption.richText().withMarkdownFormatting(), sendAsFile)
+                                queue = ClipboardSendQueue(latestSnapshot.token, items, caption.richText().withMarkdownFormatting(),
+                                    sendAsFile, groupAlbum && !sendAsFile && items.canSendAsClipboardAlbum(), captionAbove)
                             }
                         })
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ClipboardAttachmentSwitch(label: String, checked: Boolean, enabled: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().chatSquircleSurface(MiuixTheme.colorScheme.secondaryContainer, 15.dp)
+            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(label, Modifier.weight(1f), fontSize = 13.sp)
+        Switch(checked, null, enabled = enabled, modifier = Modifier.clearAndSetSemantics {})
     }
 }

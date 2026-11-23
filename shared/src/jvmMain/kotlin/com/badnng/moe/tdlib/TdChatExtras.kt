@@ -107,7 +107,7 @@ internal class OfficialTdChatExtras(
     }
     private fun legacyOwner(fileId: Int, purpose: MediaDownloadPurpose) = MediaDownloadOwner(ChatToken(0, 0, null), fileId.toLong(), purpose)
 
-    fun prepareReply(chatId: Long, reply: OutgoingReply?, result: (ChatResult<ChatMessage>) -> Unit,
+    fun <T> prepareReply(chatId: Long, reply: OutgoingReply?, result: (ChatResult<T>) -> Unit,
         ready: (TdApi.InputMessageReplyTo?) -> Unit) {
         if (reply == null) { ready(null); return }
         if (reply.messageId <= 0) { result(failure()); return }
@@ -203,43 +203,111 @@ internal class OfficialTdChatExtras(
     }
 
     fun sendAttachment(chatId: Long, attachment: LocalAttachment, caption: String, replyToMessageId: Long?, result: (ChatResult<ChatMessage>) -> Unit, quote: MessageQuote? = null, entities: List<MessageEntity> = emptyList()) {
+        if (caption.codePointCount(0, caption.length) > 1024) { result(failure()); return }
+        val formatted = try { RichMessageText(caption, entities.toPersistentList()).toNative() } catch (_: IllegalArgumentException) { result(failure()); return }
+        val content = inputAttachment(attachment, formatted) ?: run { result(failure()); return }
+        sendContent(chatId, content, replyToMessageId, result, quote) { AttachmentFiles.matchesSelection(attachment) }
+    }
+
+    fun sendAlbum(chatId: Long, attachments: List<AlbumAttachment>, caption: RichMessageText, captionAbove: Boolean,
+        reply: OutgoingReply?, result: (ChatResult<List<ChatMessage>>) -> Unit) {
+        if (chatId == 0L || attachments.size !in 2..MAX_ALBUM_ATTACHMENTS ||
+            caption.text.codePointCount(0, caption.text.length) > 1024) { result(failure()); return }
+        val selected = attachments.toList()
+        val formatted = try { caption.toNative() } catch (_: IllegalArgumentException) { result(failure()); return }
+        val contents = selected.mapIndexed { index, item ->
+            val attachment = item.attachment
+            val itemCaption = if (index == 0) formatted else TdApi.FormattedText("", emptyArray())
+            val content = when {
+                item.asPhoto && attachment.kind == AttachmentKind.FILE -> inputAlbumPhoto(attachment, itemCaption, captionAbove)
+                !item.asPhoto && attachment.kind == AttachmentKind.VIDEO -> inputAttachment(attachment, itemCaption, captionAbove)
+                else -> null
+            }
+            content ?: run { result(failure()); return }
+        }.toTypedArray()
+        prepareReply(chatId, reply, result) { nativeReply ->
+            if (!selected.all { AttachmentFiles.matchesSelection(it.attachment) }) {
+                result(failure()); return@prepareReply
+            }
+            val command = TdApi.SendMessageAlbum(chatId, null, nativeReply, ordinarySendOptions(), contents)
+            val finished = AtomicBoolean()
+            fun complete(value: ChatResult<List<ChatMessage>>) {
+                if (finished.compareAndSet(false, true)) result(value)
+            }
+            // A canceled transport or malformed acknowledgement cannot prove that TDLib skipped the send.
+            val abandoned = { complete(ChatResult(emptyList())) }
+            try {
+                send(command, { response ->
+                    if (response is TdApi.Error) complete(failure(response))
+                    else complete(ChatResult(mapAlbumAcceptance(chatId, selected, response)))
+                }, abandoned)
+            } catch (_: Exception) { abandoned() }
+        }
+    }
+
+    private fun inputAlbumPhoto(attachment: LocalAttachment, caption: TdApi.FormattedText,
+        captionAbove: Boolean): TdApi.InputMessagePhoto? {
+        val width = attachment.width.toLong()
+        val height = attachment.height.toLong()
+        if (attachment.path.isBlank() || '\u0000' in attachment.path || attachment.size !in 1..10_000_000L ||
+            width <= 0 || height <= 0 || width + height > 10_000 || width * height > 24_000_000 ||
+            maxOf(width, height) > minOf(width, height) * 20 || attachment.thumbnail != null) return null
+        val input = TdApi.InputPhoto(TdApi.InputFileLocal(attachment.path), null, null, intArrayOf(), attachment.width, attachment.height)
+        return TdApi.InputMessagePhoto(input, caption, captionAbove, null, false)
+    }
+
+    private fun inputAttachment(attachment: LocalAttachment, caption: TdApi.FormattedText,
+        captionAbove: Boolean = false): TdApi.InputMessageContent? {
         val thumbnail = attachment.thumbnail
-        if (attachment.path.isBlank() || '\u0000' in attachment.path || attachment.size !in 1..AttachmentFiles.MAX_BYTES || caption.codePointCount(0, caption.length) > 1024 ||
+        if (attachment.path.isBlank() || '\u0000' in attachment.path || attachment.size !in 1..AttachmentFiles.MAX_BYTES ||
             (attachment.kind == AttachmentKind.VIDEO && (attachment.width !in 1..16_384 || attachment.height !in 1..16_384 || attachment.durationSeconds <= 0)) ||
             (thumbnail != null && (attachment.kind != AttachmentKind.VIDEO || thumbnail.path.isBlank() || '\u0000' in thumbnail.path ||
-                thumbnail.width !in 1..320 || thumbnail.height !in 1..320 || thumbnail.size !in 1 until 200_000L))) {
-            result(failure()); return
-        }
+                thumbnail.width !in 1..320 || thumbnail.height !in 1..320 || thumbnail.size !in 1 until 200_000L))) return null
         val file = TdApi.InputFileLocal(attachment.path)
-        val formattedCaption = try { RichMessageText(caption, entities.toPersistentList()).toNative() } catch (_: IllegalArgumentException) { result(failure()); return }
-        val content = when (attachment.kind) {
+        return when (attachment.kind) {
             AttachmentKind.VIDEO -> TdApi.InputMessageVideo(
                 TdApi.InputVideo(file, thumbnail?.let { TdApi.InputThumbnail(TdApi.InputFileLocal(it.path), it.width, it.height) },
                     null, 0, intArrayOf(), attachment.durationSeconds, attachment.width, attachment.height, attachment.supportsStreaming),
-                formattedCaption, false, null, false,
+                caption, captionAbove, null, false,
             )
             // Preserve a deliberate "send as file" choice; TDLib must not reclassify a video or image.
-            AttachmentKind.FILE -> TdApi.InputMessageDocument(TdApi.InputDocument(file, null, true), formattedCaption)
+            AttachmentKind.FILE -> TdApi.InputMessageDocument(TdApi.InputDocument(file, null, true), caption)
         }
-        sendContent(chatId, content, replyToMessageId, result, quote) { AttachmentFiles.matchesSelection(attachment) }
+    }
+
+    private fun mapAlbumAcceptance(chatId: Long, attachments: List<AlbumAttachment>, response: TdApi.Object): List<ChatMessage> {
+        val messages = (response as? TdApi.Messages)?.messages?.takeIf { it.size == attachments.size } ?: return emptyList()
+        val albumId = messages.firstOrNull()?.mediaAlbumId?.takeIf { it != 0L } ?: return emptyList()
+        val ids = mutableSetOf<Long>()
+        val members = messages.mapIndexed { index, message ->
+            if (message == null || message.chatId != chatId || !message.isOutgoing || message.mediaAlbumId != albumId ||
+                message.id == 0L || !ids.add(message.id)) return emptyList()
+            val expectedContent = if (attachments[index].asPhoto) message.content is TdApi.MessagePhoto
+                else message.content is TdApi.MessageVideo
+            if (!expectedContent) return emptyList()
+            message
+        }
+        return runCatching { members.map(::mapChatMessage) }.getOrDefault(emptyList())
+    }
+
+    private fun ordinarySendOptions() = TdApi.MessageSendOptions().apply {
+        allowPaidBroadcast = false
+        paidMessageStarCount = 0
+        onlyPreview = false
     }
 
     private fun sendContent(chatId: Long, content: TdApi.InputMessageContent, replyToMessageId: Long?, result: (ChatResult<ChatMessage>) -> Unit,
         quote: MessageQuote? = null, validateInput: () -> Boolean = { true }) {
         if (replyToMessageId != null && replyToMessageId <= 0) { result(failure()); return }
-        val options = TdApi.MessageSendOptions().apply {
-            allowPaidBroadcast = false
-            paidMessageStarCount = 0
-            onlyPreview = false
-        }
+        val options = ordinarySendOptions()
         prepareReply(chatId, replyToMessageId?.let { OutgoingReply(it, quote) }, result) { reply ->
-        if (!validateInput()) { result(failure()); return@prepareReply }
-        request(TdApi.SendMessage(chatId, null, reply, options, null, content), { response ->
-            when (response) {
-                is TdApi.Message -> ChatResult(mapChatMessage(response))
-                else -> failure(response)
-            }
-        }, result)
+            if (!validateInput()) { result(failure()); return@prepareReply }
+            request(TdApi.SendMessage(chatId, null, reply, options, null, content), { response ->
+                when (response) {
+                    is TdApi.Message -> ChatResult(mapChatMessage(response))
+                    else -> failure(response)
+                }
+            }, result)
         }
     }
 

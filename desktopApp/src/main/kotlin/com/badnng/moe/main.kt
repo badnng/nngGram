@@ -700,6 +700,10 @@ private fun NucleusApplicationScope.ConnectedDesktop(toastActivationLaunch: Bool
                         if (!exitRequested) engine.submitClipboardFile(token, attachment, caption, completed)
                         else completed(com.badnng.moe.chat.ChatResult(error = com.badnng.moe.chat.ChatError.NOT_READY))
                     },
+                    submitClipboardAlbum = { token, attachments, caption, captionAbove, completed ->
+                        if (!exitRequested) engine.submitClipboardAlbum(token, attachments, caption, captionAbove, completed)
+                        else completed(ChatResult(error = ChatError.NOT_READY))
+                    },
                     setReply = { token, messageId -> if (!exitRequested) engine.setReply(token, messageId) },
                     setQuote = { token, messageId, quote -> if (!exitRequested) engine.setQuote(token, messageId, quote) },
                     loadReactions = { token, messageId -> if (!exitRequested) engine.loadReactions(token, messageId) },

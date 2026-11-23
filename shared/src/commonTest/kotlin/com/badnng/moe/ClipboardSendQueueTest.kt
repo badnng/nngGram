@@ -76,6 +76,26 @@ class ClipboardSendQueueTest {
         assertEquals(ChatError.FORBIDDEN, blocked.failure)
     }
 
+    @Test fun albumAdmissionRequiresAWholeSupportedBoundedBatchAndBothMediaPermissions() {
+        val video = PreparedClipboardItem(LocalAttachment(AttachmentKind.VIDEO, "synthetic.mp4", "video.mp4", 20), false)
+        for (unsupported in listOf(listOf(photo), listOf(photo, file), List(11) { photo })) {
+            val queue = ClipboardSendQueue(token, unsupported, RichMessageText(""), groupAlbum = true)
+            assertNull(queue.next(state()))
+            assertEquals(ChatError.UNSUPPORTED, queue.failure)
+        }
+        val denied = ClipboardSendQueue(token, listOf(photo, video), RichMessageText(""), groupAlbum = true)
+        assertNull(denied.next(state().copy(selected = ChatItem(100, "synthetic", canSendVideos = false))))
+        assertEquals(ChatError.FORBIDDEN, denied.failure)
+
+        val candidate = ClipboardSendQueue(token, listOf(photo, video), RichMessageText("caption"), groupAlbum = true)
+        val dispatch = assertNotNull(candidate.next(state()))
+        assertEquals(listOf(photo, video), dispatch.items)
+        assertEquals(RichMessageText("caption"), dispatch.caption)
+        candidate.complete(dispatch.requestId, ChatResult(Unit), state())
+        assertEquals(ClipboardQueuePhase.COMPLETE, candidate.phase)
+        assertEquals(2, candidate.index)
+    }
+
     @Test fun changingTheSelectionOrRevokingPermissionsStopsUnsentItems() {
         val queue = ClipboardSendQueue(token, listOf(file, photo), RichMessageText(""))
         val first = assertNotNull(queue.next(state()))

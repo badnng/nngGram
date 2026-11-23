@@ -54,12 +54,15 @@ class AttachmentSendLeaseTest {
             fixture.event(ChatEvent.SendFailed(pending.copy(delivery = MessageDelivery.FAILED, canRetry = true), -10))
             assertEquals(0, cleaned, "A retryable native failure can still depend on the original file.")
             fixture.controller.retry(fixture.state.token, -10)
-            fixture.session.retries.single()(ChatResult(listOf(pending.copy(id = -11))))
-            fixture.flush()
+            fixture.event(ChatEvent.Deleted(10, listOf(-10), permanent = true))
+            assertEquals(0, cleaned, "TDLib tombstones the failed ID while the retry still reads its local input.")
             if (failureBeforeAcknowledgement) {
                 fixture.session.sent.single()(ChatResult(pending))
                 fixture.flush()
             }
+            assertEquals(0, cleaned, "A late send acknowledgement still belongs to the admitted retry.")
+            fixture.session.retries.single()(ChatResult(listOf(pending.copy(id = -11))))
+            fixture.flush()
             assertEquals(0, cleaned)
             fixture.event(ChatEvent.SendSucceeded(pending.copy(id = 100, delivery = MessageDelivery.SENT), -11))
             assertEquals(1, cleaned)
@@ -236,6 +239,92 @@ class AttachmentSendLeaseTest {
         assertEquals(1, cleaned)
     }
 
+    @Test fun acceptedAlbumMembersKeepIndependentLeasesThroughPartialNativeFailureAndRetry() {
+        val fixture = Fixture()
+        val cleaned = mutableListOf<Int>()
+        val attachments = albumAttachments(cleaned)
+        val reply = ChatMessage(101, 10, text = "existing message")
+        fixture.event(ChatEvent.NewMessage(reply))
+        fixture.controller.setReply(fixture.state.token, reply.id)
+        val results = mutableListOf<ChatResult<AlbumSubmission>>()
+        fixture.controller.submitClipboardAlbum(fixture.state.token, attachments, RichMessageText("shared caption"), true,
+            attachments.map { fixture.leases.retain(checkNotNull(it.attachment.lease)) }, results::add)
+        assertEquals(OutgoingReply(reply.id, null), fixture.session.albumReply)
+        assertTrue(fixture.state.sendPending)
+        attachments.forEach { it.attachment.lease?.release() }
+
+        val photo = ChatMessage(-10, 10, outgoing = true, kind = MessageKind.PHOTO, delivery = MessageDelivery.PENDING)
+        val video = ChatMessage(-11, 10, outgoing = true, kind = MessageKind.VIDEO, delivery = MessageDelivery.PENDING)
+        fixture.event(ChatEvent.SendSucceeded(photo.copy(id = 120, delivery = MessageDelivery.SENT), photo.id))
+        repeat(2) { fixture.session.albums.single()(ChatResult(listOf(photo, video))); fixture.flush() }
+        assertEquals(listOf(0), cleaned)
+        assertEquals(listOf(ChatResult(AlbumSubmission.ACCEPTED)), results)
+        assertEquals(1L, fixture.state.acceptedSendId)
+        assertFalse(fixture.state.sendPending)
+        assertNull(fixture.state.replyTarget)
+
+        fixture.event(ChatEvent.SendFailed(video.copy(delivery = MessageDelivery.FAILED, canRetry = true), video.id))
+        fixture.controller.retry(fixture.state.token, video.id)
+        fixture.event(ChatEvent.Deleted(10, listOf(video.id), permanent = true))
+        assertEquals(listOf(0), cleaned)
+        fixture.session.retries.single()(ChatResult(listOf(video.copy(id = -12)))); fixture.flush()
+        assertEquals(listOf(0), cleaned)
+        fixture.event(ChatEvent.SendSucceeded(video.copy(id = 121, delivery = MessageDelivery.SENT), -12))
+        assertEquals(listOf(0, 1), cleaned)
+        assertEquals(1, fixture.session.albums.size)
+    }
+
+    @Test fun anUnconfirmedRetryAndItsOldTombstoneRetainTheInputUntilNativeClosureInEitherOrder() {
+        for (deleteBeforeCallback in listOf(false, true)) for (originalAcceptanceLate in listOf(false, true)) {
+            val fixture = Fixture()
+            var cleaned = 0
+            val ui = ownedAttachmentLease { cleaned++ }
+            fixture.controller.sendOwnedPhoto(fixture.state.token, "C:/synthetic/photo.png", RichMessageText(""),
+                assertNotNull(fixture.leases.retain(ui)))
+            ui.release()
+            val pending = ChatMessage(-10, 10, outgoing = true, kind = MessageKind.PHOTO, delivery = MessageDelivery.PENDING)
+            val acknowledge = { fixture.session.sent.single()(ChatResult(pending)); fixture.flush() }
+            if (!originalAcceptanceLate) acknowledge()
+            fixture.event(ChatEvent.SendFailed(pending.copy(delivery = MessageDelivery.FAILED, canRetry = true), pending.id))
+            fixture.controller.retry(fixture.state.token, pending.id)
+            val tombstone = ChatEvent.Deleted(10, listOf(pending.id), permanent = true)
+            if (deleteBeforeCallback) fixture.event(tombstone)
+            fixture.session.retries.single()(ChatResult(error = ChatError.REQUEST_FAILED))
+            fixture.flush()
+            if (!deleteBeforeCallback) fixture.event(tombstone)
+            if (originalAcceptanceLate) acknowledge()
+            assertEquals(0, cleaned, "Neither the old tombstone nor an unconfirmed retry identifies a terminal replacement.")
+            fixture.leases.releaseAll()
+            assertEquals(1, cleaned)
+        }
+    }
+
+    @Test fun receiptShapeDoesNotGuessWhichAlbumFilesNativeMayStillRead() {
+        val fixture = Fixture()
+        val cleaned = mutableListOf<Int>()
+        val attachments = albumAttachments(cleaned)
+        val results = mutableListOf<ChatResult<AlbumSubmission>>()
+        val token = fixture.state.token
+        fixture.controller.submitClipboardAlbum(token, attachments, RichMessageText("caption"), false,
+            attachments.map { fixture.leases.retain(checkNotNull(it.attachment.lease)) }, results::add)
+        attachments.forEach { it.attachment.lease?.release() }
+        fixture.session.albums.single()(ChatResult(listOf(ChatMessage(-10, 10, outgoing = true, kind = MessageKind.PHOTO))))
+        fixture.flush()
+        assertEquals(listOf(ChatResult(AlbumSubmission.UNCONFIRMED)), results)
+        assertEquals(0L, fixture.state.acceptedSendId)
+        assertFalse(fixture.state.sendPending)
+        assertTrue(cleaned.isEmpty())
+        fixture.leases.releaseAll()
+        assertEquals(setOf(0, 1), cleaned.toSet())
+    }
+
+    private fun albumAttachments(cleaned: MutableList<Int>) = listOf(
+        AlbumAttachment(LocalAttachment(AttachmentKind.FILE, "C:/synthetic/photo.png", "photo.png", 70,
+            width = 40, height = 30, lease = ownedAttachmentLease { cleaned += 0 }), true),
+        AlbumAttachment(LocalAttachment(AttachmentKind.VIDEO, "C:/synthetic/clip.mp4", "clip.mp4", 100,
+            durationSeconds = 1, width = 64, height = 48, lease = ownedAttachmentLease { cleaned += 1 }), false),
+    )
+
     private class Fixture(voiceAllowed: Boolean = true) {
         var state = ChatSnapshot()
         val session = FakeSession()
@@ -254,6 +343,8 @@ class AttachmentSendLeaseTest {
     }
     private class FakeSession : TdChatSession {
         val sent = mutableListOf<(ChatResult<ChatMessage>) -> Unit>()
+        val albums = mutableListOf<(ChatResult<List<ChatMessage>>) -> Unit>()
+        var albumReply: OutgoingReply? = null
         val retries = mutableListOf<(ChatResult<List<ChatMessage>>) -> Unit>()
         override fun loadChats(limit: Int, result: (ChatResult<ChatLoadResult>) -> Unit) = result(ChatResult(ChatLoadResult(true)))
         override fun history(chatId: Long, fromMessageId: Long, limit: Int, result: (ChatResult<List<ChatMessage>>) -> Unit) = result(ChatResult(emptyList()))
@@ -263,6 +354,11 @@ class AttachmentSendLeaseTest {
         override fun sendPhotoReply(chatId: Long, path: String, caption: RichMessageText, reply: OutgoingReply?, result: (ChatResult<ChatMessage>) -> Unit) { sent += result }
         override fun sendVoiceNoteReply(chatId: Long, draft: VoiceNoteDraft, reply: OutgoingReply?, result: (ChatResult<ChatMessage>) -> Unit) { sent += result }
         override fun sendAttachmentReply(chatId: Long, attachment: LocalAttachment, caption: RichMessageText, reply: OutgoingReply?, result: (ChatResult<ChatMessage>) -> Unit) { sent += result }
+        override fun sendAlbum(chatId: Long, attachments: List<AlbumAttachment>, caption: RichMessageText, captionAbove: Boolean,
+            reply: OutgoingReply?, result: (ChatResult<List<ChatMessage>>) -> Unit) {
+            albumReply = reply
+            albums += result
+        }
         override fun retry(chatId: Long, messageId: Long, result: (ChatResult<List<ChatMessage>>) -> Unit) { retries += result }
         override fun markRead(chatId: Long, messageIds: List<Long>, result: (ChatResult<Unit>) -> Unit) = Unit
     }

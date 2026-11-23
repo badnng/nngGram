@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import com.badnng.moe.LocalSettingsPageActive
+import com.badnng.moe.chat.AttachmentLease
 import com.badnng.moe.chat.MediaFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +89,7 @@ actual fun MediaPreview(
     alignTopStart: Boolean,
     onPrepared: ((Boolean) -> Unit)?,
     outputGate: MediaOutputGate?,
+    sourceLease: AttachmentLease?,
 ) {
     val holder = remember(path, format, fitzpatrickType, outputGate) { MediaHolder() }
     var loaded by remember(holder) { mutableStateOf<DecodedMedia?>(null) }
@@ -102,9 +104,14 @@ actual fun MediaPreview(
     val drawObserver = LocalMediaDrawObserver.current
     val currentLoadResult by rememberUpdatedState(onLoadResult)
     val currentPrepared by rememberUpdatedState(onPrepared)
+    val currentSourceLease by rememberUpdatedState(sourceLease)
     DisposableEffect(holder) { onDispose { holder.close() } }
     LaunchedEffect(holder) {
+        val source = currentSourceLease
         val media = withContext(Dispatchers.IO) {
+            // A closing confirmation may release its handle while Skia still reads the file.
+            val retained = source?.retain()
+            if (source != null && retained == null) return@withContext null
             try {
                 if (outputGate?.active() == false) null else {
                     val decoded = MediaDecoder.decode(path, format, fitzpatrickType)
@@ -113,6 +120,7 @@ actual fun MediaPreview(
             }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { null }
+            finally { retained?.release() }
         }
         if (outputGate?.active() == false) return@LaunchedEffect
         loaded = media

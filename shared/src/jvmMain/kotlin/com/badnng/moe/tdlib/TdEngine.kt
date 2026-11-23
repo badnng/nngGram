@@ -2234,6 +2234,20 @@ class TdEngine(
         val discarded: () -> Unit = { owned?.release(); completed(ChatResult(error = ChatError.NOT_READY)) }
         if (!chatInput(token, onDiscard = discarded) { it.submitClipboardFile(token, attachment, caption, owned, completed) }) discarded()
     }
+    fun submitClipboardAlbum(token: ChatToken, attachments: List<AlbumAttachment>, caption: RichMessageText,
+        captionAbove: Boolean, completed: (ChatResult<AlbumSubmission>) -> Unit) {
+        val files = attachments.toList()
+        if (files.size !in 2..MAX_ALBUM_ATTACHMENTS) { completed(ChatResult(error = ChatError.REQUEST_FAILED)); return }
+        val owned = files.map { it.attachment.lease?.let(attachmentSendLeases::retain) }
+        val discarded: () -> Unit = {
+            owned.forEach { it?.release() }
+            completed(ChatResult(error = ChatError.NOT_READY))
+        }
+        if (files.indices.any { files[it].attachment.lease != null && owned[it] == null } ||
+            !chatInput(token, onDiscard = discarded) { it.submitClipboardAlbum(token, files, caption, captionAbove, owned, completed) }) {
+            discarded()
+        }
+    }
     fun sendVoiceNote(token: ChatToken, draft: VoiceNoteDraft) {
         val owned = attachmentSendLeases.retain(draft.lease) ?: return
         if (!chatInput(token, onDiscard = owned::release) { it.sendVoiceNote(token, draft, owned) }) owned.release()

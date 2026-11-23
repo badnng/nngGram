@@ -40,6 +40,8 @@ data class ChatFeatureActions(
         { _, _, _, _, completed -> completed(ChatResult(error = ChatError.UNSUPPORTED)) },
     val submitClipboardFile: (ChatToken, LocalAttachment, RichMessageText, (ChatResult<Unit>) -> Unit) -> Unit =
         { _, _, _, completed -> completed(ChatResult(error = ChatError.UNSUPPORTED)) },
+    val submitClipboardAlbum: (ChatToken, List<AlbumAttachment>, RichMessageText, Boolean, (ChatResult<AlbumSubmission>) -> Unit) -> Unit =
+        { _, _, _, _, completed -> completed(ChatResult(error = ChatError.UNSUPPORTED)) },
     val sendVoiceNote: (ChatToken, VoiceNoteDraft) -> Unit = { _, _ -> },
     val sendAttachment: (ChatToken, LocalAttachment, RichMessageText) -> Unit = { _, _, _ -> },
     val setReply: (ChatToken, Long?) -> Unit = { _, _ -> },

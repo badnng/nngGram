@@ -7,6 +7,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import com.badnng.moe.chat.MediaFormat
 import com.badnng.moe.chat.ChatError
 import com.badnng.moe.chat.AttachmentKind
+import com.badnng.moe.chat.AttachmentLease
 import com.badnng.moe.chat.LocalAttachment
 import com.badnng.moe.chat.ChatResult
 import com.badnng.moe.chat.RichMessageText
@@ -30,6 +31,7 @@ expect fun MediaPreview(
     alignTopStart: Boolean = false,
     onPrepared: ((Boolean) -> Unit)? = null,
     outputGate: MediaOutputGate? = null,
+    sourceLease: AttachmentLease? = null,
 )
 
 @Composable
