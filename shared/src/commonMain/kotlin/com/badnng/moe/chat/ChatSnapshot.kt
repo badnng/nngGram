@@ -9,6 +9,7 @@ import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.persistentSetOf
 
 enum class ChatMutationKind { DELETE, FORWARD }
+enum class BotStartState { HIDDEN, CHECKING, READY }
 
 /** Content is transient UI state. Never serialize this snapshot into diagnostics. */
 @Immutable
@@ -118,6 +119,7 @@ data class ChatSnapshot(
     val linkConfirmationDomains: PersistentSet<String>? = null,
     val navigationFailureRevision: Long = 0,
     val reportSpam: ChatReportSpamState = ChatReportSpamState(),
+    val botStart: BotStartState = BotStartState.HIDDEN,
 ) {
     override fun toString() = "ChatSnapshot(<redacted>)"
 }

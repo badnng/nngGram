@@ -36,6 +36,7 @@ internal class ChatController(
     private var snapshot = ChatSnapshot(token = ChatToken(generation, 0, null))
     private var chats = persistentMapOf<Long, ChatItem>()
     private var names = persistentMapOf<Long, String>()
+    private val botProfiles = mutableMapOf<Long, ChatBotProfile>()
     private val forwardSourceNames = linkedMapOf<ForwardSourceIdentity, String>()
     private val forwardSourceRequests = mutableMapOf<ForwardSourceIdentity, Long>()
     private val attemptedForwardSources = mutableSetOf<ForwardSourceIdentity>()
@@ -250,6 +251,7 @@ internal class ChatController(
         accountRequest = null
         linkDomainsRequest = null
         pendingProfiles.clear()
+        botProfiles.clear()
         forwardSourceNames.clear()
         forwardSourceRequests.clear()
         attemptedForwardSources.clear()
@@ -260,7 +262,8 @@ internal class ChatController(
         chatAppearances.clear()
         appearanceVersions.clear()
         historyMessageIds.clear()
-        snapshot = snapshot.copy(enabled = false, account = null, headerStatus = ChatHeaderStatus(), stickerOutlines = persistentMapOf(),
+        snapshot = snapshot.copy(enabled = false, account = null, headerStatus = ChatHeaderStatus(),
+            botStart = BotStartState.HIDDEN, stickerOutlines = persistentMapOf(),
             forwardSourceNames = persistentMapOf(), senderAppearances = persistentMapOf(),
             appearanceCatalog = com.badnng.moe.settings.SettingsProfileColorsCatalog(), linkConfirmationDomains = null)
     }
@@ -402,6 +405,7 @@ internal class ChatController(
                     canSendVoiceNotes = event.canSendVoiceNotes)
             }
             is ChatEvent.ProtectedContent -> updateChat(event.chatId) { copy(hasProtectedContent = event.hasProtectedContent) }
+            is ChatEvent.Blocked -> updateChat(event.chatId) { copy(isBlocked = event.isBlocked) }
             is ChatEvent.ActionBar -> {
                 spamCapabilityChanged(event.chatId)
                 updateChat(event.chatId) { copy(actionBar = event.actionBar) }
@@ -589,6 +593,8 @@ internal class ChatController(
                 else {
                     names = names.putting(event.id, event.name)
                     event.profile?.takeIf { it.userId == event.id && it.userId > 0 }?.let { profile ->
+                        val bot = profile.bot
+                        if (bot != null) botProfiles[profile.userId] = bot else botProfiles.remove(profile.userId)
                         profile.appearance?.let { rememberUserAppearance(profile.userId, it) }
                         val avatar = profile.avatar
                         if (avatar == null) userAvatars.remove(profile.userId)
@@ -1960,6 +1966,24 @@ internal class ChatController(
             }
         }
         nextPage()
+    }
+
+    fun startBot(token: ChatToken) {
+        val chatId = token.chatId ?: return
+        if (!valid(token) || !isAccountAllowed() || sendRequest != null || activeTextBatch != null ||
+            botStartState(chats[chatId]) != BotStartState.READY) return
+        // A normal start has no deep-link parameter and no composer reply or draft ownership.
+        send(token, acceptedText = null, clearReplyOnAcceptance = false, capturedReply = CapturedReply(null, 0)) { _, result ->
+            session.sendRichText(chatId, RichMessageText("/start"), null, result)
+        }
+    }
+
+    private fun botStartState(chat: ChatItem?): BotStartState {
+        val bot = chat?.privateUserId?.let(botProfiles::get)
+        if (chat == null || bot?.accessible != true || chat.isBlocked || !chat.canSend || chat.lastMessage != null ||
+            messages.isNotEmpty() || snapshot.historyHasNewer || snapshot.editTarget != null) return BotStartState.HIDDEN
+        return if (snapshot.historyEnd && !snapshot.historyLoading && snapshot.historyError == null) BotStartState.READY
+        else BotStartState.CHECKING
     }
 
     fun sendText(token: ChatToken, text: String) = sendText(token, RichMessageText(text))
@@ -3777,12 +3801,15 @@ internal class ChatController(
         val now = nowMillis()
         headerActivities.entries.removeAll { it.value.expiresAtMillis <= now }
         val selectedId = snapshot.token.chatId
+        val selected = chats[selectedId]
+        val botProfile = selected?.privateUserId?.let(botProfiles::get)
         val page = listPages[snapshot.activeList] ?: ListPage()
         val peers = currentPeerPresentation()
         snapshot = snapshot.copy(
             items = activeChatItems(snapshot.activeList),
             knownChats = knownChatItems(peers.metadataChats),
-            selected = chats[selectedId],
+            selected = selected,
+            botStart = botStartState(selected),
             reportSpam = selectedId?.let { spamState(it).copy(available = spamAvailable(chats[it])) } ?: ChatReportSpamState(),
             replyTarget = snapshot.replyTarget?.id?.let(::replyableMessage),
             messages = displayedMessages(now),
@@ -3791,8 +3818,9 @@ internal class ChatController(
             senderAppearances = peers.appearances,
             forwardSourceNames = peers.forwardNames,
             senderAvatars = messageSenderAvatars,
-            headerStatus = ChatHeaderStatus(memberCount = chats[selectedId]?.memberCount,
-                onlineCount = onlineMemberCount, activity = headerActivities.values.lastOrNull()),
+            headerStatus = ChatHeaderStatus(memberCount = selected?.memberCount,
+                onlineCount = onlineMemberCount, activity = headerActivities.values.lastOrNull(),
+                isBot = botProfile != null, botActiveUserCount = botProfile?.activeUserCount),
             listLoading = page.request != null,
             listEnd = page.end,
             listError = page.error,

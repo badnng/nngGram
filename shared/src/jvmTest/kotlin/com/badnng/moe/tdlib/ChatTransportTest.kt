@@ -6,6 +6,30 @@ import kotlin.test.*
 
 class ChatTransportTest {
     @Test
+    fun botStartMetadataComesFromNativeUserTypeAndMessageBlockState() {
+        val updates = mutableListOf<ChatEvent>()
+        val mapper = TdChatUpdateMapper(updates::add)
+        val native = TdApi.User().apply {
+            id = 7
+            firstName = "synthetic bot"
+            haveAccess = true
+            type = TdApi.UserTypeBot().apply { activeUserCount = 12 }
+        }
+        mapper.accept(TdApi.UpdateUser(native))
+        assertEquals(ChatBotProfile(true, 12), assertIs<ChatEvent.SenderName>(updates.last()).profile?.bot)
+        native.haveAccess = false
+        mapper.accept(TdApi.UpdateUser(native))
+        assertEquals(ChatBotProfile(false, 12), assertIs<ChatEvent.SenderName>(updates.last()).profile?.bot)
+        native.type = TdApi.UserTypeRegular()
+        mapper.accept(TdApi.UpdateUser(native))
+        assertNull(assertIs<ChatEvent.SenderName>(updates.last()).profile?.bot)
+        mapper.accept(TdApi.UpdateChatBlockList(7, TdApi.BlockListMain()))
+        assertEquals(ChatEvent.Blocked(7, true), updates.last())
+        mapper.accept(TdApi.UpdateChatBlockList(7, TdApi.BlockListStories()))
+        assertEquals(ChatEvent.Blocked(7, false), updates.last())
+    }
+
+    @Test
     fun mainListLoadsThroughUpdatesAndOnly404MeansEndOfList() {
         val harness = Harness()
         val results = mutableListOf<ChatResult<ChatLoadResult>>()

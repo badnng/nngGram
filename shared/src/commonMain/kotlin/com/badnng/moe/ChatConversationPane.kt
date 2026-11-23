@@ -92,6 +92,7 @@ internal fun ConversationPane(
     // Navigation ownership is independent of activity: a popup pauses the timeline
     // while remaining interactive, whereas a departing page must close every popup.
     val currentPageInteractive by rememberUpdatedState(pageInteractive)
+    val showBotStart = snapshot.botStart != BotStartState.HIDDEN
     val compactLayout = LocalDesktopChatLayout.current.compact
     val horizontalPadding = 24.dp
     val headerTopPadding = if (compactLayout) 16.dp else 20.dp
@@ -194,6 +195,7 @@ internal fun ConversationPane(
     val canReturnToComposer by rememberUpdatedState({
         currentPageInteractive && !outgoingWindow && currentSnapshot.enabled && currentSnapshot.token == token &&
             currentSnapshot.selected?.canSend == true && currentSnapshot.editTarget == null &&
+            currentSnapshot.botStart == BotStartState.HIDDEN &&
             composerWindow.isWindowFocused && photoToken == null && attachmentToken == null && voiceToken == null &&
             !showStickers && enlarged == null && !videoExpanded
     })
@@ -204,6 +206,26 @@ internal fun ConversationPane(
         onDispose { owner?.let(modalFocusReturn::unregister) }
     }
     val editing = snapshot.editTarget
+    LaunchedEffect(token, showBotStart) {
+        if (showBotStart) {
+            showStickers = false
+            photoToken = null
+            attachmentToken = null
+            modalFocusReturn.cancel(photoFocusIntent)
+            modalFocusReturn.cancel(attachmentFocusIntent)
+            photoFocusIntent = null
+            attachmentFocusIntent = null
+            photoDraftTransfer = null
+            attachmentDraftTransfer = null
+            photoSubmitted = false
+            attachmentSubmitted = false
+            if (voiceToken != null) {
+                voiceControl.cancel()
+                voiceToken = null
+                voiceSubmitted = false
+            }
+        }
+    }
     // Keep the normal per-chat draft owned by the workspace. Entering an edit replaces only
     // the field's active value; cancel/success exposes that untouched draft and its selection.
     var editValue by remember(token, editing?.id, snapshot.editDraftRevision) {
@@ -450,7 +472,7 @@ internal fun ConversationPane(
         }
     }
     LaunchedEffect(snapshot.replyTarget?.id, snapshot.replyQuote, pageInteractive) {
-        if (pageInteractive && chat.canSend && snapshot.replyQuote != null && snapshot.editTarget == null && !snapshot.sendPending) {
+        if (pageInteractive && chat.canSend && !showBotStart && snapshot.replyQuote != null && snapshot.editTarget == null && !snapshot.sendPending) {
             composerFocusRequester.requestFocus()
         }
     }
@@ -984,7 +1006,13 @@ internal fun ConversationPane(
                 composerActionError?.let { ChatErrorText(it) }
                     if (editing != null) snapshot.editError?.let { ChatErrorText(it) }
                     else if (snapshot.sendErrorChatId == chat.id) snapshot.sendError?.let { ChatErrorText(it) }
-                    Box(Modifier.fillMaxWidth().onPreviewKeyEvent {
+                    if (snapshot.botStart == BotStartState.READY) {
+                        ChatButton("开始", modifier = Modifier.fillMaxWidth(), primary = true,
+                            enabled = pageInteractive && snapshot.enabled && !snapshot.sendPending) {
+                            if (currentPageInteractive && currentSnapshot.enabled && currentSnapshot.token == token &&
+                                currentSnapshot.botStart == BotStartState.READY && !currentSnapshot.sendPending) features.startBot(token)
+                        }
+                    } else if (!showBotStart) Box(Modifier.fillMaxWidth().onPreviewKeyEvent {
                         if (voiceToken == null) false else {
                             if (it.key == Key.Escape && it.type == KeyEventType.KeyUp) voiceControl.cancel()
                             else if (currentPageInteractive && voiceControl.isLocked && !snapshot.sendPending && !voiceSubmitted &&
@@ -1205,24 +1233,26 @@ internal fun ConversationPane(
             features.closeReactions(token)
         }, anchor = reactionTarget?.let { messageBounds[it] })
     }
-    StickerPicker(showStickers && pageInteractive, snapshot, features, active, onDismiss = { showStickers = false; stickerAutoHide = false },
+    StickerPicker(showStickers && pageInteractive && !showBotStart, snapshot, features, active, onDismiss = { showStickers = false; stickerAutoHide = false },
         anchor = stickerAnchor, onMountedChange = { stickerPickerMounted = it },
         onHoverChanged = { hovered -> stickerPanelHovered = hovered; if (hovered) stickerAutoHide = true },
         onSent = { sentToken ->
             // The explicit sticker action returns to this field; a later native result never owns focus.
             if (currentPageInteractive && currentSnapshot.enabled && currentSnapshot.token == sentToken &&
-                currentSnapshot.selected?.canSend == true && currentSnapshot.editTarget == null && voiceToken == null) {
+                currentSnapshot.selected?.canSend == true && currentSnapshot.editTarget == null &&
+                currentSnapshot.botStart == BotStartState.HIDDEN && voiceToken == null) {
                 composerFocusRequester.requestFocus()
             }
         })
-    PhotoAttachmentDialog(show = pageInteractive && photoToken != null && editing == null,
+    PhotoAttachmentDialog(show = pageInteractive && !showBotStart && photoToken != null && editing == null,
         onDismiss = {
             modalFocusReturn.cancel(photoFocusIntent)
             photoFocusIntent = null
             photoToken = null; photoSubmitted = false; photoDraftTransfer = null
         }, onSend = { path, caption ->
         photoDraftTransfer?.takeIf { !photoSubmitted && currentPageInteractive && photoToken == it.token &&
-            it.token == currentSnapshot.token && currentSnapshot.editTarget == null }?.let { transfer ->
+            it.token == currentSnapshot.token && currentSnapshot.editTarget == null &&
+            currentSnapshot.botStart == BotStartState.HIDDEN }?.let { transfer ->
             photoSubmitted = true
             val focusIntent = modalFocusReturn.begin(transfer.token)
             photoFocusIntent = focusIntent
@@ -1255,14 +1285,15 @@ internal fun ConversationPane(
     }, pending = editing != null || photoSubmitted || snapshot.sendPending || (photoToken != null && photoToken != token),
         error = if (photoToken != null && photoToken != token) ChatError.NOT_READY
             else photoError, initialCaption = photoDraftTransfer?.caption ?: TextFieldValue())
-    AttachmentDialog(show = pageInteractive && attachmentToken != null && editing == null, kind = attachmentKind,
+    AttachmentDialog(show = pageInteractive && !showBotStart && attachmentToken != null && editing == null, kind = attachmentKind,
         onDismiss = {
             modalFocusReturn.cancel(attachmentFocusIntent)
             attachmentFocusIntent = null
             attachmentToken = null; attachmentSubmitted = false; attachmentDraftTransfer = null
         }, onSend = { attachment, caption ->
             attachmentDraftTransfer?.takeIf { !attachmentSubmitted && currentPageInteractive && attachmentToken == it.token &&
-                it.token == currentSnapshot.token && currentSnapshot.editTarget == null }?.let { transfer ->
+                it.token == currentSnapshot.token && currentSnapshot.editTarget == null &&
+                currentSnapshot.botStart == BotStartState.HIDDEN }?.let { transfer ->
                 attachmentSubmitted = true
                 val focusIntent = modalFocusReturn.begin(transfer.token)
                 attachmentFocusIntent = focusIntent

@@ -71,13 +71,15 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
         else modalFocusReturn.cancel(confirmedFocusIntent)
     }
     fun cancel() = close(returnFocus = false)
-    LaunchedEffect(snapshot.token, snapshot.enabled, snapshot.editTarget?.id) {
-        if (sourceToken != null && (!snapshot.enabled || sourceToken != snapshot.token || snapshot.editTarget != null)) cancel()
+    LaunchedEffect(snapshot.token, snapshot.enabled, snapshot.editTarget?.id, snapshot.botStart) {
+        if (sourceToken != null && (!snapshot.enabled || sourceToken != snapshot.token || snapshot.editTarget != null ||
+                snapshot.botStart != BotStartState.HIDDEN)) cancel()
     }
     DisposableEffect(Unit) { onDispose { job?.cancel(); batch?.close(); retainedBatch?.close() } }
     val request: (() -> Unit)? = clipboard?.takeIf { snapshot.editTarget == null }?.let { native -> ({
         val source = latestSnapshot
-        if (source.enabled && source.editTarget == null && !preparing && !dialogMounted && batch == null && !preparationFailed &&
+        if (source.enabled && source.editTarget == null && source.botStart == BotStartState.HIDDEN &&
+            !preparing && !dialogMounted && batch == null && !preparationFailed &&
             source.selected?.id == source.token.chatId && source.token.chatId != null) {
             sourceToken = source.token
             val capturedRevision = ++revision

@@ -12,6 +12,7 @@ data class AccountProfile(
     val avatar: MediaFile? = null,
     val isPremium: Boolean = false,
     val appearance: com.badnng.moe.settings.SettingsProfileColorsValues? = null,
+    val bot: ChatBotProfile? = null,
 ) {
     override fun toString() = "AccountProfile(<redacted>)"
 }

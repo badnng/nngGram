@@ -2167,6 +2167,7 @@ class TdEngine(
     fun loadNewerMessages(token: ChatToken) = chatInput(token) { it.loadNewer(token) }
     fun sendText(token: ChatToken, text: String) = chatInput(token) { it.sendText(token, text) }
     fun sendText(token: ChatToken, text: RichMessageText, draftRevision: Long = 0) = chatInput(token) { it.sendText(token, text, draftRevision) }
+    fun startBot(token: ChatToken) = chatInput(token) { it.startBot(token) }
     fun rememberHistoryAnchor(token: ChatToken, messageId: Long) = chatInput(token) { it.rememberHistoryAnchor(token, messageId) }
     fun loadHistoryAnchor(token: ChatToken, messageId: Long) = chatInput(token) { it.loadHistoryAnchor(token, messageId) }
     fun openReplyMessage(token: ChatToken, sourceMessageId: Long) = chatInput(token) { it.openReplyMessage(token, sourceMessageId) }

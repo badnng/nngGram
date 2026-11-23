@@ -10,6 +10,83 @@ import kotlin.test.*
 
 class ChatControllerTest {
     @Test
+    fun botStartSendsPlainCommandOnceAndLeavesTheDraftUnowned() {
+        val fixture = Fixture()
+        fixture.event(ChatEvent.NewChat(ChatItem(1, "synthetic bot", order = 100, privateUserId = 7)))
+        fixture.event(ChatEvent.SenderName(7, "synthetic bot", profile = AccountProfile(7, "synthetic bot",
+            bot = ChatBotProfile(accessible = true, activeUserCount = 13464))))
+        fixture.select(1)
+        val token = fixture.state.token
+        assertTrue(fixture.state.headerStatus.isBot)
+        assertEquals(13464, fixture.state.headerStatus.botActiveUserCount)
+        assertEquals(BotStartState.CHECKING, fixture.state.botStart)
+        fixture.controller.startBot(token)
+        assertTrue(fixture.transport.sends.isEmpty())
+
+        fixture.history(emptyList())
+        assertEquals(BotStartState.READY, fixture.state.botStart)
+        fixture.controller.startBot(token)
+        fixture.controller.startBot(token)
+        with(fixture.transport.sends.single()) {
+            assertEquals(1L, chatId)
+            assertEquals("/start", text)
+            assertNull(replyId)
+            assertTrue(fixture.state.sendPending)
+            result(ChatResult(error = ChatError.RATE_LIMITED))
+        }
+        fixture.flush()
+        assertEquals(ChatError.RATE_LIMITED, fixture.state.sendError)
+        assertEquals(BotStartState.READY, fixture.state.botStart)
+        assertFalse(fixture.state.sendPending)
+
+        fixture.controller.startBot(token)
+        fixture.transport.sends.last().result(ChatResult(message(20, text = "/start", delivery = MessageDelivery.PENDING)))
+        fixture.flush()
+        assertEquals(BotStartState.HIDDEN, fixture.state.botStart)
+        assertEquals("/start", fixture.state.messages.single().text)
+        assertNull(fixture.state.acceptedSendText)
+        assertFalse(fixture.state.sendPending)
+        fixture.controller.startBot(token)
+        assertEquals(2, fixture.transport.sends.size)
+    }
+
+    @Test
+    fun botStartRevalidatesNativeIdentityPermissionAndCurrentSelection() {
+        val fixture = Fixture()
+        fixture.event(ChatEvent.NewChat(ChatItem(1, "synthetic bot", order = 100, privateUserId = 7)))
+        fixture.event(ChatEvent.NewChat(ChatItem(2, "Bot-like title", order = 200, privateUserId = 8)))
+        fixture.select(1)
+        fixture.history(emptyList())
+        val token = fixture.state.token
+        assertEquals(BotStartState.HIDDEN, fixture.state.botStart)
+
+        fixture.event(ChatEvent.SenderName(7, "synthetic bot", profile = AccountProfile(7, "synthetic bot",
+            bot = ChatBotProfile(accessible = true, activeUserCount = null))))
+        assertEquals(BotStartState.READY, fixture.state.botStart)
+        fixture.event(ChatEvent.Blocked(1, true))
+        assertEquals(BotStartState.HIDDEN, fixture.state.botStart)
+        fixture.controller.startBot(token)
+        fixture.event(ChatEvent.Blocked(1, false))
+        fixture.event(ChatEvent.Permissions(1, false))
+        assertEquals(BotStartState.HIDDEN, fixture.state.botStart)
+        fixture.controller.startBot(token)
+        fixture.event(ChatEvent.Permissions(1, true))
+        assertEquals(BotStartState.READY, fixture.state.botStart)
+
+        fixture.select(2)
+        fixture.history(emptyList())
+        assertEquals(BotStartState.HIDDEN, fixture.state.botStart)
+        fixture.controller.startBot(token)
+        fixture.controller.startBot(fixture.state.token)
+        fixture.select(1)
+        fixture.history(listOf(message(10)))
+        fixture.history(emptyList())
+        assertEquals(BotStartState.HIDDEN, fixture.state.botStart)
+        fixture.controller.startBot(fixture.state.token)
+        assertTrue(fixture.transport.sends.isEmpty())
+    }
+
+    @Test
     fun unrelatedFileUpdatesReuseOrderedSnapshotsAndRetrySecondsRefreshWhenDue() {
         val fixture = Fixture()
         fixture.chat(1, 100)

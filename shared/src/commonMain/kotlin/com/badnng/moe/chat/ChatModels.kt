@@ -110,9 +110,12 @@ data class ChatItem(
     /** Native membership is independent of ordering positions; null means not known. */
     val chatLists: PersistentSet<ChatListRef>? = null,
     val appearance: com.badnng.moe.settings.SettingsProfileColorsValues? = null,
+    val isBlocked: Boolean = false,
 ) {
     override fun toString() = "ChatItem(redacted)"
 }
+
+data class ChatBotProfile(val accessible: Boolean, val activeUserCount: Int?)
 
 @Immutable
 data class ChatToken(val generation: Long, val selection: Long, val chatId: Long?)
@@ -166,6 +169,7 @@ sealed class ChatEvent {
     data class NotificationMuted(val chatId: Long, val muted: Boolean) : ChatEvent()
     data class Photo(val chatId: Long, val avatar: MediaFile?) : ChatEvent()
     data class ProtectedContent(val chatId: Long, val hasProtectedContent: Boolean) : ChatEvent()
+    data class Blocked(val chatId: Long, val isBlocked: Boolean) : ChatEvent()
     data class FileUpdated(val file: MediaFile) : ChatEvent()
     data class Folders(val folders: List<ChatFolderInfo>, val mainPosition: Int = 0, val tagsEnabled: Boolean = false) : ChatEvent()
     data class ListMembership(val chatId: Long, val list: ChatListRef, val added: Boolean) : ChatEvent()

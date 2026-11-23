@@ -689,6 +689,7 @@ private fun NucleusApplicationScope.ConnectedDesktop(toastActivationLaunch: Bool
                     setReply = { token, messageId -> if (!exitRequested) engine.setReply(token, messageId) },
                     setQuote = { token, messageId, quote -> if (!exitRequested) engine.setQuote(token, messageId, quote) },
                     loadReactions = { token, messageId -> if (!exitRequested) engine.loadReactions(token, messageId) },
+                    startBot = { token -> if (!exitRequested) engine.startBot(token) },
                     closeReactions = { token -> if (!exitRequested) engine.closeReactions(token) },
                     setReaction = { token, messageId, emoji, add -> if (!exitRequested) engine.setReaction(token, messageId, emoji, add) },
                     setCustomReaction = { token, messageId, emojiId, add -> if (!exitRequested) engine.setCustomReaction(token, messageId, emojiId, add) },

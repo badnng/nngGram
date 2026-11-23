@@ -516,7 +516,7 @@ internal class TdChatUpdateMapper(private val emit: (ChatEvent) -> Unit) {
                         access.type == Type.SUPERGROUP && supergroups[access.groupId]?.member == true
                     }, actionBar = mapChatActionBar(chat.actionBar), canBeReported = chat.canBeReported,
                     canLeave = joined(chats.getValue(chat.id)), chatLists = chat.chatLists?.mapNotNull(::mapChatList)?.toSet()?.toPersistentSet(),
-                    appearance = mapPeerAppearance(chat))))
+                    appearance = mapPeerAppearance(chat), isBlocked = chat.blockList is TdApi.BlockListMain)))
             }
             is TdApi.UpdateChatAccentColors -> emit(ChatEvent.ChatAppearance(update.chatId, mapPeerAppearance(update)))
             is TdApi.UpdateChatPosition -> mapChatList(update.position?.list)?.let {
@@ -555,6 +555,7 @@ internal class TdChatUpdateMapper(private val emit: (ChatEvent) -> Unit) {
             }
             is TdApi.UpdateChatPhoto -> emit(ChatEvent.Photo(update.chatId, update.photo?.small?.let(::mapMediaFile)))
             is TdApi.UpdateChatHasProtectedContent -> emit(ChatEvent.ProtectedContent(update.chatId, update.hasProtectedContent))
+            is TdApi.UpdateChatBlockList -> emit(ChatEvent.Blocked(update.chatId, update.blockList is TdApi.BlockListMain))
             is TdApi.UpdateChatActionBar -> emit(ChatEvent.ActionBar(update.chatId, mapChatActionBar(update.actionBar)))
             is TdApi.UpdateChatFolders -> {
                 emit(ChatEvent.Folders(update.chatFolders.orEmpty().filterNotNull().map(::mapFolderInfo), update.mainChatListPosition, update.areTagsEnabled))
@@ -742,4 +743,8 @@ internal fun mapAccountProfile(user: TdApi.User) = AccountProfile(
     avatar = user.profilePhoto?.small?.let(::mapMediaFile),
     isPremium = user.isPremium,
     appearance = mapPeerAppearance(user),
+    bot = (user.type as? TdApi.UserTypeBot)?.let { type ->
+        ChatBotProfile(user.haveAccess && user.paidMessageStarCount == 0L,
+            type.activeUserCount.takeIf { it > 0 })
+    },
 )

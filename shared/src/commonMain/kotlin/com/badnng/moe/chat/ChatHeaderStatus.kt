@@ -22,6 +22,8 @@ data class ChatHeaderStatus(
     val memberCount: Int? = null,
     val onlineCount: Int? = null,
     val activity: ChatActivity? = null,
+    val isBot: Boolean = false,
+    val botActiveUserCount: Int? = null,
 ) {
     override fun toString() = "ChatHeaderStatus(<redacted>)"
 }

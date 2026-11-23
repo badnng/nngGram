@@ -87,4 +87,5 @@ data class ChatFeatureActions(
     val cancelSendLatestNavigation: (ChatToken) -> Unit = {},
     val reportSpamAndLeave: (ChatToken) -> Unit = {},
     val dismissSpamBar: (ChatToken) -> Unit = {},
+    val startBot: (ChatToken) -> Unit = {},
 )
