@@ -139,6 +139,8 @@ internal class ChatController(
     private val pendingEdits = mutableMapOf<Long, PendingEdit>()
     private var editCaption = false
     private var mutationRequest: Long? = null
+    private var messageBatchCapabilitiesRequest = 0L
+    private var batchMutationPreflight: (() -> Unit)? = null
     private val outstandingMutations = mutableSetOf<Long>()
     private val replyRequests = mutableMapOf<Long, Long>()
     private val attemptedReplies = mutableSetOf<Long>()
@@ -225,6 +227,7 @@ internal class ChatController(
     fun deactivate() {
         deactivated = true
         cancelSupportOpening()
+        cancelPreflightMessageBatch()
         autoMedia.close()
         releasePageDownloads()
         session.retireDownloads()
@@ -556,8 +559,9 @@ internal class ChatController(
                 }
                 if (event.permanent) event.messageIds.forEach { ownedAttachmentSends.remove(MessageKey(event.chatId, it))?.release() }
                 event.messageIds.forEach { id ->
-                    confirmedDraftMessages.remove(MessageKey(event.chatId, id))
-                    rememberedHistoryAnchors.remove(MessageKey(event.chatId, id))
+                    val key = MessageKey(event.chatId, id)
+                    confirmedDraftMessages.remove(key)
+                    rememberedHistoryAnchors.remove(key)
                     if (lastHistoryAnchors[event.chatId] == id) lastHistoryAnchors.remove(event.chatId)
                     replyNavigation.removeAll { it.origin == MessageKey(event.chatId, id) }
                     reactionUpdates.remove(MessageKey(event.chatId, id))
@@ -970,6 +974,7 @@ internal class ChatController(
 
     private fun resetSelection(chatId: Long?, captureUnread: Boolean = true) {
         cancelSupportOpening()
+        cancelPreflightMessageBatch()
         autoMedia.clearPage()
         releasePageDownloads()
         sendLatestRequest = null
@@ -2436,6 +2441,86 @@ internal class ChatController(
         snapshot = snapshot.copy(actionsMessageId = null, actionsLoading = false, actionsError = null, messageActions = null)
     }
 
+    fun loadMessageBatchCapabilities(token: ChatToken, messageIds: List<Long>, result: (ChatResult<MessageBatchCapabilities>) -> Unit) {
+        if (!valid(token) || !isAccountAllowed()) { result(ChatResult(error = ChatError.NOT_READY)); return }
+        val ids = selectedBatchIds(token, messageIds)
+        if (ids == null) { result(ChatResult(error = ChatError.FORBIDDEN)); return }
+        val request = ++sequence
+        messageBatchCapabilitiesRequest = request
+        resolveMessageBatchCapabilities(token, ids, isCurrent = { messageBatchCapabilitiesRequest == request }, result = result)
+    }
+
+    private fun selectedBatchIds(token: ChatToken, messageIds: List<Long>): List<Long>? {
+        if (messageIds.size !in 1..MAX_SELECTED_MESSAGES) return null
+        val ids = messageIds.distinct().sorted()
+        return ids.takeIf { it.size == messageIds.size && currentBatchMessages(token, it) != null }
+    }
+
+    private fun currentBatchMessages(token: ChatToken, ids: List<Long>): List<ChatMessage>? {
+        if (!valid(token) || token.chatId == null || token.chatId !in chats) return null
+        return ids.map { id ->
+            messageForActions(id)?.takeIf { it.canEnterMessageSelection(token.chatId) } ?: return null
+        }
+    }
+
+    /** Keep the preflight on the actor so cancellation/identity are checked between native reads. */
+    private fun resolveMessageBatchCapabilities(token: ChatToken, ids: List<Long>, isCurrent: () -> Boolean,
+        result: (ChatResult<MessageBatchCapabilities>) -> Unit) {
+        val chatId = checkNotNull(token.chatId)
+        var canForward = true
+        var canDeleteForSelf = true
+        var canDeleteForAll = true
+        fun next(index: Int) {
+            if (!valid(token) || !isAccountAllowed() || !isCurrent()) {
+                result(ChatResult(error = ChatError.NOT_READY)); return
+            }
+            if (index == ids.size) {
+                if (currentBatchMessages(token, ids) == null) { result(ChatResult(error = ChatError.FORBIDDEN)); return }
+                val source = checkNotNull(chats[chatId])
+                result(ChatResult(MessageBatchCapabilities(
+                    canForward = canForward && !source.hasProtectedContent && !source.isSecret,
+                    canDeleteForSelf = canDeleteForSelf && source.supergroupId == null && !source.isChannel && !source.isSecret,
+                    canDeleteForAll = canDeleteForAll,
+                )))
+                return
+            }
+            val id = ids[index]
+            if (messageForActions(id)?.canEnterMessageSelection(chatId) != true) {
+                result(ChatResult(error = ChatError.FORBIDDEN)); return
+            }
+            safely<MessageActions>({ session.messageActions(chatId, id, it) }) { response ->
+                val actions = response.value
+                if (response.error != null || actions == null) {
+                    result(ChatResult(error = errorOf(response), code = response.code)); return@safely
+                }
+                canForward = canForward && actions.canForward
+                canDeleteForSelf = canDeleteForSelf && actions.canDeleteForSelf
+                canDeleteForAll = canDeleteForAll && actions.canDeleteForAll
+                next(index + 1)
+            }
+        }
+        next(0)
+    }
+
+    /** Permission reads may be discarded when the account gate closes. A submitted write settles separately. */
+    fun cancelPreflightMessageBatch() {
+        val cancel = batchMutationPreflight ?: return
+        batchMutationPreflight = null
+        cancel()
+    }
+
+    private fun <T> authorizeBatchMutation(token: ChatToken, ids: List<Long>, kind: ChatMutationKind,
+        completed: (ChatResult<T>) -> Unit, submit: (Long, ChatResult<MessageBatchCapabilities>) -> Unit) {
+        val request = beginMutation(ids.first(), kind)
+        val cancel = { finishBatchMutation(token, request, ChatResult(error = ChatError.NOT_READY), completed) }
+        batchMutationPreflight = cancel
+        resolveMessageBatchCapabilities(token, ids, isCurrent = { batchMutationPreflight === cancel }) { response ->
+            if (batchMutationPreflight !== cancel) return@resolveMessageBatchCapabilities
+            batchMutationPreflight = null
+            submit(request, response)
+        }
+    }
+
     fun loadReactions(token: ChatToken, messageId: Long) {
         val chatId = token.chatId ?: return
         if (!valid(token) || replyableMessage(messageId) == null) return
@@ -2731,6 +2816,72 @@ internal class ChatController(
         }
     }
 
+    fun deleteMessageBatch(token: ChatToken, messageIds: List<Long>, revoke: Boolean, completed: (ChatResult<Unit>) -> Unit) {
+        if (!valid(token) || !isAccountAllowed() || mutationRequest != null) {
+            completed(ChatResult(error = ChatError.NOT_READY)); return
+        }
+        val ids = selectedBatchIds(token, messageIds)
+        if (ids == null) { completed(ChatResult(error = ChatError.FORBIDDEN)); return }
+        val chatId = checkNotNull(token.chatId)
+        authorizeBatchMutation(token, ids, ChatMutationKind.DELETE, completed) { request, response ->
+            val allowed = response.value?.let { if (revoke) it.canDeleteForAll else it.canDeleteForSelf } == true
+            if (response.error != null || !allowed) {
+                finishBatchMutation(token, request, ChatResult(error = response.error ?: ChatError.FORBIDDEN, code = response.code), completed)
+                return@authorizeBatchMutation
+            }
+            safely<Unit>({ session.deleteAuthorizedMessageBatch(chatId, ids, revoke, it) }) { result ->
+                if (request !in outstandingMutations) return@safely
+                if (errorOf(result) == null) event(ChatEvent.Deleted(chatId, ids, permanent = true))
+                finishBatchMutation(token, request, result, completed)
+            }
+        }
+    }
+
+    fun forwardMessageBatch(token: ChatToken, messageIds: List<Long>, targetChatId: Long,
+        completed: (ChatResult<MessageBatchForwardResult>) -> Unit) {
+        if (!valid(token) || !isAccountAllowed() || mutationRequest != null) {
+            completed(ChatResult(error = ChatError.NOT_READY)); return
+        }
+        val ids = selectedBatchIds(token, messageIds)
+        if (ids == null || !acceptsForwardBatch(token, ids, targetChatId)) {
+            completed(ChatResult(error = ChatError.FORBIDDEN)); return
+        }
+        val chatId = checkNotNull(token.chatId)
+        authorizeBatchMutation(token, ids, ChatMutationKind.FORWARD, completed) { request, response ->
+            if (response.error != null || response.value?.canForward != true || !acceptsForwardBatch(token, ids, targetChatId)) {
+                finishBatchMutation(token, request, ChatResult(error = response.error ?: ChatError.FORBIDDEN, code = response.code), completed)
+                return@authorizeBatchMutation
+            }
+            val previousLastMessage = chats[targetChatId]?.lastMessage
+            safely<NativeMessageBatchForwardResult>({ session.forwardAuthorizedMessageBatch(chatId, ids, targetChatId, it) }) { result ->
+                if (request !in outstandingMutations) return@safely
+                // A native permission denial leaves the confirmed selection available. A missing
+                // response or a malformed result still leaves the actual forwarded subset unknown.
+                if (result.value == null && (result.code == 403 || result.code == 400 && result.error == ChatError.FORBIDDEN)) {
+                    finishBatchMutation(token, request, ChatResult(error = ChatError.FORBIDDEN, code = result.code), completed)
+                    return@safely
+                }
+                val sourceIds = ids.toSet()
+                val nativeAccepted = result.value?.accepted.orEmpty()
+                val accepted = nativeAccepted.filter { (source, message) -> source in sourceIds && message.chatId == targetChatId && message.id > 0 }
+                    .distinctBy { it.first }.distinctBy { it.second.id }
+                acceptForwardedMessages(targetChatId, previousLastMessage, accepted.map { it.second }, request)
+                val remainingKnown = result.value?.remainingSourceIdsKnown == true && accepted.size == nativeAccepted.size
+                val settlement = MessageBatchForwardResult(accepted.map { it.first }, ids.size, remainingKnown)
+                val error = result.error ?: ChatError.REQUEST_FAILED.takeIf { accepted.size != ids.size || !remainingKnown }
+                finishBatchMutation(token, request, ChatResult(settlement, error, result.code), completed)
+            }
+        }
+    }
+
+    private fun acceptsForwardBatch(token: ChatToken, ids: List<Long>, targetChatId: Long): Boolean {
+        val sourceChatId = token.chatId ?: return false
+        val source = chats[sourceChatId] ?: return false
+        val target = chats[targetChatId]?.takeIf { it.id != 0L && !it.isBlocked && !it.isSecret } ?: return false
+        return !source.hasProtectedContent && !source.isSecret &&
+            currentBatchMessages(token, ids)?.all(target::acceptsForward) == true
+    }
+
     fun forwardMessage(token: ChatToken, messageId: Long, targetChatId: Long) {
         val chatId = token.chatId ?: return
         if (!valid(token) || mutationRequest != null) return
@@ -2755,13 +2906,17 @@ internal class ChatController(
                 if (it == null && (forwarded.isEmpty() || forwarded.any { item -> item.chatId != targetChatId })) ChatError.REQUEST_FAILED else it
             }
             if (failure == null) {
-                forwarded.forEach { acceptMessage(it, request) }
-                val latest = forwarded.mapNotNull(::acknowledgedMessage).maxByOrNull { it.id }
-                if (latest != null) updateChat(targetChatId) {
-                    if (lastMessage == previousLastMessage || lastMessage?.id == latest.id) copy(lastMessage = latest) else this
-                }
+                acceptForwardedMessages(targetChatId, previousLastMessage, forwarded, request)
             }
             finishMutation(token, request, failure)
+        }
+    }
+
+    private fun acceptForwardedMessages(targetChatId: Long, previousLastMessage: ChatMessage?, forwarded: List<ChatMessage>, request: Long) {
+        forwarded.forEach { acceptMessage(it, request) }
+        val latest = forwarded.mapNotNull(::acknowledgedMessage).maxByOrNull { it.id } ?: return
+        updateChat(targetChatId) {
+            if (lastMessage == previousLastMessage || lastMessage?.id == latest.id) copy(lastMessage = latest) else this
         }
     }
 
@@ -2789,6 +2944,14 @@ internal class ChatController(
                 mutationRevision = snapshot.mutationRevision + if (error == null) 1 else 0)
         }
         emit()
+    }
+
+    private fun <T> finishBatchMutation(token: ChatToken, request: Long, result: ChatResult<T>, completed: (ChatResult<T>) -> Unit) {
+        if (!outstandingMutations.remove(request)) return
+        val current = valid(token) && mutationRequest == request
+        val error = errorOf(result)
+        finishMutation(token, request, error)
+        completed(if (current) result.copy(error = error) else ChatResult(error = ChatError.NOT_READY))
     }
 
     private fun mutationError(messageId: Long, kind: ChatMutationKind, error: ChatError) {
@@ -2822,8 +2985,9 @@ internal class ChatController(
             retryRequests.remove(key)
             val replacements = result.value.orEmpty()
             val failure = errorOf(result).let {
-                if (it == null && (replacements.isEmpty() || replacements.any { item -> item.chatId != chatId }))
-                    ChatError.REQUEST_FAILED else it
+                if (it == null && (replacements.isEmpty() || replacements.any { item ->
+                        item.chatId != chatId || item.id == 0L || item.id == messageId
+                    } || replacements.map(ChatMessage::id).toSet().size != replacements.size)) ChatError.REQUEST_FAILED else it
             }
             if (failure == null) {
                 ownedAttachmentRetryTargets[key] = replacements.toList()

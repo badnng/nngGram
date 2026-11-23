@@ -3,6 +3,7 @@ package com.badnng.moe
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -171,6 +173,14 @@ internal fun ConversationPane(
     var mutationTarget by remember { mutableStateOf<ChatMutationTarget?>(null) }
     var mutationSubmitted by remember { mutableStateOf(false) }
     var mutationRevisionAtSubmit by remember { mutableStateOf(0L) }
+    val messageSelection = rememberConversationMessageSelection(snapshot, pageInteractive && !outgoingWindow, features)
+    val selectingMessages = messageSelection.selected.ids.isNotEmpty() || messageSelection.review != null
+    val selectionFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(selectingMessages, pageInteractive, outgoingWindow, messageSelection.review) {
+        if (selectingMessages && pageInteractive && !outgoingWindow && messageSelection.review == null) {
+            selectionFocusRequester.requestFocus()
+        }
+    }
     var composerActionError by remember { mutableStateOf<ChatError?>(null) }
     var highlightedMessageId by remember(token) { mutableStateOf<Long?>(null) }
     var navigationHint by remember { mutableStateOf<String?>(null) }
@@ -185,7 +195,7 @@ internal fun ConversationPane(
     val mediaActive = active && windowAllowsMedia && pageInteractive && !showStickers && !stickerPickerMounted && photoToken == null && voiceToken == null && attachmentToken == null &&
         enlarged == null && menuMessageId == null && saveTarget == null &&
         reactionTarget == null && mutationTarget == null && !conversationMenuOpen && !conversationMenuMounted &&
-        !composerMenuOpen && !pinnedListOpen && !positioning && pendingEntryPosition == null
+        !composerMenuOpen && !pinnedListOpen && !positioning && !selectingMessages && pendingEntryPosition == null
     val reading = mediaActive && !videoExpanded
     val currentEditShortcutActive by rememberUpdatedState(mediaActive && !videoExpanded)
     val currentSnapshot by rememberUpdatedState(snapshot)
@@ -199,7 +209,7 @@ internal fun ConversationPane(
             currentSnapshot.selected?.canSend == true && currentSnapshot.editTarget == null &&
             currentSnapshot.botStart == BotStartState.HIDDEN &&
             composerWindow.isWindowFocused && photoToken == null && attachmentToken == null && voiceToken == null &&
-            !showStickers && enlarged == null && !videoExpanded
+            !showStickers && enlarged == null && !videoExpanded && !selectingMessages
     })
     DisposableEffect(modalFocusReturn, token, pageInteractive, outgoingWindow, composerFocusRequester) {
         val owner = if (pageInteractive && !outgoingWindow) modalFocusReturn.register(token, { canReturnToComposer() }) {
@@ -743,7 +753,14 @@ internal fun ConversationPane(
         LocalConversationMessageMenuViewport provides menuViewport,
         LocalReactionAdditionIntents provides reactionAdditionIntents) {
     Box(modifier.then(if (inheritedModalFocusReturn == null) Modifier.observeComposerModalFocusInput(modalFocusReturn)
-        else Modifier).background(MiuixTheme.colorScheme.surface)) {
+        else Modifier).onPreviewKeyEvent { event ->
+            if (!selectingMessages || !currentPageInteractive || messageSelection.review != null || event.key != Key.Escape) false
+            else {
+                if (event.type == KeyEventType.KeyUp) messageSelection.clear()
+                true
+            }
+        }.focusRequester(selectionFocusRequester).focusable(selectingMessages && pageInteractive && messageSelection.review == null)
+        .background(MiuixTheme.colorScheme.surface)) {
         ConversationOverlayLayout(content = { composerHeight ->
         val composerInset = with(density) {
             if (composerHeight > 0) (composerHeight + ConversationComposerBlurFeather.roundToPx()).toDp() else 0.dp
@@ -796,6 +813,7 @@ internal fun ConversationPane(
                                 val presentation = conversationMessagePresentation(message, chat,
                                     startsGroup = message.id !in continuationIds || snapshot.unreadBoundary?.firstUnreadMessageId == message.id,
                                     endsGroup = message.id in groupEndIds)
+                                Box(Modifier.fillMaxWidth()) {
                                 MessageBubble(message, sender = snapshot.senderLabel(message), retrying = message.id in snapshot.retryingIds,
                                     showSender = message.id !in continuationIds || snapshot.unreadBoundary?.firstUnreadMessageId == message.id,
                                     endsGroup = message.id in groupEndIds,
@@ -811,7 +829,7 @@ internal fun ConversationPane(
                                         (translations.result(message.translationMessage()) as? ChatTranslationResult.Translated)?.text else null,
                                     showTranslationOriginal = translationSettings.showOriginal,
                                     read = message.outgoing && message.delivery == MessageDelivery.SENT && message.id <= chat.lastReadOutboxId,
-                                    pageInteractive = pageInteractive && !outgoingWindow,
+                                    pageInteractive = pageInteractive && !outgoingWindow && !selectingMessages,
                                     onRetry = { if (currentPageInteractive) onRetry(message.id) }, snapshot = snapshot, features = features,
                                     messageInCurrentHistory = true,
                                     visible = enlarged == null && !videoExpanded && message.id in visibleIds,
@@ -940,9 +958,29 @@ internal fun ConversationPane(
                                         mutationSubmitted = false
                                         menuMessageId = null
                                     },
+                                    onSelectMessage = if (editing == null && voiceToken == null && message.canEnterMessageSelection(token.chatId)) ({
+                                        val latest = features.readCurrentChatSnapshot?.invoke() ?: currentSnapshot
+                                        if (currentPageInteractive && latest.token == token && latest.editTarget == null &&
+                                            !latest.mutationPending && voiceToken == null) {
+                                            menuMessageId = null
+                                            showStickers = false
+                                            features.closeMessageActions(token)
+                                            messageSelection.toggle(latest, message.id)
+                                        }
+                                    }) else null,
                                     onReadDetails = {
                                         if (currentPageInteractive) features.loadReadDetails(token, message.id)
                                     }, onSearchSender = { if (currentPageInteractive) onSearchSender(it) })
+                                    if (selectingMessages) ConversationMessageSelectionOverlay(
+                                        selected = message.id in messageSelection.selected.ids,
+                                        enabled = pageInteractive && !outgoingWindow && messageSelection.review == null,
+                                        onToggle = if (message.canEnterMessageSelection(token.chatId)) ({ extend ->
+                                            val latest = features.readCurrentChatSnapshot?.invoke() ?: currentSnapshot
+                                            if (currentPageInteractive && latest.token == token) messageSelection.toggle(latest, message.id, extend)
+                                        }) else null,
+                                        modifier = Modifier.matchParentSize(),
+                                    )
+                                }
                             }
                         }
                     }
@@ -975,7 +1013,9 @@ internal fun ConversationPane(
                 val available = constraints.maxDpSize(LocalDensity.current)
                 Column(Modifier.width(conversationHeaderWidth(available.width))
                     .onGloballyPositioned { headerBounds = it.boundsInWindow(clipBounds = false) }) {
-                    ConversationHeader(chat, snapshot, features, active, onBack,
+                    if (selectingMessages) ConversationSelectionBar(messageSelection, !chat.hasProtectedContent && !chat.isSecret,
+                        messageSelection::clear)
+                    else ConversationHeader(chat, snapshot, features, active, onBack,
                         menuOpen = pageInteractive && conversationMenuOpen, onMenuOpen = {
                             conversationMenuOpen = it && currentPageInteractive
                             if (it) conversationMenuMounted = true
@@ -986,7 +1026,7 @@ internal fun ConversationPane(
                         onTogglePinned = { if (currentPageInteractive) pinnedHidden = !pinnedHidden }, pinnedHidden = pinnedHidden,
                         onMenuDismissFinished = { if (!conversationMenuOpen) conversationMenuMounted = false },
                         adminsPopup = adminsPopup, connection = connection)
-                    if (translationSupported) ConversationTranslationBar(translating, pageInteractive, translationSettings, translations,
+                    if (!selectingMessages && translationSupported) ConversationTranslationBar(translating, pageInteractive, translationSettings, translations,
                         unavailable = translating && translationMessages().any { translations.result(it) == ChatTranslationResult.Unsupported },
                         onToggle = {
                             if (currentPageInteractive && currentSnapshot.selected?.supportsTranslation() == true) {
@@ -1000,9 +1040,9 @@ internal fun ConversationPane(
                                 }
                             }
                         })
-                    ChatReportSpamPanel(snapshot, features, pageInteractive = pageInteractive,
+                    if (!selectingMessages) ChatReportSpamPanel(snapshot, features, pageInteractive = pageInteractive,
                         modifier = Modifier.padding(top = 8.dp))
-                    if (!pinnedHidden) PinnedMessageBar(snapshot, features,
+                    if (!selectingMessages && !pinnedHidden) PinnedMessageBar(snapshot, features,
                         onOpenList = { if (currentPageInteractive) pinnedListOpen = true }, modifier = Modifier.padding(top = 8.dp))
                 }
             }
@@ -1023,8 +1063,10 @@ internal fun ConversationPane(
             .semantics { contentDescription = "消息输入区域" },
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             snapshot.readError?.let { Box(Modifier.padding(horizontal = horizontalPadding, vertical = 6.dp)) { ChatErrorText(it) } }
+            messageSelection.feedback?.let { Text(it, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary) }
             navigationHint?.let { Text(it, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary) }
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().then(if (selectingMessages) Modifier.workspacePageInput(false) else Modifier),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 composerActionError?.let { ChatErrorText(it) }
                     if (editing != null) snapshot.editError?.let { ChatErrorText(it) }
                     else if (snapshot.sendErrorChatId == chat.id) snapshot.sendError?.let { ChatErrorText(it) }
@@ -1046,7 +1088,7 @@ internal fun ConversationPane(
                     // measured record bar replaces its pixels. No second recording is created.
                     Box(Modifier.fillMaxWidth().graphicsLayer { alpha = if (voiceToken == null) 1f else 0f }
                         .then(if (voiceToken == null) Modifier else Modifier.clearAndSetSemantics {})) {
-                    ConversationComposer(
+                ConversationComposer(
                         value = if (editing != null) editValue else draft,
                         onValueChange = { if (voiceToken == null) {
                             if (editing != null) { editValue = it; sessionMemory.rememberEdit(editing, it, snapshot.editDraftRevision) }
@@ -1137,7 +1179,7 @@ internal fun ConversationPane(
                         }) else snapshot.replyTarget?.let { reply -> ({
                             ReplyComposerBar(reply, snapshot, onCancel = { features.setReply(token, null) }, features = features)
                         }) },
-                        interactive = pageInteractive,
+                        interactive = pageInteractive && !selectingMessages,
                     )
                     }
                     VoiceRecordingBar(show = pageInteractive && voiceToken != null, onDismiss = { voiceToken = null; voiceSubmitted = false },
@@ -1352,6 +1394,9 @@ internal fun ConversationPane(
         SaveMediaFile(show = true, path = save.path, suggestedName = save.name,
             forceChooseLocation = save.forceChooseLocation, onDismiss = { saveTarget = null })
     }
+    if (pageInteractive) ConversationSelectionConfirmation(messageSelection, snapshot, features) {
+        features.readCurrentChatSnapshot?.invoke() ?: currentSnapshot
+    }
     mutationTarget?.takeIf { pageInteractive }?.let { target ->
         snapshot.messages.firstOrNull { it.id == target.messageId }?.let { message ->
             val error = snapshot.mutationError.takeIf { mutationSubmitted &&
@@ -1449,6 +1494,7 @@ internal fun MessageBubble(
     translation: String? = null,
     showTranslationOriginal: Boolean = false,
     messageInCurrentHistory: Boolean = snapshot.messages.any { it.id == message.id && it.chatId == message.chatId },
+    onSelectMessage: (() -> Unit)? = null,
     voicePlayback: ConversationVoicePlayback? = null,
     onToggleVoice: ((Int) -> Unit)? = null,
 ) {
@@ -1769,7 +1815,7 @@ internal fun MessageBubble(
                     features = features, onSearchSender = onSearchSender,
                     copyRequest = menuCopyRequest, translation = translation, showTranslationOriginal = showTranslationOriginal,
                     pageInteractive = pageInteractive && sourceAvailable && menuIdentityValid,
-                    preview = preview, onMountedChange = mounted, onSaveAs = onSaveAs)
+                    preview = preview, onMountedChange = mounted, onSaveAs = onSaveAs, onSelect = onSelectMessage)
         })
     }
 }

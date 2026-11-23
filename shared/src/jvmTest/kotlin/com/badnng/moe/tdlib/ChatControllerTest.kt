@@ -1943,6 +1943,127 @@ class ChatControllerTest {
     }
 
     @Test
+    fun batchDeletionRechecksEveryIdAndAppliesOnlyTheExplicitlyConfirmedScopeAndIds() {
+        val fixture = selectedFixture()
+        fixture.history(listOf(message(10), message(20), message(30)))
+        val token = fixture.state.token
+        val capabilities = mutableListOf<ChatResult<MessageBatchCapabilities>>()
+        val results = mutableListOf<ChatResult<Unit>>()
+        val allowed = MessageActions(canDeleteForSelf = true, canDeleteForAll = true, canForward = true)
+        fun completePermission(id: Long, actions: MessageActions = allowed) {
+            assertEquals(id, fixture.transport.actions.last().id)
+            fixture.transport.actions.last().result(ChatResult(actions))
+            fixture.flush()
+        }
+
+        fixture.controller.loadMessageBatchCapabilities(token, listOf(30, 10), capabilities::add)
+        completePermission(10)
+        completePermission(30)
+        assertTrue(capabilities.single().value?.canDeleteForSelf == true)
+
+        fixture.controller.deleteMessageBatch(token, listOf(30, 10), false, results::add)
+        completePermission(10)
+        completePermission(30, allowed.copy(canDeleteForSelf = false))
+        assertEquals(ChatError.FORBIDDEN, results.single().error)
+        assertTrue(fixture.transport.batchDeletes.isEmpty())
+
+        fixture.controller.deleteMessageBatch(token, listOf(30, 10), false, results::add)
+        completePermission(10)
+        completePermission(30)
+        val write = fixture.transport.batchDeletes.single()
+        assertEquals(listOf(10L, 30L), write.ids)
+        assertFalse(write.revoke)
+        assertEquals(listOf(10L, 20L, 30L), fixture.state.messages.map { it.id })
+        write.result(ChatResult(Unit))
+        fixture.flush()
+        assertEquals(Unit, results.last().value)
+        assertEquals(listOf(20L), fixture.state.messages.map { it.id })
+    }
+
+    @Test
+    fun chatSwitchCancelsBatchBeforeNativeWriteAndPartialForwardUpdatesOnlyItsOriginalDestination() {
+        val fixture = selectedFixture()
+        fixture.chat(2)
+        fixture.history(listOf(message(10), message(20)))
+        val results = mutableListOf<ChatResult<MessageBatchForwardResult>>()
+        fun completePermission(id: Long) {
+            assertEquals(id, fixture.transport.actions.last().id)
+            fixture.transport.actions.last().result(ChatResult(MessageActions(canForward = true)))
+            fixture.flush()
+        }
+        fixture.controller.forwardMessageBatch(fixture.state.token, listOf(10, 20), 2, results::add)
+        completePermission(10)
+        fixture.select(2)
+        completePermission(20)
+        assertEquals(ChatError.NOT_READY, results.single().error)
+        assertTrue(fixture.transport.batchForwards.isEmpty())
+
+        fixture.select(1)
+        fixture.history(listOf(message(10), message(20)))
+        fixture.controller.forwardMessageBatch(fixture.state.token, listOf(20, 10), 2, results::add)
+        completePermission(10)
+        completePermission(20)
+        val write = fixture.transport.batchForwards.single()
+        assertEquals(listOf(10L, 20L), write.ids)
+        assertEquals(2L, write.targetId)
+        write.result(ChatResult(NativeMessageBatchForwardResult(listOf(20L to message(70, chatId = 2)), true), ChatError.REQUEST_FAILED))
+        fixture.flush()
+        assertEquals(MessageBatchForwardResult(listOf(20), 2), results.last().value)
+        assertEquals(ChatError.REQUEST_FAILED, results.last().error)
+        assertEquals(70L, fixture.state.knownChats.single { it.id == 2L }.lastMessage?.id)
+        assertEquals(listOf(10L, 20L), fixture.state.messages.map { it.id })
+        assertEquals(1, fixture.transport.batchForwards.size)
+    }
+
+    @Test
+    fun batchForwardDistinguishesAPermissionRejectionFromAnUnconfirmedWrite() {
+        for ((code, error) in listOf(403 to ChatError.FORBIDDEN, 400 to ChatError.FORBIDDEN,
+            -1 to ChatError.REQUEST_FAILED, 500 to ChatError.REQUEST_FAILED, 401 to ChatError.REQUEST_FAILED)) {
+            val fixture = selectedFixture()
+            fixture.chat(2)
+            fixture.history(listOf(message(10), message(20)))
+            val results = mutableListOf<ChatResult<MessageBatchForwardResult>>()
+            fixture.controller.forwardMessageBatch(fixture.state.token, listOf(10, 20), 2, results::add)
+            repeat(2) {
+                fixture.transport.actions.last().result(ChatResult(MessageActions(canForward = true)))
+                fixture.flush()
+            }
+            fixture.transport.batchForwards.single().result(ChatResult(error = error, code = code))
+            fixture.flush()
+
+            val result = results.single()
+            assertEquals(error, result.error)
+            assertEquals(code, result.code)
+            if (error == ChatError.FORBIDDEN) assertNull(result.value)
+            else assertEquals(MessageBatchForwardResult(emptyList(), 2, remainingSourceIdsKnown = false), result.value)
+            assertFalse(fixture.state.mutationPending)
+            assertEquals(listOf(10L, 20L), fixture.state.messages.map { it.id })
+            assertNull(fixture.state.knownChats.single { it.id == 2L }.lastMessage)
+        }
+    }
+
+    @Test
+    fun aSecretChatCannotWidenBatchDeletionOrBecomeAForwardDestination() {
+        val fixture = selectedFixture()
+        fixture.event(ChatEvent.NewChat(ChatItem(2, "secret", order = 100, isSecret = true)))
+        fixture.history(listOf(message(10), message(20)))
+        val forwards = mutableListOf<ChatResult<MessageBatchForwardResult>>()
+        fixture.controller.forwardMessageBatch(fixture.state.token, listOf(10), 2, forwards::add)
+        assertEquals(ChatError.FORBIDDEN, forwards.single().error)
+        assertTrue(fixture.transport.actions.isEmpty())
+
+        fixture.select(2)
+        fixture.history(listOf(message(30, chatId = 2)))
+        val deletes = mutableListOf<ChatResult<Unit>>()
+        fixture.controller.deleteMessageBatch(fixture.state.token, listOf(30), false, deletes::add)
+        fixture.transport.actions.single().result(ChatResult(MessageActions(canDeleteForSelf = true, canDeleteForAll = true)))
+        fixture.flush()
+        assertEquals(ChatError.FORBIDDEN, deletes.single().error)
+        assertTrue(fixture.transport.batchDeletes.isEmpty())
+        assertTrue(fixture.transport.batchForwards.isEmpty())
+    }
+
+    @Test
     fun deleteUsesExplicitScopePermissionsAndWaitsForServerAcknowledgement() {
         val fixture = selectedFixture()
         fixture.history(listOf(message(10)))
@@ -2385,6 +2506,9 @@ class ChatControllerTest {
         data class Edit(val chatId: Long, val id: Long, val text: String, val caption: Boolean, val result: (ChatResult<ChatMessage>) -> Unit)
         data class Delete(val chatId: Long, val id: Long, val revoke: Boolean, val result: (ChatResult<Unit>) -> Unit)
         data class Forward(val chatId: Long, val id: Long, val targetId: Long, val result: (ChatResult<List<ChatMessage>>) -> Unit)
+        data class BatchDelete(val chatId: Long, val ids: List<Long>, val revoke: Boolean, val result: (ChatResult<Unit>) -> Unit)
+        data class BatchForward(val chatId: Long, val ids: List<Long>, val targetId: Long,
+            val result: (ChatResult<NativeMessageBatchForwardResult>) -> Unit)
         data class StickerSet(val id: Long, val result: (ChatResult<List<StickerItem>>) -> Unit)
         data class FolderLoad(val id: Int, val result: (ChatResult<ChatFolder>) -> Unit, val current: () -> Boolean = { true })
         data class FolderSave(val folder: ChatFolder, val result: (ChatResult<ChatFolderInfo>) -> Unit, val current: () -> Boolean = { true })
@@ -2405,6 +2529,8 @@ class ChatControllerTest {
         val edits = mutableListOf<Edit>()
         val deletes = mutableListOf<Delete>()
         val forwards = mutableListOf<Forward>()
+        val batchDeletes = mutableListOf<BatchDelete>()
+        val batchForwards = mutableListOf<BatchForward>()
         val packs = mutableListOf<(ChatResult<List<StickerPack>>) -> Unit>()
         val recents = mutableListOf<(ChatResult<List<StickerItem>>) -> Unit>()
         val sets = mutableListOf<StickerSet>()
@@ -2471,6 +2597,13 @@ class ChatControllerTest {
         }
         override fun forwardMessage(fromChatId: Long, messageId: Long, toChatId: Long, result: (ChatResult<List<ChatMessage>>) -> Unit) {
             forwards += Forward(fromChatId, messageId, toChatId, result)
+        }
+        override fun deleteAuthorizedMessageBatch(chatId: Long, messageIds: List<Long>, revoke: Boolean, result: (ChatResult<Unit>) -> Unit) {
+            batchDeletes += BatchDelete(chatId, messageIds.toList(), revoke, result)
+        }
+        override fun forwardAuthorizedMessageBatch(fromChatId: Long, messageIds: List<Long>, toChatId: Long,
+            result: (ChatResult<NativeMessageBatchForwardResult>) -> Unit) {
+            batchForwards += BatchForward(fromChatId, messageIds.toList(), toChatId, result)
         }
         override fun recentStickers(result: (ChatResult<List<StickerItem>>) -> Unit) { recents += result }
         override fun installedStickerSets(result: (ChatResult<List<StickerPack>>) -> Unit) { packs += result }

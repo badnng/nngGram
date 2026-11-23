@@ -2270,6 +2270,21 @@ class TdEngine(
     fun editMessage(token: ChatToken, text: RichMessageText) = chatInput(token) { it.editMessage(token, text) }
     fun deleteMessage(token: ChatToken, messageId: Long, revoke: Boolean) = chatInput(token) { it.deleteMessage(token, messageId, revoke) }
     fun forwardMessage(token: ChatToken, messageId: Long, targetChatId: Long) = chatInput(token) { it.forwardMessage(token, messageId, targetChatId) }
+    fun loadMessageBatchCapabilities(token: ChatToken, messageIds: List<Long>, completed: (ChatResult<MessageBatchCapabilities>) -> Unit) {
+        val ids = messageIds.toList()
+        val discarded = { completed(ChatResult(error = ChatError.NOT_READY)) }
+        if (!chatInput(token, onDiscard = discarded) { it.loadMessageBatchCapabilities(token, ids, completed) }) discarded()
+    }
+    fun deleteMessageBatch(token: ChatToken, messageIds: List<Long>, revoke: Boolean, completed: (ChatResult<Unit>) -> Unit) {
+        val ids = messageIds.toList()
+        val discarded = { completed(ChatResult(error = ChatError.NOT_READY)) }
+        if (!chatInput(token, onDiscard = discarded) { it.deleteMessageBatch(token, ids, revoke, completed) }) discarded()
+    }
+    fun forwardMessageBatch(token: ChatToken, messageIds: List<Long>, targetChatId: Long, completed: (ChatResult<MessageBatchForwardResult>) -> Unit) {
+        val ids = messageIds.toList()
+        val discarded = { completed(ChatResult(error = ChatError.NOT_READY)) }
+        if (!chatInput(token, onDiscard = discarded) { it.forwardMessageBatch(token, ids, targetChatId, completed) }) discarded()
+    }
     fun editChatFolder(token: ChatToken, id: Int) = chatInput(token) { it.editFolder(token, id) }
     fun openFolderSettings(token: ChatToken, pageId: Long, active: () -> Boolean) = chatInput(token) { it.openFolderSettings(token, pageId, active) }
     fun closeFolderSettings(token: FolderSettingsToken) = folderSettingsInput(token, cleanup = true) { it.closeFolderSettings(token) }
@@ -2979,6 +2994,7 @@ class TdEngine(
             revokeSettingsStorage()
             settingsController?.revokeProxyChecks()
             chatController?.cancelSupportOpening()
+            chatController?.cancelPreflightMessageBatch()
             chatController?.visibleMessages(snapshot.chats.token, emptyList(), false)
             snapshot.settings.security.token?.let { settingsController?.closeSecurity(it) }
             snapshot.settings.profileExtras.token?.let { settingsController?.closeProfileExtras(it) }

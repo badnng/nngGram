@@ -720,6 +720,18 @@ private fun NucleusApplicationScope.ConnectedDesktop(toastActivationLaunch: Bool
                     editMessage = { token, text -> if (!exitRequested) engine.editMessage(token, text) },
                     deleteMessage = { token, messageId, revoke -> if (!exitRequested) engine.deleteMessage(token, messageId, revoke) },
                     forwardMessage = { token, messageId, targetChatId -> if (!exitRequested) engine.forwardMessage(token, messageId, targetChatId) },
+                    loadMessageBatchCapabilities = { token, messageIds, completed ->
+                        if (!exitRequested) engine.loadMessageBatchCapabilities(token, messageIds, completed)
+                        else completed(ChatResult(error = ChatError.NOT_READY))
+                    },
+                    deleteMessageBatch = { token, messageIds, revoke, completed ->
+                        if (!exitRequested) engine.deleteMessageBatch(token, messageIds, revoke, completed)
+                        else completed(ChatResult(error = ChatError.NOT_READY))
+                    },
+                    forwardMessageBatch = { token, messageIds, targetChatId, completed ->
+                        if (!exitRequested) engine.forwardMessageBatch(token, messageIds, targetChatId, completed)
+                        else completed(ChatResult(error = ChatError.NOT_READY))
+                    },
                     editFolder = { token, id -> if (!exitRequested) engine.editChatFolder(token, id) },
                     closeFolderEditor = { token -> if (!exitRequested) engine.closeChatFolderEditor(token) },
                     saveFolder = { token, folder -> if (!exitRequested) engine.saveChatFolder(token, folder) },

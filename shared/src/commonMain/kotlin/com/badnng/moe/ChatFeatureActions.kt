@@ -61,6 +61,12 @@ data class ChatFeatureActions(
     val editMessage: (ChatToken, RichMessageText) -> Unit = { _, _ -> },
     val deleteMessage: (ChatToken, Long, Boolean) -> Unit = { _, _, _ -> },
     val forwardMessage: (ChatToken, Long, Long) -> Unit = { _, _, _ -> },
+    val loadMessageBatchCapabilities: (ChatToken, List<Long>, (ChatResult<MessageBatchCapabilities>) -> Unit) -> Unit =
+        { _, _, completed -> completed(ChatResult(error = ChatError.UNSUPPORTED)) },
+    val deleteMessageBatch: (ChatToken, List<Long>, Boolean, (ChatResult<Unit>) -> Unit) -> Unit =
+        { _, _, _, completed -> completed(ChatResult(error = ChatError.UNSUPPORTED)) },
+    val forwardMessageBatch: (ChatToken, List<Long>, Long, (ChatResult<MessageBatchForwardResult>) -> Unit) -> Unit =
+        { _, _, _, completed -> completed(ChatResult(error = ChatError.UNSUPPORTED)) },
     val editFolder: (ChatToken, Int) -> Unit = { _, _ -> },
     val closeFolderEditor: (ChatToken) -> Unit = {},
     val saveFolder: (ChatToken, ChatFolder) -> Unit = { _, _ -> },

@@ -87,6 +87,7 @@ internal fun MessageActionsMenu(
     preview: MessageMenuPreview? = null,
     onMountedChange: (Boolean) -> Unit = {},
     onSaveAs: ((String, String) -> Unit)? = null,
+    onSelect: (() -> Unit)? = null,
 ) {
     val acceptsInput = expanded && pageInteractive
     val backdropState = LocalContextMenuBackdrop.current
@@ -392,6 +393,8 @@ internal fun MessageActionsMenu(
                                             Text(if (it == ChatError.FORBIDDEN || it == ChatError.UNSUPPORTED) "此消息没有可复制的消息链接。" else "消息链接获取失败，请重试。",
                                                 fontSize = 11.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(10.dp))
                                         }
+                                        if (onSelect != null && requestable) MessageMenuRow("选择", MiuixIcons.Regular.Ok,
+                                            enabled = !presentation.mutationPending, onClick = onSelect)
                                     }
                                 }
                                 }
@@ -464,11 +467,28 @@ internal fun DeleteMessageDialog(
     onDelete: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var revoke by remember(message.chatId, message.id) { mutableStateOf<Boolean?>(null) }
-    val deleteScopes = remember(actions.canDeleteForSelf, actions.canDeleteForAll) {
+    key(message.chatId, message.id) {
+        DeleteMessagesConfirmation(messagePreview(message), 1, actions.canDeleteForSelf, actions.canDeleteForAll,
+            pending, error, onDelete, onDismiss)
+    }
+}
+
+@Composable
+internal fun DeleteMessagesConfirmation(
+    preview: String,
+    count: Int,
+    canDeleteForSelf: Boolean,
+    canDeleteForAll: Boolean,
+    pending: Boolean,
+    error: ChatError?,
+    onDelete: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var revoke by remember { mutableStateOf<Boolean?>(null) }
+    val deleteScopes = remember(canDeleteForSelf, canDeleteForAll) {
         buildList {
-            if (actions.canDeleteForSelf) add(false to "仅从我的聊天记录中删除")
-            if (actions.canDeleteForAll) add(true to "为所有人删除")
+            if (canDeleteForSelf) add(false to "仅从我的聊天记录中删除")
+            if (canDeleteForAll) add(true to "为所有人删除")
         }
     }
     val scope = revoke?.takeIf { selected -> deleteScopes.any { it.first == selected } }
@@ -477,12 +497,14 @@ internal fun DeleteMessageDialog(
         Column(Modifier.heightIn(max = 500.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f, fill = false).overScrollVertical().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(messagePreview(message), fontSize = 13.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                Text(preview, fontSize = 13.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 ChatSingleChoiceRow("选择删除范围", deleteScopes, scope, onSelect = { revoke = it }, enabled = !pending)
                 Text(when (scope) {
-                    false -> "只删除你这里的记录，其他参与者仍能看到这条消息。"
-                    true -> "这条消息将从所有参与者的聊天记录中删除。此操作无法撤销。"
+                    false -> if (count == 1) "只删除你这里的记录，其他参与者仍能看到这条消息。"
+                        else "只从你的聊天记录中删除所选 $count 条消息。"
+                    true -> if (count == 1) "这条消息将从所有参与者的聊天记录中删除。此操作无法撤销。"
+                        else "所选 $count 条消息将从所有参与者的聊天记录中删除。此操作无法撤销。"
                     null -> "Telegram 仅允许显示的删除范围。请选择范围后确认。"
                 }, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 error?.let { ChatErrorText(it) }
@@ -502,11 +524,26 @@ internal fun ForwardMessageDialog(
     onForward: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var query by remember(message.chatId, message.id) { mutableStateOf(TextFieldValue()) }
-    var selectedChat by remember(message.chatId, message.id) { mutableStateOf<Long?>(null) }
     val eligible = remember(snapshot.knownChats, message.kind) {
-        snapshot.knownChats.filter { it.acceptsForward(message.kind) }
+        snapshot.knownChats.filter { it.acceptsSingleForward(message.kind) }
     }
+    key(message.chatId, message.id) {
+        ForwardMessagesConfirmation(messagePreview(message), eligible, pending, error, onForward, onDismiss)
+    }
+}
+
+@Composable
+internal fun ForwardMessagesConfirmation(
+    preview: String,
+    eligible: List<ChatItem>,
+    pending: Boolean,
+    error: ChatError?,
+    onForward: (Long) -> Unit,
+    onDismiss: () -> Unit,
+    canForward: Boolean = true,
+) {
+    var query by remember { mutableStateOf(TextFieldValue()) }
+    var selectedChat by remember { mutableStateOf<Long?>(null) }
     val filtered = remember(eligible, query.text) {
         eligible.filter { it.title.contains(query.text.trim(), ignoreCase = true) }
     }
@@ -514,7 +551,7 @@ internal fun ForwardMessageDialog(
     WindowDialog(show = true, title = "转发消息", maxWidth = 560.dp,
         onDismissRequest = { if (!pending) onDismiss() }) {
         Column(Modifier.heightIn(max = 500.dp).height(460.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(messagePreview(message), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            Text(preview, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             TextField(value = query, onValueChange = { query = it }, label = "搜索已加载的聊天",
                 modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !pending)
@@ -536,12 +573,13 @@ internal fun ForwardMessageDialog(
             destination?.let { Text("转发到：${it.title}", fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             error?.let { ChatErrorText(it) }
             ChatDialogButtons(confirmLabel = if (pending) "转发中……" else "确认转发", onCancel = onDismiss,
-                onConfirm = { destination?.let { onForward(it.id) } }, enabled = !pending, canConfirm = destination != null)
+                onConfirm = { if (canForward) destination?.let { onForward(it.id) } }, enabled = !pending,
+                canConfirm = destination != null && canForward)
         }
     }
 }
 
-private fun ChatItem.acceptsForward(kind: MessageKind): Boolean = when (kind) {
+private fun ChatItem.acceptsSingleForward(kind: MessageKind): Boolean = when (kind) {
     MessageKind.PHOTO -> canSendPhotos
     MessageKind.VIDEO -> canSendVideos
     MessageKind.FILE -> canSendDocuments

@@ -277,12 +277,7 @@ internal class OfficialTdChatExtras(
             val context = response.value
             if (response.error != null || context == null) { result(copyFailure(response)); return@messageContext }
             if (!actions(context).canForward) { result(ChatResult(error = ChatError.FORBIDDEN)); return@messageContext }
-            val options = TdApi.MessageSendOptions().apply {
-                allowPaidBroadcast = false
-                paidMessageStarCount = 0
-                onlyPreview = false
-            }
-            request(TdApi.ForwardMessages(toChatId, null, fromChatId, longArrayOf(messageId), options, false, false), { forwarded ->
+            request(TdApi.ForwardMessages(toChatId, null, fromChatId, longArrayOf(messageId), forwardSendOptions(), false, false), { forwarded ->
                 if (forwarded is TdApi.Messages) {
                     val messages = forwarded.messages.orEmpty()
                     if (messages.size != 1 || messages[0] == null || messages[0].chatId != toChatId ||
@@ -291,6 +286,54 @@ internal class OfficialTdChatExtras(
                 } else failure(forwarded)
             }, result)
         }
+    }
+
+    fun deleteAuthorizedMessageBatch(chatId: Long, messageIds: List<Long>, revoke: Boolean, result: (ChatResult<Unit>) -> Unit) {
+        val ids = exactBatchIds(messageIds)
+        if (chatId == 0L || ids == null) { result(failure()); return }
+        request(TdApi.DeleteMessages(chatId, ids, revoke), ::ok, result)
+    }
+
+    fun forwardAuthorizedMessageBatch(fromChatId: Long, messageIds: List<Long>, toChatId: Long,
+        result: (ChatResult<NativeMessageBatchForwardResult>) -> Unit) {
+        val ids = exactBatchIds(messageIds)
+        if (fromChatId == 0L || toChatId == 0L || ids == null) { result(failure()); return }
+        request(TdApi.ForwardMessages(toChatId, null, fromChatId, ids, forwardSendOptions(), false, false), { response ->
+            when {
+                response is TdApi.Messages -> mapForwardBatch(ids, toChatId, response.messages)
+                response is TdApi.Error && response.code == 400 &&
+                    response.message == "Message has protected content and can't be forwarded" ->
+                    ChatResult(error = ChatError.FORBIDDEN, code = response.code)
+                else -> failure(response)
+            }
+        }, result)
+    }
+
+    private fun mapForwardBatch(ids: LongArray, target: Long, messages: Array<out TdApi.Message?>?): ChatResult<NativeMessageBatchForwardResult> {
+        if (messages == null || messages.size != ids.size) {
+            return ChatResult(NativeMessageBatchForwardResult(), ChatError.REQUEST_FAILED)
+        }
+        val duplicateTargetIds = messages.filterNotNull().groupingBy { it.id }.eachCount().filterValues { it > 1 }.keys
+        var remainingKnown = true
+        val accepted = messages.mapIndexedNotNull { index, message ->
+            if (message == null) return@mapIndexedNotNull null
+            val mapped = if (message.chatId == target && message.id > 0 && message.id !in duplicateTargetIds && message.content != null)
+                try { mapChatMessage(message) } catch (_: Exception) { null } else null
+            if (mapped == null) remainingKnown = false
+            mapped?.let { ids[index] to it }
+        }
+        return ChatResult(NativeMessageBatchForwardResult(accepted, remainingKnown),
+            ChatError.REQUEST_FAILED.takeIf { accepted.size != ids.size })
+    }
+
+    private fun exactBatchIds(messageIds: List<Long>): LongArray? = messageIds.toLongArray().takeIf { ids ->
+        ids.size in 1..MAX_SELECTED_MESSAGES && ids.first() > 0 && (1 until ids.size).none { ids[it] <= ids[it - 1] }
+    }
+
+    private fun forwardSendOptions() = TdApi.MessageSendOptions().apply {
+        allowPaidBroadcast = false
+        paidMessageStarCount = 0
+        onlyPreview = false
     }
 
     /** Unchanged edits retain the entire native text, including entities not displayed by this client. */

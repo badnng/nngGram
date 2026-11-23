@@ -10,6 +10,12 @@ import org.drinkless.tdlib.TdApi
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ceil
 
+/** Native batch settlement carries only positionally validated target messages. */
+data class NativeMessageBatchForwardResult(
+    val accepted: List<Pair<Long, ChatMessage>> = emptyList(),
+    val remainingSourceIdsKnown: Boolean = false,
+)
+
 interface TdChatSession {
     val folderSettings: TdFolderSettingsSession? get() = null
     val helpSupport: TdHelpSupportSession? get() = null
@@ -127,6 +133,14 @@ interface TdChatSession {
     fun reactionGroupPack(sourceChatId: Long, result: (ChatResult<ReactionGroupPack>) -> Unit) { result(ChatResult(error = ChatError.UNSUPPORTED)) }
     fun deleteMessage(chatId: Long, messageId: Long, revoke: Boolean, result: (ChatResult<Unit>) -> Unit) { result(ChatResult(error = ChatError.UNSUPPORTED)) }
     fun forwardMessage(fromChatId: Long, messageId: Long, toChatId: Long, result: (ChatResult<List<ChatMessage>>) -> Unit) { result(ChatResult(error = ChatError.UNSUPPORTED)) }
+    /** The controller refreshes the capabilities and owns the exact IDs immediately before dispatch. */
+    fun deleteAuthorizedMessageBatch(chatId: Long, messageIds: List<Long>, revoke: Boolean, result: (ChatResult<Unit>) -> Unit) {
+        result(ChatResult(error = ChatError.UNSUPPORTED))
+    }
+    fun forwardAuthorizedMessageBatch(fromChatId: Long, messageIds: List<Long>, toChatId: Long,
+        result: (ChatResult<NativeMessageBatchForwardResult>) -> Unit) {
+        result(ChatResult(error = ChatError.UNSUPPORTED))
+    }
     fun editMessage(chatId: Long, messageId: Long, text: String, caption: Boolean, result: (ChatResult<ChatMessage>) -> Unit) { result(ChatResult(error = ChatError.UNSUPPORTED)) }
     fun getFolder(id: Int, result: (ChatResult<ChatFolder>) -> Unit) { result(ChatResult(error = ChatError.UNSUPPORTED)) }
     fun getFolder(id: Int, current: () -> Boolean, result: (ChatResult<ChatFolder>) -> Unit) {
@@ -343,6 +357,11 @@ internal class OfficialTdChatSession(
     override fun reactionGroupPack(sourceChatId: Long, result: (ChatResult<ReactionGroupPack>) -> Unit) = reactions.groupPack(sourceChatId, result)
     override fun deleteMessage(chatId: Long, messageId: Long, revoke: Boolean, result: (ChatResult<Unit>) -> Unit) = extras.deleteMessage(chatId, messageId, revoke, result)
     override fun forwardMessage(fromChatId: Long, messageId: Long, toChatId: Long, result: (ChatResult<List<ChatMessage>>) -> Unit) = extras.forwardMessage(fromChatId, messageId, toChatId, result)
+    override fun deleteAuthorizedMessageBatch(chatId: Long, messageIds: List<Long>, revoke: Boolean, result: (ChatResult<Unit>) -> Unit) =
+        extras.deleteAuthorizedMessageBatch(chatId, messageIds, revoke, result)
+    override fun forwardAuthorizedMessageBatch(fromChatId: Long, messageIds: List<Long>, toChatId: Long,
+        result: (ChatResult<NativeMessageBatchForwardResult>) -> Unit) =
+        extras.forwardAuthorizedMessageBatch(fromChatId, messageIds, toChatId, result)
     override fun editMessage(chatId: Long, messageId: Long, text: String, caption: Boolean, result: (ChatResult<ChatMessage>) -> Unit) = extras.editMessage(chatId, messageId, text, caption, result)
     override fun sendPhotoReply(chatId: Long, path: String, caption: RichMessageText, reply: OutgoingReply?, result: (ChatResult<ChatMessage>) -> Unit) = extras.sendPhoto(chatId, path, caption.text, result, reply?.messageId, reply?.quote, caption.entities)
     override fun sendVoiceNoteReply(chatId: Long, draft: VoiceNoteDraft, reply: OutgoingReply?, result: (ChatResult<ChatMessage>) -> Unit) = extras.sendVoiceNote(chatId, draft, reply, result)
