@@ -91,6 +91,40 @@ class DeviceNotificationsControllerTest {
         f.controller.close()
     }
 
+    @Test fun bothBackendsRedactLegacyOrHiddenPreviewsAndHonorNativePreviewPolicy() {
+        for (useWindows in listOf(false, true)) {
+            val host = if (useWindows) WindowsHost(WindowsDeviceNotificationState(
+                status = WindowsDeviceNotificationStatus.ENABLED, registered = true)) else null
+            val legacy = DeviceNotificationPreferences(desktopEnabled = true, useWindowsNotifications = useWindows,
+                showSender = false, showPreview = true)
+            val f = Fixture(windows = host, initial = legacy)
+            fun card() = (host?.projections?.last() ?: f.state.cards).single()
+            val message = item(1)
+            f.controller.event(DeviceNotificationEvent.Group(group(1, message), emptyList()))
+            f.flush()
+            val identity = card().identity
+            assertEquals("nngGram", card().title)
+            assertEquals("你收到了一条新消息", card().text)
+
+            f.save(legacy.copy(showSender = true, showPreview = false))
+            assertEquals(message.title, card().title)
+            assertEquals("你收到了一条新消息", card().text)
+
+            f.save(legacy.copy(showSender = true))
+            assertEquals(message.title, card().title)
+            assertEquals(message.text, card().text)
+            f.controller.event(DeviceNotificationEvent.Replace(1, message.copy(nativeShowPreview = false)))
+            assertEquals(message.title, card().title)
+            assertEquals("你收到了一条新消息", card().text)
+            assertEquals(identity, card().identity)
+
+            f.save(legacy.copy(showPreview = false))
+            assertEquals("nngGram", card().title)
+            assertEquals("你收到了一条新消息", card().text)
+            f.controller.close()
+        }
+    }
+
     @Test fun aTemporaryPreferenceWriteKeepsItsResponsibilityAcrossANewerFailedOperationAndLateCommit() {
         for (remove in listOf(false, true)) {
             val host = WindowsHost().apply { autoCommit = false }

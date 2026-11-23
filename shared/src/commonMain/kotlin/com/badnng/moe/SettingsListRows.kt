@@ -1,6 +1,7 @@
 package com.badnng.moe
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.heading
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -149,7 +152,13 @@ internal class SettingsRows {
     }
 }
 
-internal class SettingsListViewport(val state: LazyListState, val prefix: SettingsRows.() -> Unit)
+internal class SettingsListViewport(
+    val state: LazyListState,
+    val searchLocation: SettingsSearchState.Location?,
+    val prefix: SettingsRows.() -> Unit,
+) {
+    constructor(state: LazyListState, prefix: SettingsRows.() -> Unit) : this(state, null, prefix)
+}
 
 internal val LocalSettingsListViewport = compositionLocalOf<SettingsListViewport?> { null }
 
@@ -245,6 +254,27 @@ internal fun SettingsPageRows(content: SettingsRows.() -> Unit) {
             page.overlays.forEach { overlay -> key(overlay.key) { overlay.content() } }
         }
     } else {
+        val location = viewport.searchLocation
+        val targetKey = location?.entry?.rowKey
+        val targetIndex = if (targetKey == null) 0 else page.entries.indexOfFirst { it.key == targetKey }
+        var found by remember(location) { mutableStateOf(false) }
+        var highlighting by remember(location) { mutableStateOf(false) }
+        val highlight = remember(location) { Animatable(0f) }
+        LaunchedEffect(viewport.state, location, targetIndex) {
+            if (location != null && !found && targetIndex >= 0) {
+                viewport.state.scrollToItem(targetIndex)
+                found = true
+            }
+        }
+        LaunchedEffect(location, found) {
+            if (found && targetKey != null) {
+                highlighting = true
+                highlight.animateTo(1f, tween(120))
+                delay(680)
+                highlight.animateTo(0f, tween(400))
+                highlighting = false
+            }
+        }
         CompositionLocalProvider(LocalSettingsListViewport provides null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(Modifier.widthIn(max = 824.dp).fillMaxSize().overScrollVertical(), state = viewport.state,
@@ -255,6 +285,12 @@ internal fun SettingsPageRows(content: SettingsRows.() -> Unit) {
                                 Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
                                     placementSpec = if (page.placementSuppressed) null else SettingsPlacementSpec)) {
                                     row.content()
+                                }
+                            } else if (row.key == targetKey) {
+                                Box(Modifier.fillMaxWidth()) {
+                                    row.content()
+                                    if (highlighting) Box(Modifier.matchParentSize().graphicsLayer { alpha = highlight.value }
+                                        .chatSquircleBackground(MiuixTheme.colorScheme.primary.copy(alpha = .18f), 15.dp))
                                 }
                             } else row.content()
                         }

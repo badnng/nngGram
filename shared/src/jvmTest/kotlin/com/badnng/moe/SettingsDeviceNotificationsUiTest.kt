@@ -127,6 +127,44 @@ class SettingsDeviceNotificationsUiTest {
         }
     }
 
+    @Test fun previewTogglesKeepThreeStatesAndHideWithDesktopNotifications() {
+        val f = Fixture()
+        val legacy = DeviceNotificationPreferences(desktopEnabled = true, showSender = false, showPreview = true,
+            soundEnabled = true, flashEnabled = true)
+        f.value = f.value.copy(preferences = legacy)
+        f.scene().use { scene ->
+            fun toggle(label: String) {
+                scene.click(scene.text(label))
+                scene.settledFrame()
+            }
+
+            scene.settledFrame()
+            toggle("显示聊天名称")
+            val nameOnly = legacy.copy(showSender = true, showPreview = false)
+            assertEquals(nameOnly, f.value.preferences)
+            toggle("显示消息内容")
+            assertEquals(nameOnly.copy(showPreview = true), f.value.preferences)
+            toggle("显示聊天名称")
+            assertEquals(legacy.copy(showPreview = false), f.value.preferences)
+            toggle("显示消息内容")
+            val full = legacy.copy(showSender = true)
+            assertEquals(full, f.value.preferences)
+
+            assertTrue(scene.hasText("应用内通知布局"))
+            toggle("应用内通知")
+            assertFalse(scene.hasText("显示聊天名称"))
+            assertFalse(scene.hasText("显示消息内容"))
+            assertFalse(scene.hasText("应用内通知布局"))
+            assertEquals(full.copy(desktopEnabled = false), f.value.preferences)
+            toggle("声音通知")
+            toggle("闪烁任务栏窗口")
+            assertEquals(full.copy(desktopEnabled = false, soundEnabled = false, flashEnabled = false), f.value.preferences)
+            toggle("应用内通知")
+            assertTrue(scene.hasText("显示消息内容"))
+            assertEquals(full.copy(soundEnabled = false, flashEnabled = false), f.value.preferences)
+        }
+    }
+
     @Test fun lowViewportCanReachFolderCountAndPlatformStatusWithoutFakeWindowsSwitch() {
         for (density in listOf(1f, 1.25f, 2f)) for (mode in listOf(ColorSchemeMode.Light, ColorSchemeMode.Dark)) {
             val f = Fixture(width = 390, height = 480, density = density, mode = mode)
@@ -137,9 +175,18 @@ class SettingsDeviceNotificationsUiTest {
                 scene.click(scene.text("文件夹计数包括已静音的聊天"))
                 scene.settledFrame()
                 assertFalse(f.value.preferences.includeMutedFolders)
-                scene.reveal("Windows 原生桌面通知", f)
-                assertTrue(scene.text("Windows 原生桌面通知").bottom <= f.height * density)
-                assertTrue(scene.hasText("仅发布版 EXE 可用"))
+                val nativeLabel = "Windows 原生桌面通知"
+                scene.reveal(nativeLabel, f)
+                assertTrue(scene.text(nativeLabel).bottom <= f.height * density)
+                assertTrue(scene.semanticsBounds { config ->
+                    config.getOrNull(SemanticsActions.OnClick) != null &&
+                        config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == nativeLabel }
+                }.isEmpty(), "An unavailable native backend must be presented as status.")
+                // The value centers on the title and description together, so it may
+                // remain below the viewport when the title first becomes fully visible.
+                val status = "仅发布版 EXE 可用"
+                scene.reveal(status, f)
+                assertTrue(scene.hasText(status))
             }
         }
     }

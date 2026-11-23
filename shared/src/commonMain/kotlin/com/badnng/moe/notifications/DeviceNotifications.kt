@@ -39,6 +39,8 @@ data class DeviceNotificationPreferences(
 ) {
     val valid: Boolean get() = volumePercent in 0..100 && maximumVisible in 1..5
     val needsNativeGroups: Boolean get() = desktopEnabled || soundEnabled || flashEnabled
+    // Older versions allowed message content without a sender. Treat that setting as hidden.
+    internal val showsMessageContent: Boolean get() = showSender && showPreview
 }
 
 data class DeviceNotificationIdentity(val generation: Long, val groupId: Int, val notificationId: Int)

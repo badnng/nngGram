@@ -69,11 +69,16 @@ internal fun SettingsChatPage(preferences: SettingsPreferences, onPreferences: (
             },
         ))
         group("messages", "消息", listOf(
-            settingsListRow("enter", "按 Enter 键发送消息", if (preferences.sendKey == SettingsSendKey.ENTER) "已选中" else null,
-                enabled = active, onClick = enter),
-            settingsListRow("ctrl-enter", "按 Ctrl+Enter 键发送消息", if (preferences.sendKey == SettingsSendKey.CTRL_ENTER) "已选中" else null,
-                enabled = active, onClick = ctrlEnter),
-            settingsListRow("newline", "换行", summary = "Enter 发送时使用 Shift+Enter 换行；Ctrl+Enter 发送时可直接按 Enter 换行。"),
+            SettingsListRow("enter", active) {
+                SettingsAccountChoice("按 Enter 键发送消息", preferences.sendKey == SettingsSendKey.ENTER, active, enter)
+            },
+            SettingsListRow("ctrl-enter", active) {
+                SettingsAccountChoice("按 Ctrl+Enter 键发送消息", preferences.sendKey == SettingsSendKey.CTRL_ENTER, active, ctrlEnter)
+            },
+            settingsListRow("newline", "换行", summary = when (preferences.sendKey) {
+                SettingsSendKey.ENTER -> "按 Shift+Enter 换行。"
+                SettingsSendKey.CTRL_ENTER -> "按 Enter 或 Shift+Enter 换行。"
+            }),
         ))
         item("chat-translation") { SettingsGroup("群组翻译", translationForm) }
     }

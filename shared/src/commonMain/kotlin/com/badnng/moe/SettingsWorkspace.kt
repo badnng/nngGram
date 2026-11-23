@@ -1,12 +1,5 @@
 package com.badnng.moe
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -59,6 +52,7 @@ internal enum class SettingsDestination(val title: String, val section: Settings
 
 /** Retained by App across settings/chat navigation; contains no persistent account content. */
 internal class SettingsWorkspaceState {
+    val search = SettingsSearchState()
     val proxyChecksOwner = SettingsProxyChecksPageOwner()
     val storageOwner = SettingsStoragePageOwner()
     var proxyNavigationRevision by mutableLongStateOf(0L)
@@ -94,6 +88,7 @@ internal class SettingsWorkspaceState {
         proxyNavigationRevision++
     }
     fun openChatAppearance() {
+        search.close()
         destination = SettingsDestination.CHAT
         detailOpen = true
         listScroll.getValue(SettingsDestination.CHAT).requestScrollToItem(0)
@@ -174,18 +169,54 @@ internal fun SettingsWorkspace(
         NotificationExceptionsView.entries.associateWith { LazyListState() }
     }
     val detailListScroll = if (exceptionsOpen) exceptionScrolls.getValue(exceptions.view) else state.listScroll.getValue(destination)
+    val search = state.search
+    val searchOpen = search.origin != null
+    val searchLocation = search.location?.takeIf { it.entry.destination == destination }
+    val folderEditorOpen = destination == SettingsDestination.FOLDERS && runtime.chats.folderEditorId != null
+    val nestedSettingsOpen = localLockOpen || securityOpen || exceptionsOpen || folderEditorOpen
+    val openSearch = {
+        search.open(destination, state.detailOpen)
+        state.detailOpen = false
+    }
+    val closeSearch = {
+        val origin = search.origin
+        search.close()
+        if (origin != null) {
+            state.destination = origin.destination
+            state.detailOpen = origin.detailOpen
+        }
+    }
+    val returnToSearch = {
+        search.returnToResults()
+        state.detailOpen = false
+    }
+    LaunchedEffect(active) { if (!active && search.origin != null) closeSearch() }
     LaunchedEffect(exceptions.token, exceptions.editor?.chatId) {
         exceptionScrolls.getValue(NotificationExceptionsView.EDITOR).requestScrollToItem(0)
     }
-    val closeWorkspace = { state.localLockOpen = false; state.revokeProxyChecks(); onClose() }
+    val closeWorkspace = {
+        if (search.origin != null) closeSearch()
+        state.localLockOpen = false
+        state.revokeProxyChecks()
+        onClose()
+    }
     val back = {
-        if (localLockOpen) { actions.localLock.cancel(); actions.localLock.closeManagement(); state.localLockOpen = false }
+        val folderEditorId = runtime.chats.folderEditorId
+        if (folderEditorOpen && folderEditorId != null) {
+            if (!runtime.chats.folderSaving) {
+                state.folderSession.discard(FolderEditorOwner(folderEditorId, runtime.chats.folderRevision))
+                features.closeFolderEditor(runtime.chats.token)
+            }
+        }
+        else if (localLockOpen) { actions.localLock.cancel(); actions.localLock.closeManagement(); state.localLockOpen = false }
         else if (securityOpen) { securityLease.close(); actions.closeSecurity(snapshot.security.token) }
         else if (exceptionsOpen) {
             if (exceptions.saving || exceptions.view == NotificationExceptionsView.LIST)
                 actions.notificationExceptions.close(exceptions.token)
             else actions.notificationExceptions.back(exceptions.token)
         }
+        else if (search.location != null) returnToSearch()
+        else if (search.origin != null) closeSearch()
         else if (state.detailOpen) state.detailOpen = false
         else closeWorkspace()
     }
@@ -198,9 +229,10 @@ internal fun SettingsWorkspace(
         val workspaceWidth = with(density) { constraints.maxWidth.toDp() }
         val twoColumns = workspaceWidth >= 760.dp
         val navigation = rememberWorkspaceConversationMotion(state.detailOpen, twoColumns)
-        val detailActive = active && navigation.conversationInteractive
-        LaunchedEffect(active, twoColumns, destination) {
-            if (active && twoColumns) {
+        val showSearchPane = searchOpen && (twoColumns || searchLocation == null)
+        val detailActive = active && navigation.conversationInteractive && (!searchOpen || searchLocation != null)
+        LaunchedEffect(active, twoColumns, destination, showSearchPane) {
+            if (active && twoColumns && !showSearchPane) {
                 val layout = snapshotFlow { state.categoryScroll.layoutInfo }.first { it.totalItemsCount > 0 }
                 val selected = layout.visibleItemsInfo.firstOrNull { it.key == destination.name }
                 if (selected == null || selected.offset < layout.viewportStartOffset ||
@@ -226,15 +258,11 @@ internal fun SettingsWorkspace(
         val categoryWidth = if (twoColumns) (workspaceWidth * .28f).coerceIn(236.dp, 304.dp) else workspaceWidth
         AccountAvatarPhotos(runtime.chats) {
             Box(Modifier.fillMaxSize().onPreviewKeyEvent {
-                if (it.key == Key.Escape && it.type == KeyEventType.KeyUp) {
-                     val folderEditorId = runtime.chats.folderEditorId
-                     if (destination == SettingsDestination.FOLDERS && folderEditorId != null) {
-                         if (!runtime.chats.folderSaving) {
-                             state.folderSession.discard(FolderEditorOwner(folderEditorId, runtime.chats.folderRevision))
-                             features.closeFolderEditor(runtime.chats.token)
-                         }
-                     } else if (localLockOpen || securityOpen || exceptionsOpen) back()
-                    else if (twoColumns) closeWorkspace() else back()
+                if (active && !nestedSettingsOpen && isSettingsSearchShortcut(it)) {
+                    if (it.type == KeyEventType.KeyUp) openSearch()
+                    true
+                } else if (active && it.key == Key.Escape && it.type == KeyEventType.KeyUp) {
+                    if (nestedSettingsOpen || searchOpen || !twoColumns) back() else closeWorkspace()
                     true
                 } else false
             }.focusRequester(workspaceFocus).onFocusChanged { workspaceHasFocus = it.hasFocus }.focusable(enabled = active)) {
@@ -245,44 +273,61 @@ internal fun SettingsWorkspace(
                 if (showCategories) Column(Modifier.width(categoryWidth).fillMaxHeight()
                     .workspaceListMotion(navigation).workspacePageInput(active && navigation.listInteractive)
                     .background(MiuixTheme.colorScheme.surfaceContainer)) {
-                    SettingsHeader("设置", "返回聊天", closeWorkspace)
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                     LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = state.categoryScroll,
-                         contentPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 12.dp)) {
-                         item("account") {
-                             Box(Modifier.padding(bottom = 14.dp)) {
-                                 SettingsAccountSummary(runtime.chats, features) {
-                                     state.destination = SettingsDestination.PROFILE
-                                     state.detailOpen = true
-                                 }
-                             }
-                        }
-                         items(SettingsDestination.entries, key = { it.name }) { item ->
-                            val selected = twoColumns && destination == item
-                             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)
-                                .chatSquircleSurface(if (selected) MiuixTheme.colorScheme.secondaryContainer else Color.Transparent, 15.dp)
-                                 .chatHandCursor(active && navigation.listInteractive)
-                                 .selectable(selected = selected, enabled = active && navigation.listInteractive, role = Role.Tab) {
-                                    state.destination = item
-                                    state.detailOpen = true
-                                }.padding(horizontal = 14.dp, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Icon(settingsIcon(item), null, Modifier.size(21.dp), tint = if (selected)
-                                    MiuixTheme.colorScheme.onSecondaryContainer else MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                                Text(item.title, Modifier.weight(1f), fontSize = 14.sp,
-                                    color = if (selected) MiuixTheme.colorScheme.onSecondaryContainer else MiuixTheme.colorScheme.onSurface)
+                    if (showSearchPane) {
+                        SettingsHeader("搜索", "返回设置", closeSearch)
+                        SettingsSearchPane(search, active && navigation.listInteractive && !nestedSettingsOpen,
+                            modifier = Modifier.weight(1f), onResult = { result ->
+                                val pageScroll = if (result.destination == SettingsDestination.FOLDERS)
+                                    state.folderSession.overviewScrollState else state.listScroll.getValue(result.destination)
+                                search.visit(result, pageScroll)
+                                state.destination = result.destination
+                                state.detailOpen = true
+                                if (result.destination == SettingsDestination.FOLDERS) {
+                                    pageScroll.requestScrollToItem(0)
+                                }
+                            })
+                    } else {
+                        val listInteractive = active && navigation.listInteractive
+                        SettingsHeader("设置", "返回聊天", closeWorkspace,
+                            onSearch = openSearch.takeIf { listInteractive && !nestedSettingsOpen })
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            LazyColumn(Modifier.fillMaxSize().overScrollVertical(), state = state.categoryScroll,
+                                contentPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 12.dp)) {
+                                item("account") {
+                                    Box(Modifier.padding(bottom = 14.dp)) {
+                                        SettingsAccountSummary(runtime.chats, features) {
+                                            state.destination = SettingsDestination.PROFILE
+                                            state.detailOpen = true
+                                        }
+                                    }
+                                }
+                                items(SettingsDestination.entries, key = { it.name }) { item ->
+                                    val colors = MiuixTheme.colorScheme
+                                    val selected = twoColumns && destination == item
+                                    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)
+                                        .chatSquircleSurface(if (selected) colors.secondaryContainer else Color.Transparent, 15.dp)
+                                        .chatHandCursor(listInteractive)
+                                        .selectable(selected = selected, enabled = listInteractive, role = Role.Tab) {
+                                            state.destination = item
+                                            state.detailOpen = true
+                                        }.padding(horizontal = 14.dp, vertical = 13.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                        Icon(settingsIcon(item), null, Modifier.size(21.dp),
+                                            tint = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariantSummary)
+                                        Text(item.title, Modifier.weight(1f), fontSize = 14.sp,
+                                            color = if (selected) colors.onSecondaryContainer else colors.onSurface)
+                                    }
+                                }
+                                item("interface-scale") {
+                                    Box(Modifier.padding(top = 18.dp, bottom = 12.dp)) {
+                                        SettingsInterfaceScaleControl(preferences, onPreferences, enabled = listInteractive)
+                                    }
+                                }
+                                item("category-bottom") { Spacer(Modifier.height(24.dp)) }
                             }
+                            WorkspaceScrollbar(state.categoryScroll, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
                         }
-                         item("interface-scale") {
-                             Box(Modifier.padding(top = 18.dp, bottom = 12.dp)) {
-                                 SettingsInterfaceScaleControl(preferences, onPreferences,
-                                     enabled = active && navigation.listInteractive)
-                             }
-                         }
-                         item("application") { SettingsNote("nngGram · Telegram") }
-                         item("category-bottom") { Spacer(Modifier.height(24.dp)) }
-                    }
-                    WorkspaceScrollbar(state.categoryScroll, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
                     }
                 }
                 if (twoColumns) Box(Modifier.offset(x = categoryWidth).width(1.dp).fillMaxHeight()
@@ -295,9 +340,11 @@ internal fun SettingsWorkspace(
                     CompositionLocalProvider(LocalSettingsPageActive provides detailActive) {
                     Column(Modifier.fillMaxSize()) {
                         SettingsHeader(if (localLockOpen) "本地密码" else destination.title,
-                             if (localLockOpen || securityOpen) "返回隐私与安全" else if (twoColumns) null else if (exceptionsOpen)
+                             if (localLockOpen || securityOpen) "返回隐私与安全"
+                             else if (searchLocation != null && !nestedSettingsOpen) "返回设置搜索"
+                             else if (twoColumns) null else if (exceptionsOpen)
                             (if (exceptions.saving || exceptions.view == NotificationExceptionsView.LIST) "返回通知设置" else "返回例外列表") else "返回设置分类",
-                             if (twoColumns && !localLockOpen && !securityOpen) null else back,
+                             if (twoColumns && !localLockOpen && !securityOpen && (searchLocation == null || nestedSettingsOpen)) null else back,
                             onRefresh = if (exceptionsOpen) {
                                 if (detailActive && !exceptions.loading && !exceptions.saving && !exceptions.preparingClear) {
                                     { when (exceptions.view) {
@@ -335,8 +382,9 @@ internal fun SettingsWorkspace(
                                 }
                              }
                              val currentPrefix = rememberUpdatedState(prefix)
-                             val viewport = remember(detailListScroll) {
-                                 SettingsListViewport(detailListScroll) { currentPrefix.value.invoke(this) }
+                             val located = searchLocation.takeUnless { nestedSettingsOpen || !detailActive }
+                             val viewport = remember(detailListScroll, located) {
+                                 SettingsListViewport(detailListScroll, located) { currentPrefix.value.invoke(this) }
                              }
                              CompositionLocalProvider(LocalSettingsListViewport provides viewport) {
                                 savedState.SaveableStateProvider(destination.name) {
@@ -421,11 +469,12 @@ private fun Modifier.settingsHidden(): Modifier = workspacePageInput(false)
 
 @Composable
 internal fun SettingsHeader(title: String, backLabel: String? = null, onBack: (() -> Unit)? = null,
-    onRefresh: (() -> Unit)? = null) {
+    onRefresh: (() -> Unit)? = null, onSearch: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (onBack != null) WorkspaceActionIcon(MiuixIcons.Regular.Back, backLabel ?: "返回", onBack)
         Text(title, Modifier.weight(1f).semantics { heading() }, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        if (onSearch != null) WorkspaceActionIcon(MiuixIcons.Regular.Search, "搜索设置", onSearch)
         if (onRefresh != null) SettingsActionInline("刷新", onRefresh)
     }
 }
@@ -440,8 +489,9 @@ private fun SettingsActionInline(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun SettingsAccountSummary(snapshot: ChatSnapshot, features: ChatFeatureActions, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().chatSquircleSurface(Color.Transparent, 15.dp).clickable(onClick = onClick)
-        .padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().chatSquircleSurface(MiuixTheme.colorScheme.surface, 15.dp)
+        .chatHandCursor().clickable(role = Role.Button, onClick = onClick).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         AccountAvatarButton(snapshot, features, false, onBounds = {}, onClick = onClick, modifier = Modifier.size(52.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(snapshot.account?.displayName ?: "我的账号", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,

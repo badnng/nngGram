@@ -760,10 +760,14 @@ internal class DeviceNotificationsController(
     private fun isLocked() = locked || currentLockRevision() < 0 || runCatching(externallyLocked).getOrDefault(true)
     private fun safely(block: () -> Unit) { try { block() } catch (_: Exception) { error = DeviceNotificationError.OUTPUT_FAILED } }
     private fun emit(restored: Boolean = false) {
-        fun card(group: DeviceNotificationGroup, item: DeviceNotificationItem): DeviceNotificationCard = DeviceNotificationCard(identity(group.id, item.id),
-            if (isLocked() || !preferences.showSender) "nngGram" else item.title.ifBlank { "新消息" },
-            if (isLocked() || !preferences.showPreview || !item.nativeShowPreview) "你收到了一条新消息" else item.text.ifBlank { "新消息" }, item.date,
-            quiet = isPinnedMention(group, item) && !freshPin(group, item))
+        fun card(group: DeviceNotificationGroup, item: DeviceNotificationItem): DeviceNotificationCard {
+            val unlocked = !isLocked()
+            return DeviceNotificationCard(identity(group.id, item.id),
+                if (unlocked && preferences.showSender) item.title.ifBlank { "新消息" } else "nngGram",
+                if (unlocked && preferences.showsMessageContent && item.nativeShowPreview) item.text.ifBlank { "新消息" }
+                else "你收到了一条新消息", item.date,
+                quiet = isPinnedMention(group, item) && !freshPin(group, item))
+        }
         // Action Center owns the complete native unread set, independent of overlay capacity,
         // local popup expiration, active chat visibility and an activation's hidden artwork.
         val nativeCards = if (!preferences.desktopEnabled || !preferences.useWindowsNotifications) emptyList() else groups.values

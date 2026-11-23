@@ -92,12 +92,17 @@ internal fun settingsDeviceNotificationRows(
                         }, onValueChangeFinished = { save(preferences.copy(volumePercent = volume.roundToInt())) })
                 }
             },
-            notificationNoteRow("sound-info", "默认铃声使用应用内置提示音。账号中选择的自定义铃声尚未接入播放，不会用默认音替代。"),
         ))
-        group("notifications:device-preview", "通知预览", listOf(
-            settingsListToggle("sender", "显示聊天名称", preferences.showSender, enabled) { save(preferences.copy(showSender = it)) },
-            settingsListToggle("preview", "显示消息内容", preferences.showPreview, enabled) { save(preferences.copy(showPreview = it)) },
-        ))
+        if (preferences.desktopEnabled) {
+            group("notifications:device-preview", "通知预览", listOf(
+                settingsListToggle("sender", "显示聊天名称", preferences.showSender, enabled) { checked ->
+                    save(preferences.copy(showSender = checked, showPreview = checked && preferences.showsMessageContent))
+                },
+                settingsListToggle("preview", "显示消息内容", preferences.showsMessageContent, enabled) { checked ->
+                    save(preferences.copy(showSender = checked || preferences.showSender, showPreview = checked))
+                },
+            ))
+        }
         group("notifications:unread", "未读计数", listOf(
             settingsListToggle("messages", "计算未读消息数", preferences.unreadMode == UnreadCounterMode.MESSAGES, enabled) {
                 save(preferences.copy(unreadMode = if (it) UnreadCounterMode.MESSAGES else UnreadCounterMode.CHATS))
@@ -108,15 +113,15 @@ internal fun settingsDeviceNotificationRows(
             },
             settingsListRow("account", "账号未读计数", snapshot.accountBadge()?.toString() ?: "尚未收到完整原生计数"),
         ))
-        if (snapshot.windows.status != WindowsDeviceNotificationStatus.ENABLED) {
+        if (preferences.desktopEnabled && snapshot.windows.status != WindowsDeviceNotificationStatus.ENABLED) {
             group("notifications:layout", "应用内通知布局", buildList {
                 DeviceNotificationCorner.entries.forEach { corner ->
                     add(settingsListRow("corner:${corner.name}", corner.label(), if (preferences.corner == corner) "已选中" else null,
-                        enabled = enabled && preferences.desktopEnabled) { save(preferences.copy(corner = corner)) })
+                        enabled = enabled) { save(preferences.copy(corner = corner)) })
                 }
                 (1..5).forEach { count ->
                     add(settingsListRow("count:$count", "最多显示 $count 条", if (preferences.maximumVisible == count) "已选中" else null,
-                        enabled = enabled && preferences.desktopEnabled) { save(preferences.copy(maximumVisible = count)) })
+                        enabled = enabled) { save(preferences.copy(maximumVisible = count)) })
                 }
             })
         }

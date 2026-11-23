@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -68,6 +69,40 @@ import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 /** Native Miuix tone generation and real message/control consumers, with synthetic content only. */
 class SettingsChatAppearanceRenderTest {
+    @Test
+    fun sendModesExposeExclusiveRadioSelectionAndUpdateTheNewlineHint() {
+        var preferences by mutableStateOf(SettingsPreferences())
+        val theme = SettingsThemeCoordinator(preferences.themeStatePreferences(), systemDark = false)
+        val enter = "按 Enter 键发送消息"
+        val ctrlEnter = "按 Ctrl+Enter 键发送消息"
+        ComposePixelScene(540, 1300) {
+            val controller = rememberSettingsThemeController(ColorSchemeMode.Light, SettingsAccentColor.DEFAULT, false)
+            MiuixTheme(controller = controller) {
+                SettingsChatPage(preferences, { preferences = it }, themeCoordinator = theme,
+                    themeOwner = { true }, onSaveTheme = { true })
+            }
+        }.use { scene ->
+            fun selected(label: String, expected: Boolean): Rect = assertNotNull(scene.semanticsBounds {
+                it.getOrNull(SemanticsProperties.Role) == Role.RadioButton &&
+                    it.getOrNull(SemanticsProperties.Selected) == expected &&
+                    it.getOrNull(SemanticsProperties.Text).orEmpty().any { value -> value.text == label }
+            }.singleOrNull(), label)
+            scene.settledFrame()
+            selected(enter, true)
+            scene.textBounds("按 Shift+Enter 换行。")
+            scene.click(selected(ctrlEnter, false))
+            scene.settledFrame()
+            assertEquals(SettingsSendKey.CTRL_ENTER, preferences.sendKey)
+            selected(ctrlEnter, true)
+            scene.textBounds("按 Enter 或 Shift+Enter 换行。")
+            scene.click(selected(enter, false))
+            scene.settledFrame()
+            assertEquals(SettingsSendKey.ENTER, preferences.sendKey)
+            selected(enter, true)
+            selected(ctrlEnter, false)
+        }
+    }
+
     @Test
     fun centeredGuideFitsBothThemesAndDensitiesAndRetainsTheTipWhenClosed() {
         for (dark in listOf(false, true)) for (density in listOf(1f, 1.25f)) {
