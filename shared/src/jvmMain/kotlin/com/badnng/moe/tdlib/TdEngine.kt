@@ -2193,6 +2193,8 @@ class TdEngine(
     }
     fun openOwnedVideoPart(owner: MediaDownloadOwner, fileId: Int) =
         chatInput(owner.token) { it.openOwnedVideoPart(owner, fileId) }
+    fun openVoiceMessage(token: ChatToken, messageId: Long, fileId: Int) =
+        chatInput(token) { it.openVoiceMessage(token, messageId, fileId) }
     fun releaseOwnedVideoPart(owner: MediaDownloadOwner, fileId: Int) =
         chatInput(owner.token, cleanup = true) { it.releaseOwnedVideoPart(owner, fileId) }
     fun acquireOwnedMedia(owner: MediaDownloadOwner, fileId: Int) =

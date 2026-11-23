@@ -114,6 +114,7 @@ data class ChatItem(
     val chatLists: PersistentSet<ChatListRef>? = null,
     val appearance: com.badnng.moe.settings.SettingsProfileColorsValues? = null,
     val isBlocked: Boolean = false,
+    val isSecret: Boolean = false,
 ) {
     override fun toString() = "ChatItem(redacted)"
 }
@@ -158,7 +159,10 @@ sealed class ChatEvent {
     data class SendFailed(val message: ChatMessage, val oldMessageId: Long) : ChatEvent()
     data class Content(val chatId: Long, val messageId: Long, val text: String, val kind: MessageKind, val media: MessageMedia? = null,
         val entities: List<MessageEntity> = emptyList(), val showCaptionAboveMedia: Boolean = false,
-        val linkPreviewOptions: MessageLinkPreviewOptions? = null, val linkPreview: MessageLinkPreview? = null) : ChatEvent()
+        val linkPreviewOptions: MessageLinkPreviewOptions? = null, val linkPreview: MessageLinkPreview? = null,
+        val voiceFileId: Int? = null) : ChatEvent()
+    data class MessageContentOpened(val chatId: Long, val messageId: Long) : ChatEvent()
+    data class VoicePlaybackRevoked(val chatId: Long, val messageId: Long) : ChatEvent()
     data class Edited(val chatId: Long, val messageId: Long, val editDate: Int) : ChatEvent()
     data class ReplyMarkup(val chatId: Long, val messageId: Long, val inlineKeyboard: MessageInlineKeyboard?) : ChatEvent()
     data class Reactions(val chatId: Long, val messageId: Long, val reactions: List<MessageReaction>) : ChatEvent()

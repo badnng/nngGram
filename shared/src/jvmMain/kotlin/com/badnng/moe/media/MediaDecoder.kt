@@ -91,7 +91,7 @@ internal object MediaDecoder {
                 }
             }
             MediaFormat.WEBM -> decodeVideo(file)
-            MediaFormat.VIDEO, MediaFormat.ANIMATION, MediaFormat.FILE -> error("Use the attachment viewer")
+            MediaFormat.VIDEO, MediaFormat.ANIMATION, MediaFormat.FILE, MediaFormat.VOICE -> error("Use the attachment viewer")
         }
     }
 

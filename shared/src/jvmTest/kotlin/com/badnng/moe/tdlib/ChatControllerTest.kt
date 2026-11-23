@@ -10,6 +10,78 @@ import kotlin.test.*
 
 class ChatControllerTest {
     @Test
+    fun voicePlaybackReadsOnlyAVisibleCurrentLeaseAndRevokesItBeforeDelayedBytesReturn() {
+        val fixture = Fixture()
+        val file = MediaFile(7, size = 4096, canDownload = true)
+        val media = MessageMedia(file, format = MediaFormat.VOICE, durationSeconds = 3, voice = VoiceMessageMedia())
+        val voice = message(10).copy(kind = MessageKind.VOICE, media = media)
+        fixture.chat(1)
+        fixture.select(1)
+        fixture.history(listOf(voice))
+        fixture.history(emptyList())
+        val token = fixture.state.token
+        val owner = MediaDownloadOwner(token, voice.id, MediaDownloadPurpose.STREAM, 1)
+        val results = mutableListOf<ChatResult<ByteArray>>()
+
+        fixture.controller.openOwnedVideoPart(owner, file.id)
+        fixture.controller.readOwnedVideoPart(owner, file.id, 0, 100, results::add)
+        assertEquals(ChatError.FORBIDDEN, results.single().error)
+        fixture.controller.visibleMessages(token, listOf(voice.id), true, emptyList())
+        fixture.controller.openOwnedVideoPart(owner, file.id)
+        fixture.controller.readOwnedVideoPart(owner, file.id, 0, 100, results::add)
+        assertEquals(1, fixture.transport.videoParts.size)
+
+        fixture.event(ChatEvent.VoicePlaybackRevoked(1, voice.id))
+        val pending = fixture.transport.videoParts.single()
+        pending(ChatResult(byteArrayOf(1)))
+        fixture.flush()
+        assertNull(fixture.state.messages.single().media)
+        assertEquals(ChatError.FORBIDDEN, results.last().error)
+        assertEquals(listOf(owner to file.id), fixture.transport.releasedDownloads)
+        fixture.event(ChatEvent.NewMessage(voice))
+        assertNull(fixture.state.messages.single().media)
+        fixture.controller.openVoiceMessage(token, voice.id, file.id)
+        assertTrue(fixture.transport.voiceOpens.isEmpty())
+    }
+
+    @Test
+    fun voiceListenedReceiptNeedsTheCurrentOrdinaryIncomingSourceAndPreservesNativeState() {
+        val fixture = Fixture()
+        val file = MediaFile(7, size = 4096, canDownload = true)
+        val media = MessageMedia(file, format = MediaFormat.VOICE, durationSeconds = 3, voice = VoiceMessageMedia())
+        val voice = message(10).copy(kind = MessageKind.VOICE, media = media)
+        fixture.chat(1)
+        fixture.event(ChatEvent.NewChat(ChatItem(2, "secret fixture", order = 200, isSecret = true)))
+        fixture.select(1)
+        fixture.history(listOf(voice))
+        fixture.history(emptyList())
+        val token = fixture.state.token
+        fixture.controller.visibleMessages(token, listOf(voice.id), true, emptyList())
+        fixture.controller.openVoiceMessage(token, voice.id, file.id + 1)
+        fixture.controller.openVoiceMessage(token, voice.id, file.id)
+        fixture.controller.openVoiceMessage(token, voice.id, file.id)
+        assertEquals(1L to voice.id, fixture.transport.voiceOpens.single().first)
+
+        fixture.event(ChatEvent.MessageContentOpened(1, voice.id))
+        fixture.transport.voiceOpens.single().second(ChatResult(Unit))
+        fixture.flush()
+        fixture.event(ChatEvent.NewMessage(voice))
+        assertTrue(fixture.state.messages.single().media?.voice?.listened == true)
+        fixture.event(ChatEvent.Content(1, voice.id, "caption", MessageKind.VOICE, voiceFileId = file.id))
+        assertTrue(fixture.state.messages.single().media?.voice?.listened == true)
+        fixture.event(ChatEvent.Content(1, voice.id, "replaced", MessageKind.VOICE, voiceFileId = 8))
+        assertNull(fixture.state.messages.single().media)
+
+        fixture.select(2)
+        fixture.history(listOf(voice.copy(chatId = 2)))
+        fixture.history(emptyList())
+        fixture.controller.visibleMessages(fixture.state.token, listOf(voice.id), true, emptyList())
+        fixture.controller.openVoiceMessage(fixture.state.token, voice.id, file.id)
+        assertNull(fixture.state.messages.single().media)
+        assertEquals(1, fixture.transport.voiceOpens.size)
+    }
+
+    @Test
     fun botStartSendsPlainCommandOnceAndLeavesTheDraftUnowned() {
         val fixture = Fixture()
         fixture.event(ChatEvent.NewChat(ChatItem(1, "synthetic bot", order = 100, privateUserId = 7)))
@@ -2289,6 +2361,10 @@ class ChatControllerTest {
         data class RichSend(val text: RichMessageText, val reply: OutgoingReply?, val result: (ChatResult<ChatMessage>) -> Unit)
         val richSends = mutableListOf<RichSend>()
         val videoParts = mutableListOf<(ChatResult<ByteArray>) -> Unit>()
+        val voiceOpens = mutableListOf<Pair<Pair<Long, Long>, (ChatResult<Unit>) -> Unit>>()
+        override fun openVoiceMessage(chatId: Long, messageId: Long, result: (ChatResult<Unit>) -> Unit) {
+            voiceOpens += (chatId to messageId) to result
+        }
         override fun sendRichText(chatId: Long, text: RichMessageText, reply: OutgoingReply?, result: (ChatResult<ChatMessage>) -> Unit) {
             if (text.entities.isEmpty() && reply?.quote == null) sendText(chatId, text.text, reply?.messageId, result)
             else richSends.add(RichSend(text, reply, result))

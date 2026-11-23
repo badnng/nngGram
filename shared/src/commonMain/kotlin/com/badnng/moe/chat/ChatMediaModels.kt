@@ -1,6 +1,8 @@
 package com.badnng.moe.chat
 
 import androidx.compose.runtime.Immutable
+import com.badnng.moe.media.MAX_VOICE_PLAYBACK_BYTES
+import com.badnng.moe.media.MAX_VOICE_PLAYBACK_SECONDS
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
@@ -8,7 +10,7 @@ import kotlinx.collections.immutable.persistentListOf
 @Immutable
 data class ChatListRef(val folderId: Int = 0)
 
-enum class MediaFormat { PHOTO, WEBP, TGS, WEBM, VIDEO, ANIMATION, FILE }
+enum class MediaFormat { PHOTO, WEBP, TGS, WEBM, VIDEO, ANIMATION, FILE, VOICE }
 
 @Immutable
 data class MediaFile(
@@ -76,8 +78,24 @@ data class MessageMedia(
     val durationSeconds: Int = 0,
     val animatedEmoji: AnimatedEmojiMedia? = null,
     val minithumbnail: MediaMiniThumbnail? = null,
+    val voice: VoiceMessageMedia? = null,
 ) {
     override fun toString() = "MessageMedia(<redacted>)"
+}
+
+@Immutable
+data class VoiceMessageMedia(
+    val waveform: ImmutableList<Int> = persistentListOf(),
+    val listened: Boolean = false,
+)
+
+internal fun ChatMessage.playableVoice(currentFile: MediaFile? = media?.file): MessageMedia? {
+    if (kind != MessageKind.VOICE || delivery != MessageDelivery.SENT || id <= 0 || currentFile == null) return null
+    val streamSize = currentFile.size.takeIf { it > 0 } ?: currentFile.expectedSize
+    return media?.takeIf {
+        it.format == MediaFormat.VOICE && it.voice != null && it.file.id > 0 && it.file.id == currentFile.id &&
+            streamSize in 1..MAX_VOICE_PLAYBACK_BYTES && it.durationSeconds in 1..MAX_VOICE_PLAYBACK_SECONDS
+    }
 }
 
 /** Picture metadata only. Animated-emoji sounds and click effects have separate native ownership. */

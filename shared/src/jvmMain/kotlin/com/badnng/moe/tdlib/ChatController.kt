@@ -49,6 +49,9 @@ internal class ChatController(
     private var messages = persistentMapOf<Long, ChatMessage>()
     // Only the current loaded window needs to distinguish history from native arrivals.
     private val historyMessageIds = mutableSetOf<Long>()
+    private val openedVoiceMessages = mutableMapOf<Long, Int>()
+    private val revokedVoiceMessages = mutableSetOf<Long>()
+    private val voiceOpenRequests = mutableSetOf<MessageKey>()
     private val contentOverrides = mutableMapOf<Long, ContentOverride>()
     private val permanentlyDeleted = mutableSetOf<MessageKey>()
     private val retired = mutableSetOf<MessageKey>()
@@ -263,6 +266,9 @@ internal class ChatController(
         chatAppearances.clear()
         appearanceVersions.clear()
         historyMessageIds.clear()
+        openedVoiceMessages.clear()
+        revokedVoiceMessages.clear()
+        voiceOpenRequests.clear()
         snapshot = snapshot.copy(enabled = false, account = null, headerStatus = ChatHeaderStatus(),
             botStart = BotStartState.HIDDEN, stickerOutlines = persistentMapOf(),
             forwardSourceNames = persistentMapOf(), senderAppearances = persistentMapOf(),
@@ -358,7 +364,7 @@ internal class ChatController(
                 event.chat.avatar?.let(::rememberFile)
                 event.chat.lastMessage?.let(::rememberSender)
                 event.chat.lastMessage?.reactions?.let(::rememberReactionSenders)
-                event.chat.lastMessage?.media?.let(::rememberMedia)
+                chats[event.chat.id]?.lastMessage?.media?.let(::rememberMedia)
             }
             is ChatEvent.ChatAppearance -> {
                 rememberChatAppearance(event.chatId, event.appearance)
@@ -472,7 +478,21 @@ internal class ChatController(
                     })
                 }
                 refreshResolvedReplies(event.chatId, event.messageId, event.text, event.entities)
-                event.media?.let(::rememberMedia)
+                event.media?.takeUnless { it.voice != null }?.let(::rememberMedia)
+            }
+            is ChatEvent.MessageContentOpened -> markVoiceContentOpened(event.chatId, event.messageId)
+            is ChatEvent.VoicePlaybackRevoked -> {
+                val key = MessageKey(event.chatId, event.messageId)
+                if (event.chatId == snapshot.token.chatId && event.messageId > 0) {
+                    revokedVoiceMessages += event.messageId
+                    messages[event.messageId]?.let(::storeMessage)
+                }
+                terminalMessages[key]?.let { if (it.media?.voice != null) terminalMessages[key] = it.copy(media = null) }
+                updateChat(event.chatId) {
+                    copy(lastMessage = lastMessage?.let {
+                        if (it.id == event.messageId && it.media?.voice != null) it.copy(media = null) else it
+                    })
+                }
             }
             is ChatEvent.Edited -> {
                 val key = MessageKey(event.chatId, event.messageId)
@@ -545,6 +565,9 @@ internal class ChatController(
                     if (event.permanent) permanentlyDeleted += MessageKey(event.chatId, id)
                     else inaccessibleSince[MessageKey(event.chatId, id)] = ++sequence
                     if (snapshot.token.chatId == event.chatId) {
+                        messages[id]?.media?.takeIf { it.voice != null }?.let { releaseVoiceParts(event.chatId, id, it.file.id) }
+                        openedVoiceMessages.remove(id)
+                        revokedVoiceMessages.remove(id)
                         messages = messages.removing(id)
                         contentOverrides.remove(id)
                         replyRequests.remove(id)
@@ -976,6 +999,8 @@ internal class ChatController(
         clearHeaderActivities()
         messages = messages.cleared()
         historyMessageIds.clear()
+        openedVoiceMessages.clear()
+        revokedVoiceMessages.clear()
         contentOverrides.clear()
         historyRemoved.clear()
         historyCursor = 0
@@ -1756,13 +1781,13 @@ internal class ChatController(
     private fun rememberToolMessage(message: ChatMessage) {
         rememberSender(message)
         rememberReactionSenders(message.reactions)
-        message.media?.let(::rememberMedia)
+        currentVoiceMessage(message).media?.let(::rememberMedia)
     }
 
     private fun reconcileToolMessage(message: ChatMessage, request: Long): ChatMessage {
         val key = MessageKey(message.chatId, message.id)
         val override = contentOverrides[message.id].takeIf { message.chatId == snapshot.token.chatId }
-        return (override?.applyTo(message) ?: message).copy(
+        return currentVoiceMessage(override?.applyTo(message) ?: message).copy(
             editDate = maxOf(message.editDate, editedDates[key] ?: 0),
             inlineKeyboard = currentInlineKeyboard(message, request),
             reactions = reactionUpdates[key]?.takeIf { it.first > request }?.second ?: message.reactions)
@@ -2986,6 +3011,39 @@ internal class ChatController(
         readOwnedVideoPart(MediaDownloadOwner(token, messageId, MediaDownloadPurpose.STREAM), fileId, offset, count, result)
     }
 
+    fun openVoiceMessage(token: ChatToken, messageId: Long, fileId: Int) {
+        val chatId = token.chatId ?: return
+        val message = voicePlaybackSource(token, messageId, fileId) ?: return
+        if (message.outgoing || message.media?.voice?.listened != false) return
+        val key = MessageKey(chatId, messageId)
+        if (voiceOpenRequests.size >= 256 || !voiceOpenRequests.add(key)) return
+        safely<Unit>({ session.openVoiceMessage(chatId, messageId, it) }) { result ->
+            voiceOpenRequests.remove(key)
+            if (result.error == null && result.value != null && voicePlaybackSource(token, messageId, fileId) != null) {
+                markVoiceContentOpened(chatId, messageId)
+                emit()
+            }
+        }
+    }
+
+    private fun markVoiceContentOpened(chatId: Long, messageId: Long) {
+        if (snapshot.token.chatId != chatId || messageId <= 0 || chats[chatId]?.isSecret != false) return
+        val message = messages[messageId]?.takeIf { it.chatId == chatId } ?: return
+        val media = message.media?.takeIf { it.voice != null } ?: return
+        openedVoiceMessages[messageId] = media.file.id
+        storeMessage(message)
+    }
+
+    private fun voicePlaybackSource(token: ChatToken, messageId: Long, fileId: Int): ChatMessage? {
+        val chatId = token.chatId ?: return null
+        if (!valid(token) || !isAccountAllowed() || chats[chatId]?.isSecret != false ||
+            !visibleActive || messageId !in visibleIds) return null
+        val message = messages[messageId]?.takeIf { it.chatId == chatId } ?: return null
+        val file = files[fileId] ?: message.media?.file
+        return message.takeIf { it.playableVoice(file)?.file?.id == fileId &&
+            messageId !in revokedVoiceMessages && MessageKey(chatId, messageId) !in permanentlyDeleted }
+    }
+
     fun readOwnedVideoPart(owner: MediaDownloadOwner, fileId: Int, offset: Long, count: Int, result: (ChatResult<ByteArray>) -> Unit) {
         val token = owner.token
         val messageId = owner.messageId
@@ -2993,8 +3051,11 @@ internal class ChatController(
             val message = messages[messageId] ?: return false
             val media = message.media ?: return false
             val file = files[fileId] ?: media.file
+            val playableVoice = owner.leaseId > 0 && owner.purpose == MediaDownloadPurpose.STREAM &&
+                voicePlaybackSource(token, messageId, fileId) != null &&
+                offset < (file.size.takeIf { it > 0 } ?: file.expectedSize)
             return valid(token) && owner.leaseId >= 0 && owner.purpose in setOf(MediaDownloadPurpose.STREAM, MediaDownloadPurpose.PROBE) && message.chatId == token.chatId &&
-                (media.format == MediaFormat.VIDEO || message.kind == MessageKind.ANIMATION && media.format == MediaFormat.ANIMATION) &&
+                (media.format == MediaFormat.VIDEO || message.kind == MessageKind.ANIMATION && media.format == MediaFormat.ANIMATION || playableVoice) &&
                 media.file.id == fileId && fileId in knownFileIds && offset >= 0 && count in 1..65_536 &&
                 (file.size == 0L || offset < file.size || file.downloaded && offset == file.size) && MessageKey(message.chatId, messageId) !in permanentlyDeleted
         }
@@ -3017,8 +3078,10 @@ internal class ChatController(
             owner.purpose !in setOf(MediaDownloadPurpose.STREAM, MediaDownloadPurpose.PROBE)) return
         val message = messages[owner.messageId] ?: return
         val media = message.media ?: return
+        val playableVoice = owner.purpose == MediaDownloadPurpose.STREAM &&
+            voicePlaybackSource(owner.token, owner.messageId, fileId) != null
         if (message.chatId != owner.token.chatId || media.file.id != fileId || fileId !in knownFileIds ||
-            (media.format != MediaFormat.VIDEO && !(message.kind == MessageKind.ANIMATION && media.format == MediaFormat.ANIMATION)) ||
+            (media.format != MediaFormat.VIDEO && !(message.kind == MessageKind.ANIMATION && media.format == MediaFormat.ANIMATION) && !playableVoice) ||
             MessageKey(message.chatId, message.id) in permanentlyDeleted) return
         streamOwners += owner to fileId
     }
@@ -3343,7 +3406,7 @@ internal class ChatController(
         val reconciled = if (supplied.delivery == MessageDelivery.PENDING) terminalMessages[key] ?: supplied else supplied
         val existing = messages[supplied.id]?.takeIf { it.chatId == supplied.chatId }
         val latestReactions = reactionUpdates[key]?.takeIf { request != null && it.first > request }?.second
-        val message = reconciled.copy(editDate = maxOf(reconciled.editDate, editedDates[key] ?: 0),
+        val message = currentVoiceMessage(reconciled).copy(editDate = maxOf(reconciled.editDate, editedDates[key] ?: 0),
             inlineKeyboard = currentInlineKeyboard(reconciled, request),
             reactions = latestReactions ?: reconciled.reactions,
             presentationId = existing?.presentationId ?: reconciled.presentationId,
@@ -3711,7 +3774,9 @@ internal class ChatController(
         chats[chatId]?.let { storeChat(it.transform()) }
     }
 
-    private fun storeChat(chat: ChatItem) {
+    private fun storeChat(supplied: ChatItem) {
+        val currentLast = supplied.lastMessage?.let { currentVoiceMessage(it, supplied.isSecret) }
+        val chat = if (currentLast == supplied.lastMessage) supplied else supplied.copy(lastMessage = currentLast)
         val previous = chats[chat.id]
         if (previous == chat) return
         chats = chats.putting(chat.id, chat)
@@ -3722,9 +3787,33 @@ internal class ChatController(
     }
 
     private fun storeMessage(message: ChatMessage) {
-        if (messages[message.id] != message) {
-            messages = messages.putting(message.id, message)
-            message.displayableLinkPreview()?.photo?.file?.let(::rememberFile)
+        val current = currentVoiceMessage(message)
+        val previous = messages[message.id]
+        previous?.media?.takeIf { it.voice != null && current.media?.file?.id != it.file.id }?.let {
+            releaseVoiceParts(message.chatId, message.id, it.file.id)
+        }
+        if (previous != current) {
+            messages = messages.putting(current.id, current)
+            current.displayableLinkPreview()?.photo?.file?.let(::rememberFile)
+        }
+    }
+
+    private fun releaseVoiceParts(chatId: Long, messageId: Long, fileId: Int) {
+        streamOwners.filter { (owner, file) ->
+            owner.token.chatId == chatId && owner.messageId == messageId && file == fileId
+        }.forEach { (owner, file) -> releaseOwnedVideoPart(owner, file) }
+    }
+
+    private fun currentVoiceMessage(message: ChatMessage, secret: Boolean? = chats[message.chatId]?.isSecret): ChatMessage {
+        val media = message.media ?: return message
+        val voice = media.voice ?: return message
+        if (secret != false) return message.copy(media = null)
+        if (message.chatId != snapshot.token.chatId) return message
+        return when {
+            message.id in revokedVoiceMessages -> message.copy(media = null)
+            !voice.listened && openedVoiceMessages[message.id] == media.file.id ->
+                message.copy(media = media.copy(voice = voice.copy(listened = true)))
+            else -> message
         }
     }
 
@@ -3900,11 +3989,18 @@ internal class ChatController(
     }
     private data class ContentOverride(val text: String, val kind: MessageKind, val media: MessageMedia?, val entities: ImmutableList<MessageEntity>,
         val showCaptionAboveMedia: Boolean = false, val linkPreviewOptions: MessageLinkPreviewOptions? = null,
-        val linkPreview: MessageLinkPreview? = null) {
-        constructor(event: ChatEvent.Content) : this(event.text, event.kind, event.media, event.entities.toPersistentList(),
-            event.showCaptionAboveMedia, event.linkPreviewOptions, event.linkPreview)
-        fun applyTo(message: ChatMessage) = message.copy(text = text, kind = kind, media = media, entities = entities,
-            showCaptionAboveMedia = showCaptionAboveMedia, linkPreviewOptions = linkPreviewOptions, linkPreview = linkPreview)
+        val linkPreview: MessageLinkPreview? = null, val voiceFileId: Int? = null) {
+        constructor(event: ChatEvent.Content) : this(event.text, event.kind, event.media.takeUnless { event.kind == MessageKind.VOICE },
+            event.entities.toPersistentList(), event.showCaptionAboveMedia, event.linkPreviewOptions, event.linkPreview, event.voiceFileId)
+        fun applyTo(message: ChatMessage): ChatMessage {
+            // Content-only updates have no expiration or alternate-content fields. A caption
+            // update may retain an existing ordinary voice file but cannot authorize a new one.
+            val currentMedia = media ?: message.media?.takeIf {
+                kind == MessageKind.VOICE && it.voice != null && it.file.id == voiceFileId
+            }
+            return message.copy(text = text, kind = kind, media = currentMedia, entities = entities,
+                showCaptionAboveMedia = showCaptionAboveMedia, linkPreviewOptions = linkPreviewOptions, linkPreview = linkPreview)
+        }
         override fun toString() = "ContentOverride(<redacted>)"
     }
     private data class ListPage(val request: Long? = null, val end: Boolean = false, val error: ChatError? = null)

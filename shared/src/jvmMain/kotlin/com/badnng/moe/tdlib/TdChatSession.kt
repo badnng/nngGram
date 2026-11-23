@@ -91,6 +91,9 @@ interface TdChatSession {
     fun viewMessages(chatId: Long, messageIds: List<Long>, forceRead: Boolean, result: (ChatResult<Unit>) -> Unit) {
         if (forceRead) markRead(chatId, messageIds, result) else result(ChatResult(error = ChatError.UNSUPPORTED))
     }
+    fun openVoiceMessage(chatId: Long, messageId: Long, result: (ChatResult<Unit>) -> Unit) {
+        result(ChatResult(error = ChatError.UNSUPPORTED))
+    }
     fun markUnread(chatId: Long, marked: Boolean, result: (ChatResult<Unit>) -> Unit) { result(ChatResult(error = ChatError.UNSUPPORTED)) }
     fun download(fileId: Int, result: (ChatResult<MediaFile>) -> Unit) { result(ChatResult(error = ChatError.UNSUPPORTED)) }
     fun stickerOutline(fileId: Int, forAnimatedEmoji: Boolean = false, result: (ChatResult<String>) -> Unit) { result(ChatResult(error = ChatError.UNSUPPORTED)) }
@@ -306,6 +309,16 @@ internal class OfficialTdChatSession(
         }, result)
     }
 
+    override fun openVoiceMessage(chatId: Long, messageId: Long, result: (ChatResult<Unit>) -> Unit) {
+        request(TdApi.OpenMessageContent(chatId, messageId), { response ->
+            when (response) {
+                is TdApi.Ok -> ChatResult(Unit)
+                is TdApi.Error -> failure(response)
+                else -> unexpected()
+            }
+        }, result)
+    }
+
     override fun markUnread(chatId: Long, marked: Boolean, result: (ChatResult<Unit>) -> Unit) = extras.markUnread(chatId, marked, result)
     override fun download(fileId: Int, result: (ChatResult<MediaFile>) -> Unit) = extras.download(fileId, result)
     override fun stickerOutline(fileId: Int, forAnimatedEmoji: Boolean, result: (ChatResult<String>) -> Unit) =
@@ -405,7 +418,7 @@ internal fun mapChatMessage(message: TdApi.Message): ChatMessage {
         canRetry = failed != null && failed.canRetry && !failed.needAnotherSender && !failed.needAnotherReplyQuote &&
             !failed.needDropReply && failed.requiredPaidMessageStarCount == 0L && retryRepresentable,
         retryAfterSeconds = if (retryRepresentable) ceil(failed!!.retryAfter.coerceAtLeast(0.0)).toInt() else 0,
-        media = mapMessageMedia(message.content),
+        media = if (message.content is TdApi.MessageVoiceNote) mapVoiceMessage(message) else mapMessageMedia(message.content),
         replyTo = mapMessageReply(message.replyTo),
         forwardInfo = mapMessageForwardInfo(message.forwardInfo),
         importInfo = mapMessageImportInfo(message.importInfo),
@@ -516,7 +529,8 @@ internal class TdChatUpdateMapper(private val emit: (ChatEvent) -> Unit) {
                         access.type == Type.SUPERGROUP && supergroups[access.groupId]?.member == true
                     }, actionBar = mapChatActionBar(chat.actionBar), canBeReported = chat.canBeReported,
                     canLeave = joined(chats.getValue(chat.id)), chatLists = chat.chatLists?.mapNotNull(::mapChatList)?.toSet()?.toPersistentSet(),
-                    appearance = mapPeerAppearance(chat), isBlocked = chat.blockList is TdApi.BlockListMain)))
+                    appearance = mapPeerAppearance(chat), isBlocked = chat.blockList is TdApi.BlockListMain,
+                    isSecret = chat.type is TdApi.ChatTypeSecret)))
             }
             is TdApi.UpdateChatAccentColors -> emit(ChatEvent.ChatAppearance(update.chatId, mapPeerAppearance(update)))
             is TdApi.UpdateChatPosition -> mapChatList(update.position?.list)?.let {
@@ -596,9 +610,14 @@ internal class TdChatUpdateMapper(private val emit: (ChatEvent) -> Unit) {
             is TdApi.UpdateMessageContent -> {
                 val content = mapMessageContent(update.newContent)
                 val text = update.newContent as? TdApi.MessageText
+                val voiceFileId = (update.newContent as? TdApi.MessageVoiceNote)?.voiceNote?.voice?.id
                 emit(ChatEvent.Content(update.chatId, update.messageId, content.first, content.second, mapMessageMedia(update.newContent),
                     mapRichText(formattedContent(update.newContent)).entities, captionAboveMedia(update.newContent),
-                    text?.linkPreviewOptions?.let(::mapLinkPreviewOptions), text?.linkPreview?.let(::mapLinkPreview)))
+                    text?.linkPreviewOptions?.let(::mapLinkPreviewOptions), text?.linkPreview?.let(::mapLinkPreview), voiceFileId))
+            }
+            is TdApi.UpdateMessageContentOpened -> emit(ChatEvent.MessageContentOpened(update.chatId, update.messageId))
+            is TdApi.UpdateMessageEphemeralContent -> if (update.ephemeralContent != null) {
+                emit(ChatEvent.VoicePlaybackRevoked(update.chatId, update.messageId))
             }
             is TdApi.UpdateMessageEdited -> {
                 emit(ChatEvent.Edited(update.chatId, update.messageId, update.editDate.coerceAtLeast(0)))

@@ -92,4 +92,5 @@ data class ChatFeatureActions(
     val reportSpamAndLeave: (ChatToken) -> Unit = {},
     val dismissSpamBar: (ChatToken) -> Unit = {},
     val startBot: (ChatToken) -> Unit = {},
+    val openVoiceMessage: (ChatToken, Long, Int) -> Unit = { _, _, _ -> },
 )

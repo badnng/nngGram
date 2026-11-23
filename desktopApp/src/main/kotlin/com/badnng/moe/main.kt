@@ -634,6 +634,9 @@ private fun NucleusApplicationScope.ConnectedDesktop(toastActivationLaunch: Bool
                         else result(ChatResult(error = ChatError.NOT_READY))
                     },
                     openOwnedVideoPart = { owner, fileId -> if (!exitRequested) engine.openOwnedVideoPart(owner, fileId) },
+                    openVoiceMessage = { token, messageId, fileId ->
+                        if (!exitRequested) engine.openVoiceMessage(token, messageId, fileId)
+                    },
                     releaseOwnedVideoPart = { owner, fileId -> engine.releaseOwnedVideoPart(owner, fileId) },
                     acquireOwnedMedia = { owner, fileId -> if (!exitRequested) engine.acquireOwnedMedia(owner, fileId) },
                     releaseOwnedMedia = { owner, fileId -> engine.releaseOwnedMedia(owner, fileId) },

@@ -479,9 +479,13 @@ internal fun ConversationPane(
             composerFocusRequester.requestFocus()
         }
     }
+    val voicePageActive = reading && !outgoingWindow
+    val currentVoicePageActive by rememberUpdatedState(voicePageActive)
+    val voiceWindowActivity = LocalWindowActivity.current
+    val voicePlayback = rememberConversationVoicePlayback(token, snapshot, history, features, voicePageActive, visibleIds)
     LaunchedEffect(visibleIds) { stoppedVideoIds = stoppedVideoIds.intersect(visibleIds) }
-    LaunchedEffect(token, mediaActive, videoExpanded) {
-        if (mediaActive && !videoExpanded) snapshotFlow {
+    LaunchedEffect(token, mediaActive, videoExpanded, voicePlayback.requested) {
+        if (mediaActive && !videoExpanded && !voicePlayback.requested) snapshotFlow {
             val state = currentSnapshot
             val candidates = currentHistory.inHistoryOrder(videoBounds.keys).mapNotNull { message ->
                 val media = message.media ?: return@mapNotNull null
@@ -512,7 +516,7 @@ internal fun ConversationPane(
         val file = snapshot.mediaFiles[media.file.id] ?: media.file
         key(message.id, file.id) {
             rememberVideoPlaybackSession(file.localPath?.takeIf { file.downloaded }.orEmpty(),
-                active = mediaActive && (videoExpanded || message.id in visibleIds), streamSize = file.size,
+                active = mediaActive && !voicePlayback.requested && (videoExpanded || message.id in visibleIds), streamSize = file.size,
                 initiallyMuted = videoInitiallyMuted,
                 readerFactory = { ownedMediaRangeReader(features, token, message.id, file.id) })
         }
@@ -813,6 +817,14 @@ internal fun ConversationPane(
                                     visible = enlarged == null && !videoExpanded && message.id in visibleIds,
                                     animate = reading && message.id in visibleIds,
                                     playing = playMessageId == message.id && !videoExpanded,
+                                    voicePlayback = voicePlayback,
+                                    onToggleVoice = if (message.kind == MessageKind.VOICE) ({ fileId ->
+                                        val current = features.readCurrentChatSnapshot?.invoke() ?: currentSnapshot
+                                        voicePlayback.toggleVoiceNote(current, token, message.id, fileId, features) {
+                                            currentVoicePageActive && currentPageInteractive && voiceWindowActivity?.value != false &&
+                                                currentSnapshot.token == token && message.id in visibleIds
+                                        }
+                                    }) else null,
                                     onStopPlaying = {
                                         stoppedVideoIds = stoppedVideoIds + message.id
                                         playMessageId = null
@@ -824,6 +836,7 @@ internal fun ConversationPane(
                                     playbackSession = if (playMessageId == message.id) playbackSession else null,
                                     onExpandVideo = {
                                         if (!currentPageInteractive) return@MessageBubble
+                                        voicePlayback.pause()
                                         features.visibleMessages(token, emptyList(), false)
                                         stoppedVideoIds = stoppedVideoIds - message.id
                                         userVideoMessageId = message.id
@@ -845,6 +858,7 @@ internal fun ConversationPane(
                                     },
                                     onPlay = {
                                         if (!currentPageInteractive) return@MessageBubble
+                                        voicePlayback.pause()
                                         stoppedVideoIds = stoppedVideoIds - message.id
                                         userVideoMessageId = message.id
                                         if (playMessageId != message.id) videoInitiallyMuted = false
@@ -1435,6 +1449,8 @@ internal fun MessageBubble(
     translation: String? = null,
     showTranslationOriginal: Boolean = false,
     messageInCurrentHistory: Boolean = snapshot.messages.any { it.id == message.id && it.chatId == message.chatId },
+    voicePlayback: ConversationVoicePlayback? = null,
+    onToggleVoice: ((Int) -> Unit)? = null,
 ) {
     val compactLayout = LocalDesktopChatLayout.current.compact
     val senderAvatarSize = 33.dp
@@ -1501,6 +1517,7 @@ internal fun MessageBubble(
             animatedEmoji -> (if (message.replyTo != null || message.forwardInfo != null) 260.dp else emojiCanvasSize)
                 .coerceAtMost((contentMaxWidth - if (reserveAvatarSpace) 40.dp else 0.dp).coerceAtLeast(1.dp))
             message.media?.format == MediaFormat.FILE -> 392.dp
+            message.media?.format == MediaFormat.VOICE -> 268.dp
             message.media != null -> checkNotNull(naturalMediaSize).width.dp + if (bareSticker || inlinePhoto) 0.dp else 22.dp
             content.entities.any { it.kind == MessageEntityKind.PRE } -> 534.dp
             else -> null
@@ -1678,6 +1695,13 @@ internal fun MessageBubble(
                                     AnimationMessageContent(media, snapshot, features, visible = visible, active = animate && pageInteractive,
                                         messageId = message.id, modifier = Modifier.size(display.width.dp, display.height.dp))
                                 }
+                            } else if (media?.format == MediaFormat.VOICE) {
+                                val file = snapshot.mediaFiles[media.file.id] ?: media.file
+                                val available = file.downloaded || file.downloading || file.canDownload
+                                VoiceMessageContent(media, voicePlayback?.stateFor(message.id, file.id),
+                                    interactive = available && onToggleVoice != null && animate && visible &&
+                                        pageInteractive && sourceAvailable && snapshot.selected?.isSecret == false && message.playableVoice(file) != null,
+                                    onToggle = { onToggleVoice?.invoke(file.id) }, showUnlistened = !message.outgoing)
                             } else if (media != null && (media.format == MediaFormat.VIDEO || media.format == MediaFormat.FILE)) {
                                 AttachmentMedia(media, snapshot, features, visible,
                                     canSave = message.canBeSaved && snapshot.selected?.hasProtectedContent == false,
