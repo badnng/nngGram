@@ -51,6 +51,35 @@ class ClipboardPasteHostRenderTest {
         } finally { Files.deleteIfExists(path) }
     }
 
+    @Test fun theFileModeSubmitsTheOriginalImageAndPreservesItsLeaseForNativeSending() {
+        val lease = ownedAttachmentLease {}
+        val image = LocalAttachment(AttachmentKind.FILE, "synthetic/image.png", "image.png", 20)
+        val batch = PreparedClipboardBatch(listOf(PreparedClipboardItem(image, asPhoto = true, lease = lease)))
+        val submitted = mutableListOf<Pair<LocalAttachment, RichMessageText>>()
+        val draft = RichMessageText("一份说明", listOf(MessageEntity(0, 4, MessageEntityKind.BOLD)))
+        hostScene(batch, ChatFeatureActions(
+            submitClipboardPhoto = { _, _, _, _, _ -> fail("File mode must dispatch a document") },
+            submitClipboardFile = { _, attachment, caption, complete ->
+                submitted += attachment to caption
+                complete(ChatResult(Unit))
+            },
+        ), composerDraft = { draft.editorValue() }).use { scene ->
+            scene.settledFrame()
+            scene.click(scene.button("粘贴测试"))
+            scene.settledFrame()
+            val mode = assertNotNull(scene.semanticsBounds {
+                it.getOrNull(SemanticsProperties.Role) == Role.Switch &&
+                    it.getOrNull(SemanticsProperties.Text).orEmpty().any { label -> label.text == "以文件形式发送" }
+            }.firstOrNull())
+            scene.click(mode)
+            scene.settledFrame()
+            assertTrue(submitted.isEmpty())
+            scene.click(scene.button("发送"))
+            scene.settledFrame()
+            assertEquals(image.copy(lease = lease) to draft, submitted.single())
+        }
+    }
+
     @Test fun fileBatchesAdvanceOnlyFromTheirOwnCallbacksAndRetryOnlyTheUnacceptedItem() {
         val items = listOf("one.txt", "two.txt").map { name ->
             PreparedClipboardItem(LocalAttachment(AttachmentKind.FILE, "synthetic/$name", name, 20), false)

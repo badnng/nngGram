@@ -3028,10 +3028,13 @@ internal class ChatController(
     }
 
     fun acquireOwnedMedia(owner: MediaDownloadOwner, fileId: Int) {
-        // Profile resources have separate owners; message membership grants no profile-resource permission.
-        if (owner.purpose == MediaDownloadPurpose.PROFILE_EMOJI || owner.purpose == MediaDownloadPurpose.PROFILE_PHOTO_HISTORY) return
-        if (!valid(owner.token) || owner.purpose !in setOf(MediaDownloadPurpose.ARTWORK, MediaDownloadPurpose.USER) ||
-            fileId !in knownFileIds || owner to fileId in ownedFullRequests) return
+        if (!valid(owner.token) || fileId !in knownFileIds || owner to fileId in ownedFullRequests) return
+        val allowed = when (owner.purpose) {
+            MediaDownloadPurpose.ARTWORK, MediaDownloadPurpose.USER -> true
+            MediaDownloadPurpose.WEB_PREVIEW -> ownsWebPreviewPhoto(owner, fileId)
+            else -> false
+        }
+        if (!allowed) return
         val file = files[fileId]?.takeIf { !it.downloaded && it.canDownload } ?: return
         val key = owner to fileId
         val request = ++sequence
@@ -3039,10 +3042,19 @@ internal class ChatController(
         safely<MediaFile>({ session.acquireDownload(owner, file, it) }) { result ->
             if (!valid(owner.token) || ownedFullRequests[key] != request) return@safely
             ownedFullRequests.remove(key)
-            result.error?.let { if (files[fileId]?.downloaded != true) fileErrors = fileErrors.putting(fileId, it) }
+            if (owner.purpose != MediaDownloadPurpose.WEB_PREVIEW || ownsWebPreviewPhoto(owner, fileId)) {
+                result.error?.let { if (files[fileId]?.downloaded != true) fileErrors = fileErrors.putting(fileId, it) }
+            }
             emit()
         }
         emit()
+    }
+
+    private fun ownsWebPreviewPhoto(owner: MediaDownloadOwner, fileId: Int): Boolean {
+        val message = messages[owner.messageId] ?: return false
+        return owner.leaseId > 0 && message.chatId == owner.token.chatId && message.delivery == MessageDelivery.SENT &&
+            MessageKey(message.chatId, message.id) !in permanentlyDeleted &&
+            message.displayableLinkPreview()?.photo?.file?.id == fileId
     }
 
     fun releaseOwnedMedia(owner: MediaDownloadOwner, fileId: Int) {
@@ -3710,7 +3722,10 @@ internal class ChatController(
     }
 
     private fun storeMessage(message: ChatMessage) {
-        if (messages[message.id] != message) messages = messages.putting(message.id, message)
+        if (messages[message.id] != message) {
+            messages = messages.putting(message.id, message)
+            message.displayableLinkPreview()?.photo?.file?.let(::rememberFile)
+        }
     }
 
     private fun activeChatItems(list: ChatListRef): ImmutableList<ChatItem> {

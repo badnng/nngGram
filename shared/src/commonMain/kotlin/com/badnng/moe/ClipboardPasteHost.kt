@@ -2,9 +2,13 @@ package com.badnng.moe
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -17,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
@@ -48,6 +53,7 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
     var batch by remember { mutableStateOf<PreparedClipboardBatch?>(null) }
     var retainedBatch by remember { mutableStateOf<PreparedClipboardBatch?>(null) }
     var caption by remember { mutableStateOf(TextFieldValue()) }
+    var sendAsFile by remember { mutableStateOf(false) }
     var draftTransfer by remember { mutableStateOf<ComposerDraftTransfer?>(null) }
     var preparationFailed by remember { mutableStateOf(false) }
     var queue by remember { mutableStateOf<ClipboardSendQueue?>(null) }
@@ -84,6 +90,7 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
             sourceToken = source.token
             val capturedRevision = ++revision
             preparing = true
+            sendAsFile = source.selected?.let { !it.canSendPhotos && it.canSendDocuments } == true
             draftTransfer = ComposerDraftTransfer(source.token, currentComposerDraft(source.token), currentComposerDraftRevision(source.token))
             caption = checkNotNull(draftTransfer).caption
             job = scope.launch {
@@ -151,7 +158,8 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
             }
             try {
                 if (item.asPhoto) features.submitClipboardPhoto(sending.token, item.attachment.path, next.caption, item.lease, complete)
-                else features.submitClipboardFile(sending.token, item.attachment, next.caption, complete)
+                else features.submitClipboardFile(sending.token,
+                    item.attachment.copy(lease = item.lease ?: item.attachment.lease), next.caption, complete)
             } catch (_: Exception) { complete(ChatResult(error = ChatError.REQUEST_FAILED)) }
         }
     }
@@ -173,6 +181,7 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
             // This discrete tick publishes the pure queue's phase/index to the dialog.
             val phase = remember(queueTick, queue) { queue?.phase }
             val sending = phase == ClipboardQueuePhase.WAITING || phase == ClipboardQueuePhase.READY
+            val canChooseFileMode = (queue?.remainingItems ?: shown?.items).orEmpty().any { it.asPhoto }
             Column(Modifier.fillMaxWidth().heightIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
                     preparing -> Text("正在读取剪贴板附件……", fontSize = 13.sp)
@@ -187,12 +196,26 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
                                     contentDescription = "待发送图片")
                             }
                             shown.items.forEachIndexed { index, item ->
-                                Text("${index + 1}. ${item.attachment.fileName}" + if (item.asPhoto) " · 图片" else " · 文件",
+                                Text("${index + 1}. ${item.attachment.fileName}" + if (item.asPhoto && !sendAsFile) " · 图片" else " · 文件",
                                     fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         RichTextEditor(caption, { caption = it }, "说明（可选）", enabled = !sending,
                             maxLines = 3, compactControls = true)
+                        if (canChooseFileMode) {
+                            val canChangeMode = !sending && batch != null && snapshot.token == sourceToken &&
+                                (sendAsFile || snapshot.selected?.canSendDocuments == true)
+                            Row(
+                                Modifier.fillMaxWidth().chatSquircleSurface(MiuixTheme.colorScheme.secondaryContainer, 15.dp)
+                                    .toggleable(sendAsFile, enabled = canChangeMode, role = Role.Switch, onValueChange = { sendAsFile = it })
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text("以文件形式发送", Modifier.weight(1f), fontSize = 13.sp)
+                                Switch(sendAsFile, null, enabled = canChangeMode, modifier = Modifier.clearAndSetSemantics {})
+                            }
+                        }
                         queue?.failure?.let { ChatErrorText(it) }
                         if (sending) Text("正在发送 ${((queue?.index ?: 0) + 1).coerceAtMost(shown.items.size)} / ${shown.items.size}……", fontSize = 12.sp)
                     }
@@ -205,7 +228,7 @@ internal fun ClipboardPasteHost(snapshot: ChatSnapshot, features: ChatFeatureAct
                             val items = queue?.remainingItems ?: batch?.items.orEmpty()
                             if (items.isNotEmpty() && latestSnapshot.editTarget == null && sourceToken == latestSnapshot.token) {
                                 focusIntent = modalFocusReturn.begin(latestSnapshot.token)
-                                queue = ClipboardSendQueue(latestSnapshot.token, items, caption.richText().withMarkdownFormatting())
+                                queue = ClipboardSendQueue(latestSnapshot.token, items, caption.richText().withMarkdownFormatting(), sendAsFile)
                             }
                         })
                 }

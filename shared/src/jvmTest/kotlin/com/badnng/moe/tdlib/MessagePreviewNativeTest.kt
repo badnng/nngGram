@@ -108,6 +108,34 @@ class MessagePreviewNativeTest {
         assertEquals(expectedPreview(), update.linkPreview)
     }
 
+    @Test fun articlePhotoUsesTheNativeSizeModeAndIgnoresOversizedOrUnavailableFiles() {
+        fun size(id: Int, width: Int, height: Int, expected: Long = 30_000L, available: Boolean = true): TdApi.PhotoSize {
+            val file = TdApi.File().apply {
+                this.id = id
+                expectedSize = expected
+                local = TdApi.LocalFile().apply { canBeDownloaded = available }
+            }
+            return TdApi.PhotoSize("x", file, width, height, intArrayOf())
+        }
+        val native = previewContent()
+        native.linkPreview.type = TdApi.LinkPreviewTypeArticle(TdApi.Photo(false, null, arrayOf(
+            size(1, 80, 60), size(2, 320, 240), size(3, 800, 600), size(4, 1280, 960),
+            size(5, 680, 600, expected = 8_000_000), size(6, 640, 480, available = false),
+        )))
+        native.linkPreview.showMediaAboveDescription = true
+        var preview = assertNotNull(mapChatMessage(message(native)).linkPreview)
+        assertEquals(2, preview.photo?.file?.id)
+        assertEquals(true, preview.showMediaAboveDescription)
+
+        native.linkPreview.showLargeMedia = true
+        val events = mutableListOf<ChatEvent>()
+        TdChatUpdateMapper(events::add).accept(TdApi.UpdateMessageContent(10, 30, native))
+        preview = assertNotNull(assertIs<ChatEvent.Content>(events.single()).linkPreview)
+        assertEquals(3, preview.photo?.file?.id)
+        assertEquals(800, preview.photo?.width)
+        assertEquals(true, preview.showLargeMedia)
+    }
+
     @Test fun mediaCaptionPositionAndEntitiesSurviveInitialAndUpdatedContent() {
         for (above in listOf(false, true)) {
             val captions: List<TdApi.MessageContent> = listOf(

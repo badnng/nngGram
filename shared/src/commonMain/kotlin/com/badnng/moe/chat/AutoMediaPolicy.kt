@@ -101,7 +101,7 @@ data class MediaDownloadOwner(
     /** Separates a disposed reader from a new reader for the same message. */
     val leaseId: Long = 0,
 )
-enum class MediaDownloadPurpose { AUTO, STREAM, PROBE, ARTWORK, USER, SOUND, PROFILE_EMOJI, PROFILE_PHOTO_HISTORY }
+enum class MediaDownloadPurpose { AUTO, STREAM, PROBE, ARTWORK, USER, SOUND, PROFILE_EMOJI, PROFILE_PHOTO_HISTORY, WEB_PREVIEW }
 
 /** Cache/stream permission never implies permission to create a user-visible saved file. */
 data class AutoMediaDecision(

@@ -622,6 +622,10 @@ private fun NucleusApplicationScope.ConnectedDesktop(toastActivationLaunch: Bool
                         if (!exitRequested) engine.requestMessageLink(token, messageId, result)
                         else result(ChatResult(error = ChatError.NOT_READY))
                     },
+                    readCurrentChatSnapshot = {
+                        val chats = engine.state.value.chats
+                        if (exitRequested || engine.localLockState.value.rootBlocked) chats.copy(enabled = false) else chats
+                    },
                     selectList = { token, list -> if (!exitRequested) engine.selectChatList(token, list) },
                     automaticMedia = { token, messageId, active -> if (!active || !exitRequested) engine.automaticMedia(token, messageId, active) },
                     releaseVideoPart = { token, messageId, fileId -> engine.releaseVideoPart(token, messageId, fileId) },

@@ -17,7 +17,7 @@ enum class MessageKind { TEXT, PHOTO, VIDEO, ANIMATION, FILE, VOICE, STICKER, AN
 internal val MessageKind.isTextContent: Boolean
     get() = this == MessageKind.TEXT || this == MessageKind.ANIMATED_EMOJI
 
-/** Native preview state is retained even when this surface only renders the message text. */
+/** Native preview options are preserved independently of the server-provided card. */
 @Immutable
 data class MessageLinkPreviewOptions(
     val disabled: Boolean = false,
@@ -37,6 +37,9 @@ data class MessageLinkPreview(
     val title: String = "",
     val description: RichMessageText = RichMessageText(""),
     val showAboveText: Boolean = false,
+    val photo: MessageMedia? = null,
+    val showLargeMedia: Boolean = false,
+    val showMediaAboveDescription: Boolean = false,
 ) {
     override fun toString() = "MessageLinkPreview(<redacted>)"
 }

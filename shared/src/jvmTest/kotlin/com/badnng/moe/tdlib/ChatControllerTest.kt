@@ -931,6 +931,33 @@ class ChatControllerTest {
         assertEquals(setOf(file.id), nativeDownloads)
     }
 
+    @Test fun webPreviewDownloadsRequireTheCurrentMessagePhotoAndReleaseTheirOwnLease() {
+        val fixture = selectedFixture()
+        val file = MediaFile(51, canDownload = true)
+        val other = MediaFile(52, canDownload = true)
+        val preview = MessageLinkPreview("https://example.org/article", title = "Article", photo = MessageMedia(file))
+        fixture.history(listOf(message(10).copy(linkPreview = preview), message(11).copy(
+            kind = MessageKind.PHOTO, media = MessageMedia(other))))
+        val token = fixture.state.token
+        val owner = MediaDownloadOwner(token, 10, MediaDownloadPurpose.WEB_PREVIEW, leaseId = 101)
+        fixture.controller.acquireOwnedMedia(owner.copy(messageId = 11), file.id)
+        fixture.controller.acquireOwnedMedia(owner.copy(leaseId = 0), file.id)
+        fixture.controller.acquireOwnedMedia(owner.copy(token = token.copy(selection = token.selection + 1)), file.id)
+        fixture.controller.acquireOwnedMedia(owner, other.id)
+        assertTrue(fixture.transport.downloads.isEmpty())
+        fixture.controller.acquireOwnedMedia(owner, file.id)
+        assertEquals(file.id, fixture.transport.downloads.single().id)
+
+        fixture.event(ChatEvent.Content(1, 10, "preview removed", MessageKind.TEXT))
+        fixture.controller.releaseOwnedMedia(owner, file.id)
+        fixture.controller.acquireOwnedMedia(owner.copy(leaseId = 102), file.id)
+        assertEquals(listOf(owner to file.id), fixture.transport.releasedDownloads)
+        assertEquals(1, fixture.transport.downloads.size)
+        fixture.transport.downloads.single().result(ChatResult(error = ChatError.REQUEST_FAILED))
+        fixture.flush()
+        assertNull(fixture.state.fileErrors[file.id])
+    }
+
     @Test
     fun fileDownloadFailureCanRetryAndContentReplacementUsesTheNewFile() {
         val fixture = selectedFixture()

@@ -13,6 +13,8 @@ data class ChatFeatureActions(
         { _, _, _, result -> result(ChatResult(error = ChatError.UNSUPPORTED)) },
     val requestMessageLink: (ChatToken, Long, (ChatResult<String>) -> Unit) -> Unit =
         { _, _, result -> result(ChatResult(error = ChatError.UNSUPPORTED)) },
+    /** External-link confirmation can run before the current native snapshot reaches composition. */
+    val readCurrentChatSnapshot: (() -> ChatSnapshot)? = null,
     val selectList: (ChatToken, ChatListRef) -> Unit = { _, _ -> },
     val visibleMessages: (ChatToken, List<Long>, Boolean) -> Unit = { _, _, _ -> },
     val markUnread: (ChatToken) -> Unit = {},

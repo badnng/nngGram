@@ -83,9 +83,15 @@ internal class OfficialTdChatExtras(
         if (downloadsRetired.get()) { result?.invoke(ChatResult(error = ChatError.NOT_READY)); return }
         downloadOwners += owner to file.id
         if (downloadsRetired.get()) { releaseDownload(owner, file.id); result?.invoke(ChatResult(error = ChatError.NOT_READY)); return }
-        downloads.fullIfActive(owner, file, { !downloadsRetired.get() }) { value ->
+        val active = { !downloadsRetired.get() }
+        val completed: (ChatResult<MediaFile>) -> Unit = { value ->
             downloadOwners.remove(owner to file.id)
             result?.invoke(if (downloadsRetired.get()) ChatResult(error = ChatError.NOT_READY) else value)
+        }
+        if (owner.purpose == MediaDownloadPurpose.WEB_PREVIEW) {
+            downloads.boundedFull(owner, file, MAX_WEB_PREVIEW_PHOTO_BYTES, active, completed)
+        } else {
+            downloads.fullIfActive(owner, file, active, completed)
         }
     }
     fun releaseDownload(owner: MediaDownloadOwner, fileId: Int) {

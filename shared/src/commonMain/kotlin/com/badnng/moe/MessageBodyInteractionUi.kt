@@ -19,10 +19,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal class MessageBodyLinkHandler(val open: (MessageEntity) -> Boolean)
+internal class MessageBodyLinkHandler(val open: (MessageEntity) -> Boolean, val openPreview: () -> Unit)
 internal val LocalMessageBodyLinks = staticCompositionLocalOf<MessageBodyLinkHandler?> { null }
 
-private data class MessageBodyLinkConfirmation(val request: MessageTextLinkRequest, val url: String) {
+private class MessageBodyLinkConfirmation(val url: String, val currentUrl: (ChatSnapshot, Boolean) -> String?) {
     override fun toString() = "MessageBodyLinkConfirmation(redacted)"
 }
 
@@ -37,6 +37,7 @@ internal fun MessageBodyInteractionProvider(
     content: @Composable () -> Unit,
 ) {
     val source = message.richText()
+    val preview = message.displayableLinkPreview()
     val token = snapshot.token
     val latestSnapshot by rememberUpdatedState(currentSnapshot)
     val latestInteractive by rememberUpdatedState(pageInteractive)
@@ -46,8 +47,13 @@ internal fun MessageBodyInteractionProvider(
     var requested by remember(message.chatId, message.presentationId) { mutableStateOf(false) }
     var failed by remember(message.chatId, message.presentationId) { mutableStateOf(false) }
     DisposableEffect(message.chatId, message.presentationId) { onDispose { requested = false } }
-    val handler = remember(token, message.chatId, message.id, source) {
-        MessageBodyLinkHandler { entity ->
+    fun confirm(url: String, currentUrl: (ChatSnapshot, Boolean) -> String?) {
+        pending = MessageBodyLinkConfirmation(url, currentUrl)
+        failed = false
+        requested = true
+    }
+    val handler = remember(token, message.chatId, message.id, source, preview, window) {
+        MessageBodyLinkHandler(open = { entity ->
             val originalEntity = source.originalLinkEntity(entity) ?: entity
             val request = MessageTextLinkRequest(token, message.chatId, message.id, source, originalEntity)
             val current = latestSnapshot()
@@ -56,19 +62,23 @@ internal fun MessageBodyInteractionProvider(
                 url == null -> true // An outgoing page or a stale native source has no action.
                 messageLinkRequiresConfirmation(source, request.entity, url, window.keyboardModifiers.isCtrlPressed,
                     current.linkConfirmationDomains ?: OFFICIAL_DEFAULT_LINK_DOMAINS) -> {
-                    pending = MessageBodyLinkConfirmation(request, url)
-                    failed = false
-                    requested = true
+                    confirm(url) { latest, interactive -> validatedMessageTextLink(latest, request, interactive) }
                     true
                 }
                 else -> latestOpenLink(url)
             }
-        }
+        }, openPreview = {
+            if (preview != null) {
+                val request = MessagePreviewLinkRequest(token, message.chatId, message.id, source, preview)
+                val url = validatedMessagePreviewLink(latestSnapshot(), request, latestInteractive)
+                if (url != null) confirm(url) { latest, interactive -> validatedMessagePreviewLink(latest, request, interactive) }
+            }
+        })
     }
     CompositionLocalProvider(LocalMessageBodyLinks provides handler, content = content)
-    val currentUrl = pending?.let { validatedMessageTextLink(snapshot, it.request, pageInteractive) }
-    val dialogShown = requested && currentUrl != null
-    LaunchedEffect(requested, currentUrl) { if (requested && currentUrl == null) requested = false }
+    val currentUrl = pending?.let { it.currentUrl(snapshot, pageInteractive) }
+    val dialogShown = requested && currentUrl != null && currentUrl == pending?.url
+    LaunchedEffect(requested, dialogShown) { if (requested && !dialogShown) requested = false }
     if (pending != null) ContextMenuBackdropRegistration(dialogShown)
     val colors = MiuixTheme.colorScheme
     // Keep the Miuix overlay mounted through its own exit, as for native URL keyboard buttons.
@@ -87,7 +97,7 @@ internal fun MessageBodyInteractionProvider(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChatButton("取消", enabled = dialogShown, onClick = { requested = false })
                     ChatButton("打开链接", primary = true, enabled = dialogShown, onClick = {
-                        val url = validatedMessageTextLink(latestSnapshot(), confirmation.request, latestInteractive && requested)
+                        val url = confirmation.currentUrl(latestSnapshot(), latestInteractive && requested)
                         if (url == null || url != confirmation.url) requested = false
                         else if (latestOpenLink(url)) requested = false
                         else failed = true

@@ -11,6 +11,7 @@ internal class ClipboardSendQueue(
     val token: ChatToken,
     private val items: List<PreparedClipboardItem>,
     val caption: RichMessageText,
+    private val sendAsFile: Boolean = false,
 ) {
     var index: Int = 0
         private set
@@ -26,7 +27,8 @@ internal class ClipboardSendQueue(
         observe(snapshot)
         if (phase != ClipboardQueuePhase.READY || snapshot.sendPending) return null
         if (index >= items.size) { phase = ClipboardQueuePhase.COMPLETE; return null }
-        val item = items[index]
+        val prepared = items[index]
+        val item = if (sendAsFile && prepared.asPhoto) prepared.copy(asPhoto = false) else prepared
         val chat = snapshot.selected
         if (chat == null || chat.id != token.chatId || if (item.asPhoto) !chat.canSendPhotos else !chat.canSendDocuments) {
             failure = ChatError.FORBIDDEN

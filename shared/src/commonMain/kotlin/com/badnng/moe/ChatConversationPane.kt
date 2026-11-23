@@ -1445,6 +1445,7 @@ internal fun MessageBubble(
     val unwrapped = bareSticker || animatedEmoji
     var mediaHovered by remember(snapshot.token, message.id) { mutableStateOf(false) }
     val content = message.richText()
+    val linkPreview = message.displayableLinkPreview()
     val displaySenderName = !animatedEmoji && showSenderName && (!message.outgoing || message.senderIsChat)
     val latestOutgoingMedia = message.outgoing &&
         snapshot.selected?.takeIf { it.id == message.chatId }?.lastMessage?.let {
@@ -1620,15 +1621,28 @@ internal fun MessageBubble(
                             val captionAbove = message.showCaptionAboveMedia && content.text.isNotEmpty() &&
                                 message.kind in setOf(MessageKind.PHOTO, MessageKind.VIDEO, MessageKind.ANIMATION) && media != null
                             val textBody: @Composable ((androidx.compose.ui.text.TextLayoutResult) -> Unit) -> Unit = { reportLayout ->
-                                TranslatedMessageBody(translation, showTranslationOriginal, reportLayout,
-                                    selectionState = translationSelectionState, allowCopy = copyAllowed,
-                                    canCopyNow = canCopyBodyNow, onTranslationBounds = { translationBounds = it }) { originalLayout ->
-                                    MessageBodyInteractionProvider(message, snapshot, pageInteractive,
-                                        currentSnapshot = { currentBubbleSnapshot }, openLink = onOpenLink) {
-                                        InlineMessageEmojiProvider(snapshot, features, visible, active = animate) {
-                                            RichMessageBody(content, selectionState = selectionState, allowCopy = copyAllowed,
-                                                canCopyNow = canCopyBodyNow, onTextLayout = originalLayout)
+                                MessageBodyInteractionProvider(message, snapshot, pageInteractive,
+                                    currentSnapshot = features.readCurrentChatSnapshot ?: { currentBubbleSnapshot },
+                                    openLink = onOpenLink) {
+                                    val card: @Composable () -> Unit = {
+                                        if (linkPreview != null) MessageLinkPreviewCard(linkPreview, message.id, snapshot,
+                                            features, visible = visible || !pageInteractive,
+                                            active = animate && pageInteractive && sourceAvailable,
+                                            interactive = pageInteractive && sourceAvailable && message.delivery == MessageDelivery.SENT)
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        if (linkPreview?.showAboveText == true) card()
+                                        if (content.text.isNotEmpty() || translation != null) {
+                                            TranslatedMessageBody(translation, showTranslationOriginal, reportLayout,
+                                                selectionState = translationSelectionState, allowCopy = copyAllowed,
+                                                canCopyNow = canCopyBodyNow, onTranslationBounds = { translationBounds = it }) { originalLayout ->
+                                                InlineMessageEmojiProvider(snapshot, features, visible, active = animate) {
+                                                    RichMessageBody(content, selectionState = selectionState, allowCopy = copyAllowed,
+                                                        canCopyNow = canCopyBodyNow, onTextLayout = originalLayout)
+                                                }
+                                            }
                                         }
+                                        if (linkPreview?.showAboveText == false) card()
                                     }
                                 }
                             }
@@ -1693,8 +1707,8 @@ internal fun MessageBubble(
                                 MessageReactionRow(message, snapshot, features, active = visible && animate,
                                     metadata = if (animatedEmoji) ({}) else metadata)
                             }
-                            if (!animatedEmoji && message.text.isNotEmpty() && !captionAbove) MessageTextFooterLayout(
-                                canInline = translation == null && media == null && message.reactions.isEmpty() && content.entities.none {
+                            if (!animatedEmoji && (message.text.isNotEmpty() || linkPreview != null) && !captionAbove) MessageTextFooterLayout(
+                                canInline = translation == null && media == null && linkPreview == null && message.reactions.isEmpty() && content.entities.none {
                                     it.kind == MessageEntityKind.PRE || it.kind == MessageEntityKind.BLOCK_QUOTE ||
                                         it.kind == MessageEntityKind.EXPANDABLE_BLOCK_QUOTE
                                 },

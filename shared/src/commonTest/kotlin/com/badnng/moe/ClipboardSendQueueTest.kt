@@ -64,6 +64,18 @@ class ClipboardSendQueueTest {
         assertEquals(caption, assertNotNull(retry.next(state())).caption)
     }
 
+    @Test fun imagesSentAsFilesRequireDocumentPermissionAndRetainTheirPreparedIdentity() {
+        val permitted = state().copy(selected = ChatItem(100, "synthetic", canSendPhotos = false))
+        val queue = ClipboardSendQueue(token, listOf(photo), RichMessageText(""), sendAsFile = true)
+        assertEquals(photo.copy(asPhoto = false), assertNotNull(queue.next(permitted)).item)
+        assertEquals(listOf(photo), queue.remainingItems)
+
+        val forbidden = state().copy(selected = ChatItem(100, "synthetic", canSendDocuments = false))
+        val blocked = ClipboardSendQueue(token, listOf(photo), RichMessageText(""), sendAsFile = true)
+        assertNull(blocked.next(forbidden))
+        assertEquals(ChatError.FORBIDDEN, blocked.failure)
+    }
+
     @Test fun changingTheSelectionOrRevokingPermissionsStopsUnsentItems() {
         val queue = ClipboardSendQueue(token, listOf(file, photo), RichMessageText(""))
         val first = assertNotNull(queue.next(state()))

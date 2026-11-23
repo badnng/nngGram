@@ -141,6 +141,7 @@ internal class TdDownloadBroker(
         val cap = when (owner.purpose) {
             MediaDownloadPurpose.SOUND -> 16 * 1024 * 1024
             MediaDownloadPurpose.PROFILE_EMOJI, MediaDownloadPurpose.PROFILE_PHOTO_HISTORY -> 24 * 1024 * 1024
+            MediaDownloadPurpose.WEB_PREVIEW -> MAX_WEB_PREVIEW_PHOTO_BYTES
             else -> 0
         }
         if (maximumBytes !in 1..cap) { completed(failed()); return }
